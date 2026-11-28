@@ -61,8 +61,8 @@ struct ContentView: View {
                     FolderExplorerView()
                 case .patch:
                     PatchConverterView()
-                case .catalog, .merge:
-                    CatalogView()
+                case .merge, .catalog:
+                    MergeFileView()
                 case .mods:
                     // Kho Mod đang để ở trạng thái nháp trên bản 3.0, fallback về Đè file.
                     OverwriteFileView()
