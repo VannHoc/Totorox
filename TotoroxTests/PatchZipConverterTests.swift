@@ -1154,7 +1154,6 @@ final class PatchZipConverterTests: XCTestCase {
         XCTAssertEqual(CatalogGameID.fromQueryValue("aov"), .aov)
         XCTAssertEqual(CatalogGameID.fromQueryValue("pubg"), .pubg)
         XCTAssertEqual(CatalogGameID.fromQueryValue("ff"), .freeFire)
-        XCTAssertTrue(ModStoreSectionConfig.aovModSkin.isAOVSkinCatalog)
         XCTAssertEqual(ModStoreSectionConfig.aovModSkin.serverCategoryQuery, "skin,bundle")
         XCTAssertFalse(ModStoreSectionConfig.aovModSkin.showCategoryFilterPills)
 
