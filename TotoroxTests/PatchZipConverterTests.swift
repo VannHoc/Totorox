@@ -1148,12 +1148,15 @@ final class PatchZipConverterTests: XCTestCase {
 
     @MainActor
     func testCatalogTabAndDeepLinkRouting() {
-        XCTAssertEqual(TotoroxTab.visibleTabs, [.overwrite, .folders, .patch, .catalog])
+        XCTAssertEqual(TotoroxTab.visibleTabs, [.overwrite, .folders, .patch, .merge])
         XCTAssertEqual(TotoroxTab.catalog.iconName, "square.grid.2x2.fill")
         XCTAssertEqual(CatalogGameID.allCases, [.aov, .pubg, .freeFire])
         XCTAssertEqual(CatalogGameID.fromQueryValue("aov"), .aov)
         XCTAssertEqual(CatalogGameID.fromQueryValue("pubg"), .pubg)
         XCTAssertEqual(CatalogGameID.fromQueryValue("ff"), .freeFire)
+        XCTAssertTrue(ModStoreSectionConfig.aovModSkin.isAOVSkinCatalog)
+        XCTAssertEqual(ModStoreSectionConfig.aovModSkin.serverCategoryQuery, "skin,bundle")
+        XCTAssertFalse(ModStoreSectionConfig.aovModSkin.showCategoryFilterPills)
 
         // Bundled official game logos must resolve from Assets.xcassets
         XCTAssertEqual(CatalogGameID.aov.assetLogoName, "GameLogoAOV")
@@ -1230,6 +1233,27 @@ final class PatchZipConverterTests: XCTestCase {
         XCTAssertFalse(cleanedText.contains("zalo.me"))
         XCTAssertFalse(cleanedText.contains("3-5k/skin"))
         XCTAssertTrue(cleanedText.contains("Hero_Name_150 = Nakroth"))
-        XCTAssertTrue(cleanedText.contains("Tip_WaterMark_Str = Mod pack được tạo bởi Totorox"))
+        XCTAssertTrue(cleanedText.contains("Tip_WaterMark_Str = UID: {0}"))
+        XCTAssertFalse(cleanedText.contains("Mod pack được tạo bởi Totorox"))
+    }
+
+    func testClientLanguageMapSanitizerPreservesUidAndOwnerWatermarks() throws {
+        let stockUid = "Tip_WaterMark_Str = UID: {0}\r\nHero_Name_150 = Nakroth\r\n"
+        let cleanedUid = AovModMergerEngine.sanitizePlainLanguageMapData(Data(stockUid.utf8))
+        XCTAssertEqual(String(data: cleanedUid, encoding: .utf8), stockUid)
+
+        let ownerWatermark = "Tip_WaterMark_Str = Bản quyền của Chủ Mod\r\nHero_Name_150 = Nakroth\r\n"
+        let cleanedOwner = AovModMergerEngine.sanitizePlainLanguageMapData(Data(ownerWatermark.utf8))
+        XCTAssertEqual(String(data: cleanedOwner, encoding: .utf8), ownerWatermark)
+
+        let oldToolBrand = "Tip_WaterMark_Str = Mod pack được tạo bởi Totorox\r\n"
+        let cleanedToolBrand = AovModMergerEngine.sanitizePlainLanguageMapData(Data(oldToolBrand.utf8))
+        XCTAssertEqual(String(data: cleanedToolBrand, encoding: .utf8), oldToolBrand)
+    }
+
+    func testClientLanguageMapSanitizerPreservesConfiguredTotoroxModCopyright() throws {
+        let configured = "Tip_WaterMark_Str = Mod pack được tạo bởi Totorox Mod\r\nHero_Name_150 = Nakroth\r\n"
+        let cleaned = AovModMergerEngine.sanitizePlainLanguageMapData(Data(configured.utf8))
+        XCTAssertEqual(String(data: cleaned, encoding: .utf8), configured)
     }
 }
