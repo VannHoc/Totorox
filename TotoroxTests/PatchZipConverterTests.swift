@@ -1230,6 +1230,6 @@ final class PatchZipConverterTests: XCTestCase {
         XCTAssertFalse(cleanedText.contains("zalo.me"))
         XCTAssertFalse(cleanedText.contains("3-5k/skin"))
         XCTAssertTrue(cleanedText.contains("Hero_Name_150 = Nakroth"))
-        XCTAssertTrue(cleanedText.contains("Tip_WaterMark_Str = Mod pack được tạo bởi Totorox"))
+        XCTAssertTrue(cleanedText.contains("Tip_WaterMark_Str = UID: {0}"))
     }
 }
