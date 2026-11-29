@@ -1358,4 +1358,435 @@ public final class FileIOEngine: @unchecked Sendable {
             workerTask.cancel()
         }
     }
+
+    // MARK: - Local Overwrite Plan (100% on-device path mapping)
+
+    private static let overwriteAovBundles: Set<String> = [
+        "com.garena.game.kgvn",
+        "com.garena.game.kgvn.vn",
+        "com.ngame.allstar.eu",
+        "com.garena.game.kgtw",
+        "com.garena.game.kgth",
+        "com.garena.game.kgid",
+        "com.tencent.ngame.ch",
+    ]
+
+    private static let overwriteContainerRoots: [String: String] = [
+        "documents": "Documents",
+        "library": "Library",
+        "tmp": "tmp",
+        "systemdata": "SystemData",
+    ]
+
+    private static let overwriteMetadataFiles: Set<String> = [
+        "patch.json", "manifest.json", "settings.json",
+    ]
+
+    private static let overwriteKnownRootDirs: Set<String> = [
+        "ages", "assetrefs", "databin", "assetbundle", "sound", "thanos",
+        "prefab_characters", "behaviac", "lua_signed", "languages", "camera",
+        "vanhoc_milo", "totorox_mod", "vannhoc_mod",
+    ]
+
+    private static let overwriteKnownRootFiles: Set<String> = [
+        "version.txt", "heroinfolua.pkg.bytes", "kernellua.pkg.bytes", "stablesystems_3.pkg.bytes",
+    ]
+
+    private static let overwriteAovMarkers: Set<String> = {
+        var set = overwriteKnownRootDirs.union(overwriteKnownRootFiles)
+        set.formUnion(["resources", "commonactions", "sound_vn", "languages", "assetbundles"])
+        return set
+    }()
+
+    private static let overwriteProtectedWrappers: Set<String> = {
+        var set = overwriteAovMarkers
+        set.formUnion(overwriteContainerRoots.keys)
+        set.formUnion(["application", "appgroup", "systemappgroup", "payload"])
+        return set
+    }()
+
+    private static let overwriteForbiddenBundleSuffixes: [String] = [
+        ".bytes", ".assetbundle", ".bnk", ".xml", ".json", ".plist",
+        ".txt", ".png", ".jpg", ".jpeg", ".lua", ".pkg", ".zip",
+        ".3105", ".app", ".bundle", ".mses",
+    ]
+
+    private static let overwriteMinDatabinBytes = 32
+
+    private static func cleanRelativeParts(_ raw: String) -> [String]? {
+        guard !raw.isEmpty, !raw.contains("\0") else { return nil }
+        let normalized = raw.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.hasPrefix("/") else { return nil }
+        let parts = normalized.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard !parts.isEmpty else { return nil }
+        if parts.contains(".") || parts.contains("..") { return nil }
+        return parts
+    }
+
+    private static func isLikelyBundleSegment(_ segment: String) -> Bool {
+        let low = segment.lowercased()
+        if overwriteForbiddenBundleSuffixes.contains(where: { low.hasSuffix($0) }) {
+            return false
+        }
+        let comps = segment.split(separator: ".", omittingEmptySubsequences: false)
+        guard comps.count >= 3 else { return false }
+        guard let first = comps.first, let firstChar = first.unicodeScalars.first,
+              CharacterSet.letters.contains(firstChar) else {
+            return false
+        }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
+        return comps.allSatisfy { !$0.isEmpty && $0.unicodeScalars.allSatisfy { allowed.contains($0) } }
+    }
+
+    private static func isVersionSegment(_ segment: String) -> Bool {
+        let comps = segment.split(separator: ".", omittingEmptySubsequences: false)
+        guard comps.count >= 2 else { return false }
+        return comps.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
+    }
+
+    private static func parseVersionTuple(_ ver: String) -> [Int] {
+        ver.split(separator: ".").map { Int($0) ?? 0 }
+    }
+
+    private static func compareVersionTuples(_ lhs: String, _ rhs: String) -> Bool {
+        let a = parseVersionTuple(lhs)
+        let b = parseVersionTuple(rhs)
+        let count = max(a.count, b.count)
+        for i in 0..<count {
+            let va = i < a.count ? a[i] : 0
+            let vb = i < b.count ? b[i] : 0
+            if va != vb { return va < vb }
+        }
+        return false
+    }
+
+    private static func unwrapOuterWrappers(_ entries: [(String, [String])]) -> [(String, [String])] {
+        var current = entries
+        for _ in 0..<4 {
+            guard let firstParts = current.first?.1, let firstSeg = firstParts.first else { break }
+            let firstLow = firstSeg.lowercased()
+            if overwriteProtectedWrappers.contains(firstLow)
+                || isVersionSegment(firstSeg)
+                || isLikelyBundleSegment(firstSeg) {
+                break
+            }
+            guard current.allSatisfy({ $0.1.count > 1 && $0.1[0] == firstSeg }) else { break }
+            current = current.map { ($0.0, Array($0.1.dropFirst())) }
+        }
+        return current
+    }
+
+    private static func stripContainerOrBundlePrefix(_ parts: [String]) -> ([String], String?) {
+        guard !parts.isEmpty else { return (parts, nil) }
+        let firstLow = parts[0].lowercased()
+        if parts.count >= 3, ["application", "appgroup", "systemappgroup", "payload"].contains(firstLow) {
+            let cand = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cand.isEmpty && cand != "." && cand != ".." {
+                if firstLow != "payload" || isLikelyBundleSegment(cand) || overwriteAovBundles.contains(cand.lowercased()) {
+                    return (Array(parts.dropFirst(2)), cand)
+                }
+            }
+        }
+        if parts.count >= 2 && (isLikelyBundleSegment(parts[0]) || overwriteAovBundles.contains(firstLow)) {
+            return (Array(parts.dropFirst()), parts[0])
+        }
+        return (parts, nil)
+    }
+
+    private static func extractAovTail(_ parts: [String]) -> (isAov: Bool, srcVer: String?, tail: [String]) {
+        guard !parts.isEmpty else { return (false, nil, parts) }
+        let low = parts.map { $0.lowercased() }
+
+        for (i, segL) in low.enumerated() where segL == "resources" && i + 1 < parts.count {
+            let after = Array(parts.dropFirst(i + 1))
+            if isVersionSegment(after[0]) {
+                if after.count >= 2 {
+                    return (true, after[0], Array(after.dropFirst()))
+                }
+                return (false, after[0], [])
+            }
+            return (true, nil, after)
+        }
+
+        if parts.count >= 2, isVersionSegment(parts[0]), overwriteAovMarkers.contains(parts[1].lowercased()) {
+            return (true, parts[0], Array(parts.dropFirst()))
+        }
+
+        if parts.count >= 3 {
+            for idx in 1..<(parts.count - 1) {
+                if isVersionSegment(parts[idx]) && overwriteAovMarkers.contains(parts[idx + 1].lowercased()) {
+                    return (true, parts[idx], Array(parts.dropFirst(idx + 1)))
+                }
+            }
+        }
+
+        let fl = low[0]
+        if (overwriteKnownRootDirs.contains(fl) && parts.count >= 2)
+            || (parts.count == 1 && overwriteKnownRootFiles.contains(fl)) {
+            return (true, nil, parts)
+        }
+
+        return (false, nil, parts)
+    }
+
+    private static func stripMatchingSubfolderPrefix(_ destParts: [String], subParts: [String]) -> [String] {
+        guard !destParts.isEmpty, !subParts.isEmpty else { return destParts }
+        let dLow = destParts.map { $0.lowercased() }
+        let sLow = subParts.map { $0.lowercased() }
+        for startIdx in 0..<sLow.count {
+            let subSlice = Array(sLow[startIdx...])
+            if dLow.count > subSlice.count && Array(dLow.prefix(subSlice.count)) == subSlice {
+                return Array(destParts.dropFirst(subSlice.count))
+            }
+        }
+        return destParts
+    }
+
+    /// Tính toán kế hoạch ánh xạ 1-1 hoàn toàn trên thiết bị (không cần gửi danh sách path lên server).
+    static func computeLocalOverwritePlan(
+        sourcePaths: [String],
+        targetPaths: [String],
+        targetBundleId: String?,
+        targetSubfolder: String?,
+        sourceSizes: [String: Int]?
+    ) -> OverwritePlanResponse {
+        var skipped: [String] = []
+        var validEntries: [(String, [String])] = []
+
+        for orig in sourcePaths {
+            guard let parts = cleanRelativeParts(orig) else {
+                skipped.append(orig)
+                continue
+            }
+            if parts.contains(where: { $0.lowercased() == "__macosx" }) {
+                skipped.append(orig)
+                continue
+            }
+            let base = parts.last ?? ""
+            if base == ".DS_Store" || base.hasPrefix("._") {
+                skipped.append(orig)
+                continue
+            }
+            if parts.count == 1 && overwriteMetadataFiles.contains(base.lowercased()) {
+                skipped.append(orig)
+                continue
+            }
+            validEntries.append((orig, parts))
+        }
+
+        let unwrapped = unwrapOuterWrappers(validEntries)
+        var stripped: [(String, [String])] = []
+        var detectedBundles = Set<String>()
+        for (orig, parts) in unwrapped {
+            let (inner, bundle) = stripContainerOrBundlePrefix(parts)
+            if let bundle { detectedBundles.insert(bundle.lowercased()) }
+            stripped.append((orig, inner))
+        }
+        stripped = unwrapOuterWrappers(stripped)
+
+        let subParts = targetSubfolder.flatMap(cleanRelativeParts) ?? []
+        let subLow = subParts.map { $0.lowercased() }
+        let parsedTargets = targetPaths.compactMap(cleanRelativeParts)
+
+        let hasDocuments = subLow.contains("documents") || parsedTargets.contains { $0[0].lowercased() == "documents" }
+        let hasLibrary = subLow.contains("library") || parsedTargets.contains { $0[0].lowercased() == "library" }
+        let hasContainerRoots = hasDocuments || hasLibrary || parsedTargets.contains { $0[0].lowercased() == "tmp" }
+
+        var targetVersions = Set<String>()
+        var hasUnversionedResourcesDir = false
+
+        for parts in parsedTargets {
+            let combined = subParts + parts
+            for i in 0..<combined.count where combined[i].lowercased() == "resources" && i + 1 < combined.count {
+                let nxt = combined[i + 1]
+                if isVersionSegment(nxt) {
+                    targetVersions.insert(nxt)
+                } else if overwriteKnownRootDirs.contains(nxt.lowercased()) || overwriteKnownRootFiles.contains(nxt.lowercased()) {
+                    hasUnversionedResourcesDir = true
+                }
+            }
+            if subLow.isEmpty || subLow.last == "resources" {
+                if isVersionSegment(parts[0]) {
+                    targetVersions.insert(parts[0])
+                }
+            }
+        }
+        for i in 0..<subParts.count where subParts[i].lowercased() == "resources" && i + 1 < subParts.count {
+            if isVersionSegment(subParts[i + 1]) {
+                targetVersions.insert(subParts[i + 1])
+            }
+        }
+
+        let activeTargetVer = targetVersions.max(by: compareVersionTuples)
+
+        let destResourcesBase: [String]?
+        let destInsideVersion: String?
+        if let lastSub = subParts.last, subLow.last != "resources", isVersionSegment(lastSub) {
+            destResourcesBase = []
+            destInsideVersion = lastSub
+        } else if subLow.last == "resources" {
+            destResourcesBase = []
+            destInsideVersion = nil
+        } else if let docIdx = subLow.firstIndex(of: "documents") {
+            let afterDoc = Array(subLow.dropFirst(docIdx + 1))
+            if afterDoc == ["resources"] {
+                destResourcesBase = []
+            } else if afterDoc.isEmpty {
+                destResourcesBase = ["Resources"]
+            } else {
+                destResourcesBase = parsedTargets.contains { $0[0].lowercased() == "resources" } ? ["Resources"] : []
+            }
+            destInsideVersion = nil
+        } else if hasContainerRoots {
+            destResourcesBase = ["Documents", "Resources"]
+            destInsideVersion = nil
+        } else {
+            destResourcesBase = nil
+            destInsideVersion = nil
+        }
+
+        let cleanBundle = (targetBundleId ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isAovTarget = overwriteAovBundles.contains(cleanBundle)
+            || !detectedBundles.intersection(overwriteAovBundles).isEmpty
+            || !targetVersions.isEmpty
+
+        var filtered: [(String, [String])] = []
+        for (orig, parts) in stripped {
+            let lowParts = parts.map { $0.lowercased() }
+            if parts.count == 1 && overwriteMetadataFiles.contains(lowParts[0]) {
+                skipped.append(orig)
+                continue
+            }
+            if isAovTarget {
+                let joinedLow = lowParts.joined(separator: "/")
+                if ("/" + joinedLow).contains("/assetbundle/misc/loadingnoticecombined")
+                    || ("/" + joinedLow).contains("/sound/android/") {
+                    skipped.append(orig)
+                    continue
+                }
+                if let sizeVal = sourceSizes?[orig] {
+                    if sizeVal < overwriteMinDatabinBytes && lowParts.dropLast().contains("databin") {
+                        skipped.append(orig)
+                        continue
+                    }
+                    if sizeVal > 0 && sizeVal < 64
+                        && ("/" + joinedLow).contains("/assetbundle/scene/")
+                        && (lowParts.last?.hasSuffix(".assetbundle") == true) {
+                        skipped.append(orig)
+                        continue
+                    }
+                }
+            }
+            filtered.append((orig, parts))
+        }
+
+        guard !filtered.isEmpty else {
+            return OverwritePlanResponse(
+                ok: true,
+                mappings: [],
+                skipped: skipped,
+                detectedSourceVersion: nil,
+                resolvedTargetVersion: activeTargetVer,
+                note: "Không có tệp hợp lệ nào để ghi đè sau khi lọc file rác."
+            )
+        }
+
+        var parsedAov: [(orig: String, parts: [String], isAov: Bool, srcVer: String?, tail: [String])] = []
+        var sourceVersions = Set<String>()
+        var hasAnyAov = false
+        for (orig, parts) in filtered {
+            let (isAov, srcVer, tail) = extractAovTail(parts)
+            if isAov { hasAnyAov = true }
+            if let srcVer { sourceVersions.insert(srcVer) }
+            parsedAov.append((orig, parts, isAov, srcVer, tail))
+        }
+
+        let detectedSrcVer = sourceVersions.max(by: compareVersionTuples)
+        let resolvedVer = destInsideVersion ?? activeTargetVer ?? detectedSrcVer
+
+        var mappings: [OverwritePlanMapping] = []
+        var seenDests: [String: Int] = [:]
+
+        for item in parsedAov {
+            var destParts: [String]
+            let firstLow = item.parts[0].lowercased()
+
+            if item.isAov && (!item.tail.isEmpty || overwriteKnownRootFiles.contains(item.parts.last?.lowercased() ?? "")) {
+                if destInsideVersion != nil {
+                    destParts = item.tail
+                } else {
+                    var fileVer: String?
+                    if let sv = item.srcVer, targetVersions.contains(sv) {
+                        fileVer = sv
+                    } else if let av = activeTargetVer {
+                        fileVer = av
+                    } else if let sv = item.srcVer {
+                        fileVer = sv
+                    } else {
+                        fileVer = detectedSrcVer
+                    }
+
+                    let basePrefix: [String]
+                    if let drb = destResourcesBase {
+                        basePrefix = drb
+                    } else if let root = overwriteContainerRoots[firstLow] {
+                        basePrefix = [root, "Resources"]
+                    } else if isAovTarget {
+                        basePrefix = ["Documents", "Resources"]
+                    } else {
+                        basePrefix = firstLow == "resources" ? ["Resources"] : []
+                    }
+
+                    if hasUnversionedResourcesDir && item.srcVer == nil && targetVersions.isEmpty {
+                        fileVer = nil
+                    }
+
+                    if let fv = fileVer {
+                        if destResourcesBase != nil || isAovTarget || firstLow == "resources" || item.parts.count > item.tail.count {
+                            destParts = basePrefix + [fv] + item.tail
+                        } else {
+                            destParts = [fv] + item.tail
+                        }
+                    } else {
+                        destParts = basePrefix + item.tail
+                    }
+                }
+            } else {
+                if let root = overwriteContainerRoots[firstLow] {
+                    destParts = stripMatchingSubfolderPrefix([root] + Array(item.parts.dropFirst()), subParts: subParts)
+                } else if hasContainerRoots && subParts.isEmpty {
+                    destParts = ["Documents"] + item.parts
+                } else {
+                    destParts = item.parts
+                }
+            }
+
+            if destParts.isEmpty || destParts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) {
+                skipped.append(item.orig)
+                continue
+            }
+
+            let destRel = destParts.joined(separator: "/")
+            let mapping = OverwritePlanMapping(source: item.orig, destination: destRel)
+            if let existingIdx = seenDests[destRel] {
+                mappings[existingIdx] = mapping
+            } else {
+                seenDests[destRel] = mappings.count
+                mappings.append(mapping)
+            }
+        }
+
+        let note = (hasAnyAov && resolvedVer != nil)
+            ? "Đã ánh xạ \(mappings.count) tệp trên máy (phiên bản đích: \(resolvedVer!))."
+            : "Đã ánh xạ \(mappings.count) tệp trên máy."
+
+        return OverwritePlanResponse(
+            ok: true,
+            mappings: mappings,
+            skipped: skipped,
+            detectedSourceVersion: detectedSrcVer,
+            resolvedTargetVersion: resolvedVer,
+            note: note
+        )
+    }
 }

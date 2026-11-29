@@ -2077,22 +2077,22 @@ struct OverwriteFileView: View {
                 return
             }
 
-            let planRequest = OverwritePlanRequest(
-                sourcePaths: sourcePaths,
-                targetPaths: targetPaths,
+            // Kiểm tra key/UDID còn hạn trên server (không gửi danh sách path lên server)
+            let authCheckRequest = OverwritePlanRequest(
+                sourcePaths: [],
+                targetPaths: [],
                 targetBundleId: targetApp.bundleID,
                 targetSubfolder: targetSubfolder,
-                sourceSizes: sourceSizes
+                sourceSizes: nil
             )
 
-            let planResponse: OverwritePlanResponse
             switch await APIService.shared.overwritePlan(
-                planRequest,
+                authCheckRequest,
                 token: LicenseManager.shared.authToken,
                 hwid: LicenseManager.shared.deviceIdentifier
             ) {
-            case .success(let resp):
-                planResponse = resp
+            case .success:
+                break
             case .failure(let error):
                 await MainActor.run {
                     progressModel.finish()
@@ -2110,8 +2110,17 @@ struct OverwriteFileView: View {
                 return
             }
 
+            // Ánh xạ đường dẫn 100% trên máy iPhone
+            let planResponse = FileIOEngine.computeLocalOverwritePlan(
+                sourcePaths: sourcePaths,
+                targetPaths: targetPaths,
+                targetBundleId: targetApp.bundleID,
+                targetSubfolder: targetSubfolder,
+                sourceSizes: sourceSizes
+            )
+
             if let note = planResponse.note, !note.isEmpty {
-                log("overwrite: server plan note=\(note) mapped=\(planResponse.mappings.count) skipped=\(planResponse.skipped?.count ?? 0)")
+                log("overwrite: local plan note=\(note) mapped=\(planResponse.mappings.count) skipped=\(planResponse.skipped?.count ?? 0)")
             }
 
             // 3. Khởi tạo bộ ghi nhận & sao lưu tự động trước khi đè từng file
