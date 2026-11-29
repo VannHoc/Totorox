@@ -180,7 +180,7 @@ enum CatalogScreenPalette: Equatable, Sendable {
         case .crimsonRed, .blazingGold:
             return isDark
                 ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.86) // #14171F @ 0.86
-                : Color.white.opacity(0.90)
+                : Color.white.opacity(0.92)
         default:
             return isDark
                 ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.92)
