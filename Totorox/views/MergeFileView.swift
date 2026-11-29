@@ -68,33 +68,38 @@ struct MergeFileView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 16) {
-                    // MARK: - Card 1: Banner Giới thiệu & Bản quyền tính năng
-                    headerBannerCard
+            VStack(spacing: 0) {
+                // Keep the feature identity visible while the file list and
+                // merge controls move underneath it.
+                headerBannerCard
+                    .padding(.horizontal, 16)
+                    .padding(.top, isEmbedded ? 4 : 10)
+                    .padding(.bottom, 12)
 
-                    // MARK: - Card 2: Danh sách gói Mod (.zip) cần gộp
-                    modSelectionListCard
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        // MARK: - Card 2: Danh sách gói Mod (.zip) cần gộp
+                        modSelectionListCard
 
-                    // MARK: - Card 3: Nút thực thi & Tiến trình
-                    mergeActionCard
+                        // MARK: - Card 3: Nút thực thi & Tiến trình
+                        mergeActionCard
 
-                    // MARK: - Card 4: Kết quả sau khi gộp
-                    if let result = mergeResult {
-                        mergeResultCard(result)
+                        // MARK: - Card 4: Kết quả sau khi gộp
+                        if let result = mergeResult {
+                            mergeResultCard(result)
+                        }
+
+                        // MARK: - Lịch sử gộp file mod
+                        if !mergeHistory.isEmpty {
+                            mergeHistorySection
+                        }
                     }
-
-                    // MARK: - Lịch sử gộp file mod
-                    if !mergeHistory.isEmpty {
-                        mergeHistorySection
-                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 32)
+                    .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, isEmbedded ? 6 : 12)
-                .padding(.bottom, 32)
-                .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background {
             if isEmbedded {
@@ -191,8 +196,12 @@ struct MergeFileView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 18)
-                .background(cardInnerSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(mergePalette.glassCardFill(isDark: isDarkMode))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(mergePalette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.8)
+                )
             } else {
                 VStack(spacing: 8) {
                     ForEach(Array(selectedMods.enumerated()), id: \.element.id) { index, mod in
@@ -235,12 +244,17 @@ struct MergeFileView: View {
                                 Image(systemName: "xmark.circle.fill")
                                     .font(.system(size: 18))
                                     .foregroundStyle(cardTextSecondary.opacity(0.65))
+                                    .frame(width: 44, height: 44)
                             }
                             .disabled(isMerging || isImportingMods)
                         }
                         .padding(10)
-                        .background(cardInnerSurface)
+                        .background(mergePalette.glassCardFill(isDark: isDarkMode))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(mergePalette.glassCardBorder(isDark: isDarkMode).opacity(0.82), lineWidth: 0.7)
+                        )
                     }
                 }
             }
@@ -283,7 +297,7 @@ struct MergeFileView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color.red.opacity(0.85))
                         .padding(.horizontal, 14)
-                        .frame(height: 42)
+                        .frame(height: 44)
                         .background(Color.red.opacity(0.1))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
@@ -291,8 +305,7 @@ struct MergeFileView: View {
                 }
             }
         }
-        .padding(16)
-        .glassCardSurface(palette: .blazingGold, isDark: themeManager.mode == .dark, cornerRadius: 20)
+        .padding(.vertical, 4)
     }
 
     // MARK: - Card 3: Nút Gộp & Tiến trình
@@ -319,8 +332,12 @@ struct MergeFileView: View {
                         .tint(mergeAccent)
                 }
                 .padding(12)
-                .background(cardInnerSurface)
+                .background(mergePalette.glassCardFill(isDark: isDarkMode))
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(mergePalette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.8)
+                )
             }
 
             let canMerge = selectedMods.count >= 2 && !isMerging && !isImportingMods
@@ -355,8 +372,7 @@ struct MergeFileView: View {
             }
             .disabled(!canMerge)
         }
-        .padding(14)
-        .glassCardSurface(palette: .blazingGold, isDark: isDarkMode, cornerRadius: 20)
+        .padding(.vertical, 4)
     }
 
     // MARK: - Card 4: Kết quả Gộp File
@@ -434,7 +450,7 @@ struct MergeFileView: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
-                    .background(TotoroxTheme.mintAccent)
+                    .background(mergePalette.primaryButtonGradient)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
 

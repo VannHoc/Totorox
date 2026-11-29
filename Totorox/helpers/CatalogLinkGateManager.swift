@@ -86,6 +86,39 @@ enum CatalogScreenPalette: Equatable, Sendable {
         LinearGradient(colors: heroGradientColors, startPoint: .bottomLeading, endPoint: .topTrailing)
     }
 
+    /// Aurora palette for the full-screen catalog canvas. The order follows the
+    /// light-to-hot flow used by the tab button while keeping enough separation
+    /// for glass surfaces in both appearances.
+    var auroraColors: [Color] {
+        switch self {
+        case .crimsonRed:
+            return [
+                Color(red: 0.498, green: 0.114, blue: 0.114), // #7F1D1D
+                Color(red: 0.937, green: 0.267, blue: 0.267), // #EF4444
+                Color(red: 0.984, green: 0.443, blue: 0.522), // #FB7185
+                Color(red: 0.992, green: 0.729, blue: 0.455)  // #FDBA74
+            ]
+        case .blazingGold:
+            return [
+                Color(red: 0.471, green: 0.208, blue: 0.059), // #78350F
+                Color(red: 0.961, green: 0.620, blue: 0.043), // #F59E0B
+                Color(red: 0.980, green: 0.800, blue: 0.082), // #FACC15
+                Color(red: 0.984, green: 0.573, blue: 0.173)  // #FB923C
+            ]
+        default:
+            let colors = heroGradientColors
+            let first = colors.first ?? emberGlowColor
+            let second = colors.dropFirst().first ?? first
+            return [first, second, first, second]
+        }
+    }
+
+    func auroraBase(isDark: Bool) -> Color {
+        isDark
+            ? Color(red: 0.035, green: 0.043, blue: 0.063) // #090B10
+            : fullScreenBaseColors(isDark: false).first ?? Color.black
+    }
+
     /// Dải màu nền toàn màn hình (đồng bộ 100% dải màu rực rỡ của TabButton ở Light Mode,
     /// và được hạ độ sáng dịu sâu ở Dark Mode để không chói mắt ban đêm).
     func fullScreenBaseColors(isDark: Bool) -> [Color] {
@@ -143,9 +176,16 @@ enum CatalogScreenPalette: Equatable, Sendable {
     }
 
     func glassCardFill(isDark: Bool) -> Color {
-        isDark
-            ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.92) // #14171F @ 0.92
-            : Color.white.opacity(0.94)
+        switch self {
+        case .crimsonRed, .blazingGold:
+            return isDark
+                ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.86) // #14171F @ 0.86
+                : Color.white.opacity(0.90)
+        default:
+            return isDark
+                ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.92)
+                : Color.white.opacity(0.94)
+        }
     }
 
     func glassCardBorder(isDark: Bool) -> Color {
@@ -173,97 +213,125 @@ enum CatalogScreenPalette: Equatable, Sendable {
     }
 }
 
-/// Nền gradient rực rỡ phủ kín toàn bộ màn hình với hiệu ứng quầng sáng "Thở" (Breathing Glow)
-/// êm ái (repeatForever(autoreverses: true), easeInOut chậm), đồng bộ tông màu TabButton.
+/// Nền cực quang phủ kín toàn bộ màn hình. iOS 18+ dùng MeshGradient với các
+/// điểm điều khiển chạy lệch pha; iOS 16/17 dùng các ellipse blur chuyển động
+/// để giữ cùng ngôn ngữ ánh sáng mà không kéo deployment target lên.
 struct CatalogAmbientBackground: View {
     let palette: CatalogScreenPalette
 
     @ObservedObject private var themeManager = ThemeManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isBreathing: Bool = false
 
     var body: some View {
         let isDark = (themeManager.mode == .dark)
-        GeometryReader { geo in
-            let w = max(geo.size.width, 1)
-            let h = max(geo.size.height, 1)
-            let maxDim = max(w, h)
+        ZStack {
+            palette.auroraBase(isDark: isDark)
 
-            ZStack {
-                LinearGradient(
-                    colors: palette.fullScreenBaseColors(isDark: isDark),
-                    startPoint: .bottomLeading,
-                    endPoint: .topTrailing
-                )
-
-                if isDark {
-                    Color(red: 0.03, green: 0.04, blue: 0.07).opacity(0.28)
-                }
-
-                // Quầng sáng "Thở" chính (trên - phải)
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                palette.emberGlowColor.opacity(isDark ? 0.40 : 0.62),
-                                palette.emberGlowColor.opacity(0.0)
-                            ],
-                            center: .center,
-                            startRadius: 8,
-                            endRadius: maxDim * 0.48
-                        )
-                    )
-                    .frame(width: maxDim * 0.92, height: maxDim * 0.92)
-                    .blur(radius: 36)
-                    .scaleEffect(isBreathing ? 1.15 : 0.88)
-                    .opacity(isBreathing ? 0.95 : 0.52)
-                    .position(x: w * 0.80, y: h * 0.18)
-
-                // Quầng sáng "Thở" phụ (dưới - trái, ngược nhịp)
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                (palette.heroGradientColors.last ?? palette.emberGlowColor)
-                                    .opacity(isDark ? 0.30 : 0.48),
-                                Color.clear
-                            ],
-                            center: .center,
-                            startRadius: 10,
-                            endRadius: maxDim * 0.44
-                        )
-                    )
-                    .frame(width: maxDim * 0.84, height: maxDim * 0.84)
-                    .blur(radius: 42)
-                    .scaleEffect(isBreathing ? 0.90 : 1.14)
-                    .opacity(isBreathing ? 0.45 : 0.88)
-                    .position(x: w * 0.18, y: h * 0.82)
+            if #available(iOS 18.0, *) {
+                CatalogMeshAurora(palette: palette, isDark: isDark, reduceMotion: reduceMotion)
+            } else {
+                CatalogFallbackAurora(palette: palette, isDark: isDark, reduceMotion: reduceMotion)
             }
+
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(isDark ? 0.015 : 0.08),
+                    Color.clear,
+                    palette.emberGlowColor.opacity(isDark ? 0.04 : 0.08),
+                    Color.clear
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .blendMode(.screen)
+            .allowsHitTesting(false)
         }
         .ignoresSafeArea(.all)
         .allowsHitTesting(false)
-        .onAppear {
-            guard !reduceMotion else {
-                isBreathing = false
-                return
-            }
-            isBreathing = false
-            withAnimation(.easeInOut(duration: 4.2).repeatForever(autoreverses: true)) {
-                isBreathing = true
+    }
+}
+
+@available(iOS 18.0, *)
+private struct CatalogMeshAurora: View {
+    let palette: CatalogScreenPalette
+    let isDark: Bool
+    let reduceMotion: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : 1.0 / 120.0, paused: reduceMotion)) { timeline in
+            let time = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+            let driftX = Float(sin(time * 0.18) * 0.08)
+            let driftY = Float(cos(time * 0.14) * 0.07)
+            let pulse = Float(sin(time * 0.23) * 0.035)
+            let aurora = palette.auroraColors
+            let colors = [
+                aurora[0], aurora[1], aurora[2],
+                aurora[1], aurora[2], aurora[3],
+                aurora[2], aurora[3], aurora[0]
+            ].map { $0.opacity(isDark ? 0.72 : 0.78) }
+            let points: [SIMD2<Float>] = [
+                .init(0.0, 0.0), .init(0.5 + driftX, 0.0), .init(1.0, 0.0),
+                .init(0.0, 0.5 + driftY), .init(0.5 + pulse, 0.5 + driftY), .init(1.0, 0.5 - driftX),
+                .init(0.0, 1.0), .init(0.5 - driftX, 1.0), .init(1.0, 1.0)
+            ]
+
+            MeshGradient(
+                width: 3,
+                height: 3,
+                points: points,
+                colors: colors,
+                background: palette.auroraBase(isDark: isDark),
+                smoothsColors: true
+            )
+            .ignoresSafeArea(.all)
+            .blur(radius: isDark ? 8 : 4)
+            .opacity(isDark ? 0.92 : 0.88)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct CatalogFallbackAurora: View {
+    let palette: CatalogScreenPalette
+    let isDark: Bool
+    let reduceMotion: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : 1.0 / 60.0, paused: reduceMotion)) { timeline in
+                let time = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+                let w = max(geo.size.width, 1)
+                let h = max(geo.size.height, 1)
+                let size = max(w, h) * 0.78
+                let phase = time * 0.16
+                let colors = palette.auroraColors
+
+                ZStack {
+                    ForEach(Array(colors.enumerated()), id: \.offset) { index, color in
+                        let angle = phase + Double(index) * 1.55
+                        let x = w * (0.14 + CGFloat((sin(angle) + 1.0) * 0.36))
+                        let y = h * (0.12 + CGFloat((cos(angle * 0.82) + 1.0) * 0.38))
+
+                        Ellipse()
+                            .fill(
+                                RadialGradient(
+                                    colors: [color.opacity(isDark ? 0.54 : 0.66), color.opacity(0.0)],
+                                    center: .center,
+                                    startRadius: 10,
+                                    endRadius: size * 0.62
+                                )
+                            )
+                            .frame(width: size * (1.25 + CGFloat(index) * 0.08), height: size * 0.68)
+                            .blur(radius: 75)
+                            .rotationEffect(.degrees(Double(index) * 26.0 + sin(angle) * 14.0))
+                            .position(x: x, y: y)
+                            .blendMode(.plusLighter)
+                    }
+                }
+                .ignoresSafeArea(.all)
             }
         }
-        .onChange(of: reduceMotion) { disabled in
-            if disabled {
-                withAnimation(.default) {
-                    isBreathing = false
-                }
-            } else {
-                isBreathing = false
-                withAnimation(.easeInOut(duration: 4.2).repeatForever(autoreverses: true)) {
-                    isBreathing = true
-                }
-            }
-        }
+        .allowsHitTesting(false)
     }
 }
 

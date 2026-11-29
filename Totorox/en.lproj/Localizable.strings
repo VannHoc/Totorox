@@ -662,6 +662,8 @@
 "modstore.badge.total_mods" = "%lld mods";
 "modstore.badge.cached_count" = "%lld saved";
 "modstore.search.placeholder" = "Search hero, skin name, #ID...";
+"modstore.search.clear" = "Clear search";
+"modstore.hero.no_mods" = "No mods yet";
 "modstore.filter.all" = "All";
 "modstore.filter.skin" = "Hero Skins";
 "modstore.filter.button" = "HUD & Kill FX";

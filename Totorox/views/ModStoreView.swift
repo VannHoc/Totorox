@@ -51,6 +51,13 @@ enum ModSortOption: String, CaseIterable, Identifiable {
     }
 }
 
+private enum AOVHeroFilter: String, CaseIterable, Identifiable {
+    case all
+    case withMods
+
+    var id: String { rawValue }
+}
+
 private struct ModShareItem: Identifiable {
     let id = UUID()
     let url: URL
@@ -104,6 +111,7 @@ struct ModStoreView: View {
     @State private var cachedIDs: Set<Int> = []
     @State private var searchText: String = ""
     @State private var categoryFilter: ModCategoryFilter = .all
+    @State private var aovHeroFilter: AOVHeroFilter = .all
     @State private var sortOption: ModSortOption = .newest
     @State private var selectedIDs: Set<Int> = []
 
@@ -125,6 +133,9 @@ struct ModStoreView: View {
     private var filteredHeroes: [AOVHeroCatalogItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let matched = aovHeroes.filter { hero in
+            if aovHeroFilter == .withMods, hero.modCount == 0 {
+                return false
+            }
             guard !query.isEmpty else { return true }
             return hero.name.lowercased().contains(query) || String(hero.heroID).contains(query)
         }
@@ -209,29 +220,7 @@ struct ModStoreView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 16) {
-                    ModStoreHeaderCard(
-                        title: language.text(config.titleKey),
-                        iconName: config.iconName,
-                        palette: config.palette,
-                        totalCount: mods.count,
-                        cachedCount: cachedIDs.count
-                    )
-
-                    filterAndCatalogCard
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, isEmbedded ? 6 : 12)
-                .padding(.bottom, showBottomDock ? 16 : 32)
-                .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
-            }
-            .refreshable {
-                await Task {
-                    await fetchCatalogAsync()
-                }.value
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            catalogContent(width: proxy.size.width)
         }
         .background {
             if usesAmbientMainBackground {
@@ -255,6 +244,7 @@ struct ModStoreView: View {
             if isAOVCatalog {
                 selectedIDs.removeAll()
                 categoryFilter = .all
+                aovHeroFilter = .all
             }
             refreshCachedState()
             if mods.isEmpty && !isLoading {
@@ -287,6 +277,58 @@ struct ModStoreView: View {
         }
     }
 
+    @ViewBuilder
+    private func catalogContent(width: CGFloat) -> some View {
+        if isAOVCatalog {
+            VStack(spacing: 0) {
+                // Keep the AOV hero visible while its catalog scrolls.
+                catalogHeader
+                    .padding(.horizontal, 16)
+                    .padding(.top, isEmbedded ? 6 : 12)
+                    .padding(.bottom, 12)
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    filterAndCatalogCard
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, showBottomDock ? 16 : 32)
+                        .frame(width: width > 0 ? width : nil)
+                }
+                .refreshable {
+                    await Task {
+                        await fetchCatalogAsync()
+                    }.value
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 16) {
+                    catalogHeader
+                    filterAndCatalogCard
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, isEmbedded ? 6 : 12)
+                .padding(.bottom, showBottomDock ? 16 : 32)
+                .frame(width: width > 0 ? width : nil)
+            }
+            .refreshable {
+                await Task {
+                    await fetchCatalogAsync()
+                }.value
+            }
+        }
+    }
+
+    private var catalogHeader: some View {
+        ModStoreHeaderCard(
+            title: language.text(config.titleKey),
+            iconName: config.iconName,
+            palette: config.palette,
+            totalCount: mods.count,
+            cachedCount: cachedIDs.count
+        )
+    }
+
     // MARK: - Search, Category Filter & Catalog List Card
 
     private var filterAndCatalogCard: some View {
@@ -317,13 +359,22 @@ struct ModStoreView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 15))
                                 .foregroundStyle(cardTextSecondary)
+                                .frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(language.text("modstore.search.clear"))
                     }
                 }
                 .padding(.horizontal, 12)
-                .frame(height: 42)
-                .background(cardInnerSurface)
+                .frame(height: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(config.palette.glassCardFill(isDark: isDarkMode))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.9)
+                )
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 Menu {
@@ -336,8 +387,15 @@ struct ModStoreView: View {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(sortOption == .newest ? cardTextPrimary : accentColor)
-                        .frame(width: 40, height: 42)
-                        .background(cardInnerSurface)
+                        .frame(width: 44, height: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(config.palette.glassCardFill(isDark: isDarkMode))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.9)
+                        )
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .disabled(isDownloading)
@@ -348,13 +406,60 @@ struct ModStoreView: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(accentColor)
-                        .frame(width: 40, height: 42)
-                        .background(cardInnerSurface)
+                        .frame(width: 44, height: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(config.palette.glassCardFill(isDark: isDarkMode))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.9)
+                        )
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(isLoading || isDownloading)
                 .accessibilityLabel(language.text("folders.refresh"))
+            }
+
+            if isAOVCatalog {
+                HStack(spacing: 8) {
+                    ForEach(AOVHeroFilter.allCases) { filter in
+                        let isSelected = aovHeroFilter == filter
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                aovHeroFilter = filter
+                            }
+                        } label: {
+                            Text(filter == .all
+                                ? (language == .vietnamese ? "Tất cả" : "All")
+                                : (language == .vietnamese ? "Có mod" : "With mods"))
+                                .font(.system(size: 12, weight: isSelected ? .bold : .semibold))
+                                .foregroundStyle(isSelected ? .white : cardTextSecondary)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 7)
+                                .background {
+                                    if isSelected {
+                                        config.palette.primaryButtonGradient
+                                    } else {
+                                        config.palette.glassCardFill(isDark: isDarkMode)
+                                    }
+                                }
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(
+                                            isSelected ? Color.clear : config.palette.glassCardBorder(isDark: isDarkMode),
+                                            lineWidth: 0.8
+                                        )
+                                )
+                                .clipShape(Capsule())
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                    Spacer(minLength: 0)
+                }
             }
 
             // Category Pills (shown in full Mod Skin AOV hub; hidden in focused sub-hubs)
@@ -445,63 +550,24 @@ struct ModStoreView: View {
                 if filteredHeroes.isEmpty {
                     emptyStateView
                 } else {
-                    LazyVStack(spacing: 10) {
+                    LazyVGrid(
+                        columns: [
+                            GridItem(.flexible(), spacing: 10),
+                            GridItem(.flexible(), spacing: 10)
+                        ],
+                        spacing: 10
+                    ) {
                         ForEach(filteredHeroes) { hero in
                             Button {
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     selectedHero = hero
                                 }
                             } label: {
-                                HStack(spacing: 12) {
-                                    if let iconStr = hero.iconURL, let url = URL(string: iconStr) {
-                                        AsyncImage(url: url) { phase in
-                                            switch phase {
-                                            case .success(let img):
-                                                img.resizable().scaledToFill()
-                                            default:
-                                                Image(systemName: "person.crop.square.fill")
-                                                    .resizable()
-                                                    .scaledToFit()
-                                                    .padding(8)
-                                                    .foregroundStyle(accentColor.opacity(0.75))
-                                            }
-                                        }
-                                        .frame(width: 44, height: 44)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                    } else {
-                                        Image(systemName: "person.crop.square.fill")
-                                            .resizable()
-                                            .scaledToFit()
-                                            .padding(8)
-                                            .frame(width: 44, height: 44)
-                                            .background(accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                            .foregroundStyle(accentColor)
-                                    }
-
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(hero.name)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(cardTextPrimary)
-                                        Text(hero.modCount > 0 ? "\(hero.modCount) skin mod" : (language == .vietnamese ? "Chưa có mod" : "No mods yet"))
-                                            .font(.caption)
-                                            .foregroundStyle(hero.modCount > 0 ? accentColor : cardTextSecondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(cardTextSecondary)
-                                }
-                                .padding(12)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(cardInnerSurface)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(
-                                            isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.05),
-                                            lineWidth: 0.7
-                                        )
+                                AOVHeroCatalogCard(
+                                    hero: hero,
+                                    palette: config.palette,
+                                    isDark: isDarkMode,
+                                    language: language
                                 )
                             }
                             .buttonStyle(.plain)
@@ -545,8 +611,7 @@ struct ModStoreView: View {
                 }
             }
         }
-        .padding(16)
-        .glassCardSurface(palette: config.palette, isDark: themeManager.mode == .dark, cornerRadius: 20)
+        .padding(.vertical, 4)
     }
 
     private var loadingSkeletonState: some View {
@@ -1323,7 +1388,7 @@ private struct ModStoreItemRow: View {
     @ViewBuilder
     private var rowInformation: some View {
         HStack(spacing: 12) {
-            avatarBadge
+            avatarBadge()
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
@@ -1392,45 +1457,86 @@ private struct ModStoreItemRow: View {
         }
     }
 
+    private var aovSkinInformation: some View {
+        HStack(alignment: .top, spacing: 12) {
+            avatarBadge(size: 76, cornerRadius: 14)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.name)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(primaryTextColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+
+                if !item.heroName.isEmpty {
+                    Text(item.heroName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(accentColor)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 6) {
+                    Text("v\(item.displayVersion)")
+                    Text("• \(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))")
+                }
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(secondaryTextColor)
+                .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        Group {
             if isAOVCatalog {
-                rowInformation
-                aovActions
+                VStack(alignment: .leading, spacing: 12) {
+                    aovSkinInformation
+                    aovActions
+                }
             } else {
+                HStack(spacing: 12) {
                 Button(action: onToggleSelect) {
                     rowInformation
                 }
                 .buttonStyle(.plain)
                 .disabled(isDisabled)
                 legacyActions
+                }
             }
         }
-        .padding(12)
+        .padding(isAOVCatalog ? 14 : 12)
         .background(
             isSelected && !isAOVCatalog
                 ? accentColor.opacity(0.12)
-                : innerSurfaceColor
+                : (isAOVCatalog ? palette.glassCardFill(isDark: isDark) : innerSurfaceColor)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(
                     isSelected && !isAOVCatalog
                         ? accentColor.opacity(0.55)
-                        : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)),
-                    lineWidth: isSelected && !isAOVCatalog ? 1.3 : 0.7
+                        : (isAOVCatalog ? accentColor.opacity(0.24) : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))),
+                    lineWidth: isSelected && !isAOVCatalog ? 1.3 : (isAOVCatalog ? 1.0 : 0.7)
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: Color.black.opacity(isDark ? 0.22 : 0.08), radius: 9, y: 4)
     }
 
     private var aovActions: some View {
-        aovActionButton(
-            title: language.text("modstore.action.download_short"),
-            symbol: "arrow.down.to.line",
-            isPrimary: true,
-            action: onDownload
-        )
+        HStack(spacing: 8) {
+            aovActionButton(
+                title: language.text("modstore.action.download_short"),
+                symbol: "arrow.down.to.line",
+                action: onDownload
+            )
+            aovActionButton(
+                title: language.text("modstore.action.overwrite_short"),
+                symbol: "bolt.fill",
+                action: onQuickOverwrite
+            )
+        }
     }
 
     private var legacyActions: some View {
@@ -1476,7 +1582,6 @@ private struct ModStoreItemRow: View {
     private func aovActionButton(
         title: String,
         symbol: String,
-        isPrimary: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -1484,36 +1589,29 @@ private struct ModStoreItemRow: View {
                 .font(.system(size: 11, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .foregroundStyle(isPrimary ? Color.white : primaryTextColor)
-                .frame(width: 82, height: 44)
-                .background {
-                    if isPrimary {
-                        palette.primaryButtonGradient
-                    } else {
-                        palette.glassCardFill(isDark: isDark)
-                    }
-                }
+                .foregroundStyle(Color.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(palette.primaryButtonGradient)
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .stroke(
-                            isPrimary
-                                ? Color.clear
-                                : (isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10)),
+                            Color.white.opacity(0.20),
                             lineWidth: 0.8
                         )
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AOVActionPressStyle())
         .disabled(isDisabled)
     }
 
-    private var avatarBadge: some View {
+    private func avatarBadge(size: CGFloat = 46, cornerRadius: CGFloat = 12) -> some View {
         let info = avatarSymbolOrInitial
         return ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(accentColor.opacity(0.15))
-                .frame(width: 46, height: 46)
+                .frame(width: size, height: size)
 
             if let iconString = item.effectiveSkinIconURL,
                let iconURL = URL(string: iconString) {
@@ -1524,12 +1622,17 @@ private struct ModStoreItemRow: View {
                         fallbackAvatar(info: info)
                     }
                 }
-                .frame(width: 46, height: 46)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             } else {
                 fallbackAvatar(info: info)
+                    .frame(width: size, height: size)
             }
         }
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(Color.white.opacity(isDark ? 0.28 : 0.84), lineWidth: 0.8)
+        )
     }
 
     @ViewBuilder
@@ -1552,5 +1655,14 @@ private struct ModStoreItemRow: View {
                     .lineLimit(1)
             }
         }
+    }
+}
+
+private struct AOVActionPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.78 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

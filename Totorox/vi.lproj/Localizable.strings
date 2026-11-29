@@ -662,6 +662,8 @@
 "modstore.badge.total_mods" = "%lld bản mod";
 "modstore.badge.cached_count" = "%lld đã lưu";
 "modstore.search.placeholder" = "Tìm tên tướng, tên skin, #ID...";
+"modstore.search.clear" = "Xóa tìm kiếm";
+"modstore.hero.no_mods" = "Chưa có mod";
 "modstore.filter.all" = "Tất cả";
 "modstore.filter.skin" = "Skin Tướng";
 "modstore.filter.button" = "Nút & Hạ";

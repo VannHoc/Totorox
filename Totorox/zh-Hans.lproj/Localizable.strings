@@ -662,6 +662,8 @@
 "modstore.badge.total_mods" = "%lld 个模组";
 "modstore.badge.cached_count" = "%lld 已保存";
 "modstore.search.placeholder" = "搜索英雄、皮肤名称或 #ID...";
+"modstore.search.clear" = "清除搜索";
+"modstore.hero.no_mods" = "暂无模组";
 "modstore.filter.all" = "全部";
 "modstore.filter.skin" = "英雄皮肤";
 "modstore.filter.button" = "按键与播报";

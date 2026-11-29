@@ -757,7 +757,7 @@ struct CatalogView: View {
         VStack(spacing: 0) {
             compactSubheader(
                 backTitle: CatalogGameID.aov.title(for: language),
-                trailingGame: .aov,
+                trailingGame: nil,
                 isOnVibrantBackground: true
             ) {
                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -773,7 +773,7 @@ struct CatalogView: View {
         VStack(spacing: 0) {
             compactSubheader(
                 backTitle: CatalogGameID.aov.title(for: language),
-                trailingGame: .aov,
+                trailingGame: nil,
                 isOnVibrantBackground: true
             ) {
                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -848,6 +848,8 @@ struct CatalogView: View {
                     Text(backTitle)
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .layoutPriority(1)
                 }
                 .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.mintAccent)
                 .padding(.horizontal, isOnVibrantBackground ? 12 : 0)

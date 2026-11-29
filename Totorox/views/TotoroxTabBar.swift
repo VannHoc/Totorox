@@ -43,6 +43,8 @@ enum TotoroxTab: Int, CaseIterable, Identifiable {
 struct TotoroxTabBar: View {
     @Binding var selectedTab: TotoroxTab
     @Environment(\.appLanguage) private var language
+    @ObservedObject private var themeManager = ThemeManager.shared
+    @ObservedObject private var navCoordinator = AppNavigationCoordinator.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,7 +72,7 @@ struct TotoroxTabBar: View {
                             ZStack {
                                 if isSelected {
                                     RoundedRectangle(cornerRadius: 2)
-                                        .fill(TotoroxTheme.mintAccent)
+                                        .fill(selectedColor(for: tab))
                                         .frame(width: 28, height: 3)
                                 } else {
                                     Color.clear
@@ -83,14 +85,14 @@ struct TotoroxTabBar: View {
                             // Tab Icon
                             Image(systemName: tab.iconName)
                                 .font(.system(size: 19, weight: isSelected ? .bold : .medium))
-                                .foregroundColor(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                                .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
 
                             // Tab Label
                             Text(tab.title(for: language))
                                 .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
-                                .foregroundColor(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                                .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 2)
@@ -101,9 +103,55 @@ struct TotoroxTabBar: View {
                 }
             }
             .frame(height: 58)
-            .background(TotoroxTheme.activeCardBackground)
+            .background(.ultraThinMaterial)
         }
-        .background(TotoroxTheme.activeCardBackground.ignoresSafeArea(edges: .bottom))
-        .shadow(color: TotoroxTheme.shadowColor, radius: 6, x: 0, y: -2)
+        .background {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.white.opacity(themeManagerIsDark ? 0.12 : 0.38))
+                .frame(height: 0.7)
+        }
+        .shadow(color: Color.black.opacity(0.18), radius: 12, x: 0, y: -4)
+    }
+
+    private var themeManagerIsDark: Bool {
+        themeManager.mode == .dark
+    }
+
+    private func selectedColor(for tab: TotoroxTab) -> Color {
+        guard tab == .catalog else { return TotoroxTheme.textPrimary }
+        guard let palette = activeAuroraPalette else {
+            return CatalogScreenPalette.crimsonRed.accent(isDark: themeManagerIsDark)
+        }
+
+        switch (palette, themeManagerIsDark) {
+        case (.crimsonRed, true):
+            return .white
+        case (.crimsonRed, false):
+            return Color(red: 0.498, green: 0.114, blue: 0.114) // #7F1D1D
+        case (.blazingGold, true):
+            return Color(red: 0.980, green: 0.800, blue: 0.082) // #FACC15
+        case (.blazingGold, false):
+            return Color(red: 0.471, green: 0.208, blue: 0.059) // #78350F
+        default:
+            return palette.accent(isDark: themeManagerIsDark)
+        }
+    }
+
+    private var activeAuroraPalette: CatalogScreenPalette? {
+        if selectedTab == .merge { return .blazingGold }
+        guard selectedTab == .catalog else { return nil }
+        switch navCoordinator.catalogRoute {
+        case .aovModSkin:
+            return .crimsonRed
+        case .aovMerge:
+            return .blazingGold
+        default:
+            return nil
+        }
     }
 }
