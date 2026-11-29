@@ -16,6 +16,15 @@ public struct CachedResourcesSnapshot: Codable, Equatable, Sendable {
     public var formattedSize: String {
         ByteCountFormatter.string(fromByteCount: snapshotBytes, countStyle: .file)
     }
+
+    /// Phiên bản đầy đủ gồm cả số hotfix nhỏ (VD `1.64.1.14` từ `1.64.1.14|1810130`), fallback về `gameVersion`.
+    public var displayVersion: String {
+        let trimmed = versionTxt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let beforePipe = trimmed.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: true)
+            .first
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        return beforePipe.isEmpty ? gameVersion : beforePipe
+    }
 }
 
 public struct UpdatedModOutput: Equatable, Sendable {

@@ -158,6 +158,7 @@ struct OverwriteFileView: View {
     @State private var targetBundleIDInput: String = ""
     @State private var selectedTargetFolder: String = "Documents"
     @State private var selectedPatchURL: URL? = nil
+    @State private var transientPatchURL: URL? = nil
     @State private var patchFileSizeText: String = ""
     @State private var patchPassword: String = ""
     @State private var isPatchPasswordProtected: Bool = false
@@ -324,6 +325,13 @@ struct OverwriteFileView: View {
         }
         .onChange(of: navCoordinator.pendingOverwriteBundleCandidates) { _ in
             consumePendingNavigationIfNeeded()
+        }
+        .onDisappear {
+            if !isExecuting, let transientPatchURL {
+                try? FileManager.default.removeItem(at: transientPatchURL)
+                self.transientPatchURL = nil
+                if selectedPatchURL == transientPatchURL { selectedPatchURL = nil }
+            }
         }
     }
     
@@ -1597,11 +1605,13 @@ struct OverwriteFileView: View {
 
         guard let pendingURL = navCoordinator.pendingOverwritePatchURL else { return }
         let targetBundle = navCoordinator.pendingOverwriteBundleID
+        let isTransient = navCoordinator.pendingOverwritePatchIsTransient
         navCoordinator.pendingOverwritePatchURL = nil
+        navCoordinator.pendingOverwritePatchIsTransient = false
         navCoordinator.pendingOverwriteBundleID = nil
 
         selectedTargetFolder = "Documents"
-        handleSelectedPatch(url: pendingURL)
+        handleSelectedPatch(url: pendingURL, transient: isTransient)
 
         if let bid = targetBundle, !bid.isEmpty {
             targetBundleIDInput = bid
@@ -1619,7 +1629,11 @@ struct OverwriteFileView: View {
         }
     }
 
-    private func handleSelectedPatch(url: URL) {
+    private func handleSelectedPatch(url: URL, transient: Bool = false) {
+        if let previousTransient = transientPatchURL, previousTransient != url {
+            try? FileManager.default.removeItem(at: previousTransient)
+        }
+        transientPatchURL = transient ? url : nil
         selectedPatchURL = url
         patchPassword = ""
         isPatchPasswordProtected = false
@@ -1755,6 +1769,7 @@ struct OverwriteFileView: View {
         let activeLanguage = language
         let progressModel = executionProgress
         let patchDisplayName = patchURL.lastPathComponent
+        let deleteTransientPatch = transientPatchURL == patchURL
         let backupManagerRef = backupManager
 
         isExecuting = true
@@ -1767,6 +1782,14 @@ struct OverwriteFileView: View {
         let worker = Task.detached(priority: .userInitiated) {
             defer {
                 if hasSecurityAccess { patchURL.stopAccessingSecurityScopedResource() }
+                if deleteTransientPatch {
+                    try? FileManager.default.removeItem(at: patchURL)
+                    Task { @MainActor in
+                        if self.transientPatchURL == patchURL {
+                            self.transientPatchURL = nil
+                        }
+                    }
+                }
             }
 
             // 0. Activate container permissions via MCM & worse_query (retained lease)

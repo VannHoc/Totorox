@@ -689,6 +689,8 @@
 "modstore.cancelled" = "Đã hủy tải gói mod.";
 "modstore.action.download_overwrite" = "Tải & Đè file ngay";
 "modstore.action.cached_overwrite" = "Đè file ngay (Đã lưu)";
+"modstore.action.download_short" = "Tải file";
+"modstore.action.overwrite_short" = "Đè file";
 "modstore.action.send_to_merge_one" = "Tải & Đưa sang Gộp file";
 "modstore.action.send_to_merge_short" = "Đưa sang Gộp file";
 "modstore.action.share_zip" = "Lưu / Chia sẻ tệp .zip";

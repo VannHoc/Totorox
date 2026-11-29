@@ -69,17 +69,7 @@ final class ModStoreCache: @unchecked Sendable {
             try? fm.removeItem(at: temporaryURL)
         }
 
-        guard Self.hasValidZipSignature(at: temporaryURL) else {
-            throw ModStoreCacheError.invalidZipArchive
-        }
-
-        let cleanExpectedHash = item.sha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if cleanExpectedHash.count == 64 {
-            guard let actualHash = Self.sha256Hex(forFileAt: temporaryURL),
-                  actualHash == cleanExpectedHash else {
-                throw ModStoreCacheError.checksumMismatch
-            }
-        }
+        try validateDownloadedFile(at: temporaryURL, for: item)
 
         let destinationURL: URL = try {
             lock.lock()
@@ -98,6 +88,21 @@ final class ModStoreCache: @unchecked Sendable {
 
         notifyCacheChanged()
         return destinationURL
+    }
+
+    /// Validates a freshly downloaded archive without retaining it in the app cache.
+    func validateDownloadedFile(at temporaryURL: URL, for item: ModCatalogItem) throws {
+        guard Self.hasValidZipSignature(at: temporaryURL) else {
+            throw ModStoreCacheError.invalidZipArchive
+        }
+
+        let cleanExpectedHash = item.sha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if cleanExpectedHash.count == 64 {
+            guard let actualHash = Self.sha256Hex(forFileAt: temporaryURL),
+                  actualHash == cleanExpectedHash else {
+                throw ModStoreCacheError.checksumMismatch
+            }
+        }
     }
 
     func removeCachedFile(for modID: Int) {

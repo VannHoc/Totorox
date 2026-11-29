@@ -1076,6 +1076,36 @@ final class APIService {
 
     // MARK: - Kho Mod Skin Trực Tuyến
 
+    func fetchAOVHeroes(
+        token: String,
+        hwid: String
+    ) async -> Result<[AOVHeroCatalogItem], APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/aov-heroes"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        components.queryItems = [URLQueryItem(name: "udid", value: hwid)]
+        guard let url = components.url else {
+            return .failure(.invalidConfiguration)
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(hwid, forHTTPHeaderField: "X-Device-UDID")
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return .failure(.serverError("Không thể tải danh sách tướng AOV."))
+            }
+            let decoded = try JSONDecoder().decode(AOVHeroCatalogResponse.self, from: data)
+            return .success(decoded.heroes)
+        } catch {
+            return .failure(.networkError(error.localizedDescription))
+        }
+    }
+
     func fetchModCatalog(
         search: String = "",
         category: String = "",
@@ -2038,6 +2068,27 @@ struct MergeJobStatusBody: Decodable {
     }
 }
 
+struct AOVHeroCatalogItem: Identifiable, Codable, Equatable, Sendable {
+    let heroID: Int
+    let name: String
+    let iconURL: String?
+    let modCount: Int
+
+    var id: Int { heroID }
+
+    private enum CodingKeys: String, CodingKey {
+        case heroID = "hero_id"
+        case name
+        case iconURL = "icon_url"
+        case modCount = "mod_count"
+    }
+}
+
+private struct AOVHeroCatalogResponse: Codable {
+    let ok: Bool
+    let heroes: [AOVHeroCatalogItem]
+}
+
 struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     let id: Int
     let name: String
@@ -2045,7 +2096,9 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     let skinName: String
     let heroID: Int?
     let resourceVersion: String
+    let version: String?
     let category: String
+    let heroIconURL: String?
     let fileName: String
     let fileSize: Int64
     let sha256: String
@@ -2059,7 +2112,9 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case skinName = "skin_name"
         case heroID = "hero_id"
         case resourceVersion = "resource_version"
+        case version
         case category
+        case heroIconURL = "hero_icon_url"
         case fileName = "file_name"
         case fileSize = "file_size"
         case sha256
@@ -2073,6 +2128,11 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
             return lower
         }
         return "skin"
+    }
+
+    var displayVersion: String {
+        let cleanVersion = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return cleanVersion.isEmpty ? resourceVersion : cleanVersion
     }
 }
 

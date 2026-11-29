@@ -1148,7 +1148,7 @@ final class PatchZipConverterTests: XCTestCase {
 
     @MainActor
     func testCatalogTabAndDeepLinkRouting() {
-        XCTAssertEqual(TotoroxTab.visibleTabs, [.overwrite, .folders, .patch, .merge])
+        XCTAssertEqual(TotoroxTab.visibleTabs, [.overwrite, .folders, .patch, .catalog])
         XCTAssertEqual(TotoroxTab.catalog.iconName, "square.grid.2x2.fill")
         XCTAssertEqual(CatalogGameID.allCases, [.aov, .pubg, .freeFire])
         XCTAssertEqual(CatalogGameID.fromQueryValue("aov"), .aov)

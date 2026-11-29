@@ -8,6 +8,7 @@ final class AppNavigationCoordinator: ObservableObject {
     @Published var catalogRoute: CatalogRoute = .root
     @Published var folderExplorerTargetURL: URL? = nil
     @Published var pendingOverwritePatchURL: URL? = nil
+    @Published var pendingOverwritePatchIsTransient: Bool = false
     @Published var pendingOverwriteBundleID: String? = nil
     @Published var pendingOverwriteBundleCandidates: [String] = []
     @Published var pendingMergeModURLs: [URL] = []
@@ -19,8 +20,13 @@ final class AppNavigationCoordinator: ObservableObject {
         self.selectedTab = .folders
     }
 
-    func navigateToOverwrite(patchURL: URL, bundleID: String = "com.garena.game.kgvn") {
+    func navigateToOverwrite(
+        patchURL: URL,
+        bundleID: String = "com.garena.game.kgvn",
+        deletePatchAfterUse: Bool = false
+    ) {
         self.pendingOverwritePatchURL = patchURL
+        self.pendingOverwritePatchIsTransient = deletePatchAfterUse
         self.pendingOverwriteBundleID = bundleID
         self.selectedTab = .overwrite
     }

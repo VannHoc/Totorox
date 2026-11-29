@@ -738,7 +738,9 @@ final class APIServiceLicenseTests: XCTestCase {
               "skin_name": "Thiên Luân Kiếm Thánh",
               "hero_id": 131,
               "resource_version": "1.64.1",
+              "version": "2.3.1",
               "category": "skin",
+              "hero_icon_url": "https://api.example.test/api/v1/mods/7/icon",
               "file_name": "Murad_TLKT.zip",
               "file_size": \(validZipBytes.count),
               "sha256": "\(zipSHA256)",
@@ -779,6 +781,8 @@ final class APIServiceLicenseTests: XCTestCase {
         let mod = try XCTUnwrap(mods.first)
         XCTAssertEqual(mod.heroID, 131)
         XCTAssertEqual(mod.normalizedCategory, "skin")
+        XCTAssertEqual(mod.displayVersion, "2.3.1")
+        XCTAssertEqual(mod.heroIconURL, "https://api.example.test/api/v1/mods/7/icon")
 
         let catalogReq = try XCTUnwrap(StubURLProtocol.lastRequest)
         XCTAssertEqual(catalogReq.url?.path, "/api/v1/mods")
@@ -816,6 +820,7 @@ final class APIServiceLicenseTests: XCTestCase {
             return
         }
 
+        XCTAssertNoThrow(try cache.validateDownloadedFile(at: stagedURL, for: mod))
         let storedURL = try cache.storeDownloadedFile(from: stagedURL, for: mod)
         XCTAssertEqual(cache.cachedFileURL(for: mod)?.standardizedFileURL, storedURL.standardizedFileURL)
         XCTAssertEqual(cache.cachedModIDs(matching: mods), [7])
@@ -823,6 +828,9 @@ final class APIServiceLicenseTests: XCTestCase {
         // 3. Tampered SHA-256 must be rejected
         let tamperedTemp = FileManager.default.temporaryDirectory.appendingPathComponent("tampered_\(UUID().uuidString).zip")
         try Data([0x50, 0x4B, 0x05, 0x06] + Array(repeating: 0x01, count: 18)).write(to: tamperedTemp)
+        XCTAssertThrowsError(try cache.validateDownloadedFile(at: tamperedTemp, for: mod)) { err in
+            XCTAssertEqual(err as? ModStoreCacheError, .checksumMismatch)
+        }
         XCTAssertThrowsError(try cache.storeDownloadedFile(from: tamperedTemp, for: mod)) { err in
             XCTAssertEqual(err as? ModStoreCacheError, .checksumMismatch)
         }

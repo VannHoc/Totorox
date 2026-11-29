@@ -8,8 +8,8 @@ enum TotoroxTab: Int, CaseIterable, Identifiable {
     case mods = 4
     case catalog = 5
 
-    /// Các tab hiển thị trên thanh điều hướng (tạm ẩn Danh mục để mở lại ở bản 4.0).
-    static let visibleTabs: [TotoroxTab] = [.overwrite, .folders, .patch, .merge]
+    /// Các tab hiển thị trên thanh điều hướng IPA 3.0 (Gộp file nằm gọn bên trong Danh mục -> Liên Quân Mobile).
+    static let visibleTabs: [TotoroxTab] = [.overwrite, .folders, .patch, .catalog]
 
     var id: Int { rawValue }
 
@@ -51,7 +51,7 @@ struct TotoroxTabBar: View {
 
             HStack(spacing: 0) {
                 ForEach(TotoroxTab.visibleTabs) { tab in
-                    let isSelected = (selectedTab == tab)
+                    let isSelected = (selectedTab == tab) || (tab == .catalog && selectedTab == .merge)
 
                     Button {
                         if tab == .folders {

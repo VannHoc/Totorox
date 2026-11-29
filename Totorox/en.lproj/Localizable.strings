@@ -689,6 +689,8 @@
 "modstore.cancelled" = "Mod download cancelled.";
 "modstore.action.download_overwrite" = "Download & Overwrite Now";
 "modstore.action.cached_overwrite" = "Overwrite Now (Saved)";
+"modstore.action.download_short" = "Download";
+"modstore.action.overwrite_short" = "Overwrite";
 "modstore.action.send_to_merge_one" = "Download & Send to Merge";
 "modstore.action.send_to_merge_short" = "Send to Merge";
 "modstore.action.share_zip" = "Save / Share .zip File";

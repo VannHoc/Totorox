@@ -75,7 +75,11 @@ struct ModStoreView: View {
         config.palette.accent(isDark: themeManager.mode == .dark)
     }
 
+    private var isAOVCatalog: Bool { config.isAOVSkinCatalog }
+
     @State private var mods: [ModCatalogItem] = []
+    @State private var aovHeroes: [AOVHeroCatalogItem] = []
+    @State private var selectedHero: AOVHeroCatalogItem? = nil
     @State private var cachedIDs: Set<Int> = []
     @State private var searchText: String = ""
     @State private var categoryFilter: ModCategoryFilter = .all
@@ -86,6 +90,7 @@ struct ModStoreView: View {
     @State private var errorMessage: String? = nil
     @State private var alertMessage: String? = nil
     @State private var activeShareItem: ModShareItem? = nil
+    @State private var pendingAOVShareCleanupURL: URL? = nil
 
     // Download Progress State
     @State private var isDownloading: Bool = false
@@ -94,10 +99,27 @@ struct ModStoreView: View {
     @State private var downloadFraction: Double = 0.0
     @State private var activeDownloadTask: Task<Void, Never>? = nil
 
+    private var filteredHeroes: [AOVHeroCatalogItem] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matched = aovHeroes.filter { hero in
+            guard !query.isEmpty else { return true }
+            return hero.name.lowercased().contains(query) || String(hero.heroID).contains(query)
+        }
+        return matched.sorted { lhs, rhs in
+            if (lhs.modCount > 0) != (rhs.modCount > 0) {
+                return lhs.modCount > 0
+            }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
     private var filteredMods: [ModCatalogItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         let matched = mods.filter { item in
+            if isAOVCatalog, let selectedHero {
+                guard item.heroID == selectedHero.heroID else { return false }
+            }
             switch categoryFilter {
             case .all:
                 break
@@ -155,7 +177,7 @@ struct ModStoreView: View {
     }
 
     private var showBottomDock: Bool {
-        isDownloading || !selectedIDs.isEmpty
+        isDownloading || (!isAOVCatalog && !selectedIDs.isEmpty)
     }
 
     private var usesAmbientMainBackground: Bool {
@@ -205,6 +227,10 @@ struct ModStoreView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: showBottomDock)
         .onAppear {
+            if isAOVCatalog {
+                selectedIDs.removeAll()
+                categoryFilter = .all
+            }
             refreshCachedState()
             if mods.isEmpty && !isLoading {
                 loadMods()
@@ -213,7 +239,7 @@ struct ModStoreView: View {
         .onReceive(NotificationCenter.default.publisher(for: ModStoreCache.didChangeNotification)) { _ in
             refreshCachedState()
         }
-        .sheet(item: $activeShareItem) { item in
+        .sheet(item: $activeShareItem, onDismiss: cleanupActiveShareFile) { item in
             ActivityViewControllerWrapper(activityItems: [item.url])
                 .preferredColorScheme(themeManager.mode.colorScheme)
         }
@@ -298,7 +324,7 @@ struct ModStoreView: View {
             }
 
             // Category Pills (shown in full Mod Skin AOV hub; hidden in focused sub-hubs)
-            if config.showCategoryFilterPills {
+            if config.showCategoryFilterPills && !isAOVCatalog {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(ModCategoryFilter.allCases) { filter in
@@ -344,10 +370,97 @@ struct ModStoreView: View {
                 .overlay(TotoroxTheme.dividerColor)
 
             // List Content States
-            if isLoading && mods.isEmpty {
+            if isAOVCatalog, let hero = selectedHero {
+                HStack(spacing: 10) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            selectedHero = nil
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.left")
+                                .font(.caption.weight(.semibold))
+                            Text(L("Danh sách tướng", "Heroes"))
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(accentColor.opacity(0.14), in: Capsule())
+                        .foregroundStyle(accentColor)
+                    }
+                    .buttonStyle(.plain)
+
+                    Text(hero.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                    Spacer()
+                }
+            }
+
+            if isLoading && mods.isEmpty && aovHeroes.isEmpty {
                 loadingSkeletonState
-            } else if let errorMessage, mods.isEmpty {
+            } else if let errorMessage, mods.isEmpty && aovHeroes.isEmpty {
                 errorStateView(message: errorMessage)
+            } else if isAOVCatalog && selectedHero == nil {
+                if filteredHeroes.isEmpty {
+                    emptyStateView
+                } else {
+                    LazyVStack(spacing: 10) {
+                        ForEach(filteredHeroes) { hero in
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    selectedHero = hero
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    if let iconStr = hero.iconURL, let url = URL(string: iconStr) {
+                                        AsyncImage(url: url) { phase in
+                                            switch phase {
+                                            case .success(let img):
+                                                img.resizable().scaledToFill()
+                                            default:
+                                                Image(systemName: "person.crop.square.fill")
+                                                    .resizable()
+                                                    .scaledToFit()
+                                                    .padding(8)
+                                                    .foregroundStyle(accentColor.opacity(0.7))
+                                            }
+                                        }
+                                        .frame(width: 44, height: 44)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    } else {
+                                        Image(systemName: "person.crop.square.fill")
+                                            .resizable()
+                                            .scaledToFit()
+                                            .padding(8)
+                                            .frame(width: 44, height: 44)
+                                            .background(accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            .foregroundStyle(accentColor)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(hero.name)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(TotoroxTheme.textPrimary)
+                                        Text(hero.modCount > 0 ? "\(hero.modCount) skin mod" : L("Chưa có mod", "No mods yet"))
+                                            .font(.caption)
+                                            .foregroundStyle(hero.modCount > 0 ? accentColor : TotoroxTheme.textSecondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                }
+                                .padding(12)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(Color.primary.opacity(0.04))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             } else if filteredMods.isEmpty {
                 emptyStateView
             } else {
@@ -355,6 +468,7 @@ struct ModStoreView: View {
                     ForEach(filteredMods) { item in
                         ModStoreItemRow(
                             item: item,
+                            isAOVCatalog: isAOVCatalog,
                             isSelected: selectedIDs.contains(item.id),
                             isCached: cachedIDs.contains(item.id),
                             isDisabled: isDownloading,
@@ -665,7 +779,14 @@ struct ModStoreView: View {
     }
 
     private func refreshCachedState() {
-        cachedIDs = ModStoreCache.shared.cachedModIDs(matching: mods)
+        if isAOVCatalog {
+            for modID in ModStoreCache.shared.cachedModIDs(matching: mods) {
+                ModStoreCache.shared.removeCachedFile(for: modID)
+            }
+            cachedIDs = []
+        } else {
+            cachedIDs = ModStoreCache.shared.cachedModIDs(matching: mods)
+        }
     }
 
     private func toggleSelection(_ id: Int) {
@@ -689,12 +810,22 @@ struct ModStoreView: View {
         isLoading = true
         errorMessage = nil
 
-        let result = await APIService.shared.fetchModCatalog(
+        async let catalogTask = APIService.shared.fetchModCatalog(
             search: "",
             category: config.serverCategoryQuery,
             token: license.authToken,
             hwid: license.deviceIdentifier
         )
+        if isAOVCatalog {
+            async let heroesTask = APIService.shared.fetchAOVHeroes(
+                token: license.authToken,
+                hwid: license.deviceIdentifier
+            )
+            if case .success(let heroes) = await heroesTask {
+                aovHeroes = heroes
+            }
+        }
+        let result = await catalogTask
 
         isLoading = false
         switch result {
@@ -732,12 +863,18 @@ struct ModStoreView: View {
         let task = Task {
             var resolvedURLs: [URL] = []
             var didConsumeRemoteQuota = false
+            var preserveAOVStagedFiles = false
+            defer {
+                if isAOVCatalog && !preserveAOVStagedFiles {
+                    resolvedURLs.forEach { try? FileManager.default.removeItem(at: $0) }
+                }
+            }
 
             for (index, item) in items.enumerated() {
                 if Task.isCancelled { return }
 
-                // 0ms Instant Local Cache Hit (không tốn lượt, không cần mạng)
-                if let localURL = ModStoreCache.shared.cachedFileURL(for: item) {
+                // AOV catalog luôn tải mới để mỗi lượt đều có vé Link4m và trừ quota ở server.
+                if !isAOVCatalog, let localURL = ModStoreCache.shared.cachedFileURL(for: item) {
                     resolvedURLs.append(localURL)
                     await MainActor.run {
                         self.downloadFraction = Double(index + 1) / Double(items.count)
@@ -802,29 +939,55 @@ struct ModStoreView: View {
                     }
                 }
 
-                if Task.isCancelled { return }
+                if Task.isCancelled {
+                    if case .success(let stagedURL) = downloadResult, isAOVCatalog {
+                        try? FileManager.default.removeItem(at: stagedURL)
+                    }
+                    return
+                }
 
                 switch downloadResult {
                 case .success(let stagedURL):
-                    do {
-                        let cachedURL = try ModStoreCache.shared.storeDownloadedFile(from: stagedURL, for: item)
-                        resolvedURLs.append(cachedURL)
+                    if isAOVCatalog {
                         didConsumeRemoteQuota = true
+                        do {
+                            try ModStoreCache.shared.validateDownloadedFile(at: stagedURL, for: item)
+                            resolvedURLs.append(stagedURL)
+                        } catch {
+                            try? FileManager.default.removeItem(at: stagedURL)
+                            await LicenseManager.shared.refresh()
+                            await MainActor.run {
+                                self.finishDownloadFlow()
+                                self.alertMessage = error.localizedDescription
+                            }
+                            return
+                        }
                         await MainActor.run {
                             if let idx = self.mods.firstIndex(where: { $0.id == item.id }) {
                                 self.mods[idx].downloadCount += 1
                             }
-                            self.refreshCachedState()
                         }
-                    } catch {
-                        if didConsumeRemoteQuota {
-                            await LicenseManager.shared.refresh()
+                    } else {
+                        do {
+                            let cachedURL = try ModStoreCache.shared.storeDownloadedFile(from: stagedURL, for: item)
+                            resolvedURLs.append(cachedURL)
+                            didConsumeRemoteQuota = true
+                            await MainActor.run {
+                                if let idx = self.mods.firstIndex(where: { $0.id == item.id }) {
+                                    self.mods[idx].downloadCount += 1
+                                }
+                                self.refreshCachedState()
+                            }
+                        } catch {
+                            if didConsumeRemoteQuota {
+                                await LicenseManager.shared.refresh()
+                            }
+                            await MainActor.run {
+                                self.finishDownloadFlow()
+                                self.alertMessage = error.localizedDescription
+                            }
+                            return
                         }
-                        await MainActor.run {
-                            self.finishDownloadFlow()
-                            self.alertMessage = error.localizedDescription
-                        }
-                        return
                     }
 
                 case .failure(let error):
@@ -844,6 +1007,9 @@ struct ModStoreView: View {
                 await LicenseManager.shared.refresh()
             }
 
+            if isAOVCatalog {
+                preserveAOVStagedFiles = true
+            }
             await MainActor.run {
                 self.finishDownloadFlow()
                 self.selectedIDs.removeAll()
@@ -852,13 +1018,17 @@ struct ModStoreView: View {
                     if let first = resolvedURLs.first {
                         AppNavigationCoordinator.shared.navigateToOverwrite(
                             patchURL: first,
-                            bundleID: self.config.targetBundleID
+                            bundleID: self.config.targetBundleID,
+                            deletePatchAfterUse: self.isAOVCatalog
                         )
                     }
                 case .merge:
                     AppNavigationCoordinator.shared.navigateToMerge(modURLs: resolvedURLs)
                 case .share:
                     if let first = resolvedURLs.first {
+                        if self.isAOVCatalog {
+                            self.pendingAOVShareCleanupURL = first
+                        }
                         self.activeShareItem = ModShareItem(url: first)
                     }
                 }
@@ -874,6 +1044,17 @@ struct ModStoreView: View {
         downloadTitle = ""
         downloadByteSummary = ""
         downloadFraction = 0.0
+    }
+
+    @MainActor
+    private func cleanupActiveShareFile() {
+        if isAOVCatalog {
+            if let url = pendingAOVShareCleanupURL {
+                try? FileManager.default.removeItem(at: url)
+                pendingAOVShareCleanupURL = nil
+            }
+        }
+        activeShareItem = nil
     }
 }
 
@@ -958,6 +1139,7 @@ private struct ModStoreItemRow: View {
     @Environment(\.appLanguage) private var language
 
     let item: ModCatalogItem
+    let isAOVCatalog: Bool
     let isSelected: Bool
     let isCached: Bool
     let isDisabled: Bool
@@ -1004,130 +1186,187 @@ private struct ModStoreItemRow: View {
         }
     }
 
+    @ViewBuilder
+    private var rowInformation: some View {
+        HStack(spacing: 12) {
+            avatarBadge
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.name)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                if isAOVCatalog {
+                    if !item.heroName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(item.heroName)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .lineLimit(1)
+                    }
+                } else if let sub = heroSkinSubtitle {
+                    Text(sub)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 6) {
+                    if !isAOVCatalog {
+                        Text(categoryBadgeTitle)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(TotoroxTheme.mintAccent.opacity(0.14))
+                            .clipShape(Capsule())
+                    }
+
+                    Text("v\(isAOVCatalog ? item.displayVersion : item.resourceVersion)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+
+                    Text("• \(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+
+                    if !isAOVCatalog {
+                        HStack(spacing: 2) {
+                            Image(systemName: "arrow.down.circle")
+                                .font(.system(size: 10))
+                            Text("\(item.downloadCount)")
+                                .font(.system(size: 11, design: .monospaced))
+                        }
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                    }
+                }
+                .lineLimit(1)
+
+                if !isAOVCatalog && isCached {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(language.text("modstore.cached_badge"))
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(TotoroxTheme.mintAccent)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+    }
+
     var body: some View {
         HStack(spacing: 12) {
-            Button(action: onToggleSelect) {
-                HStack(spacing: 12) {
-                    avatarBadge
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.name)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-
-                        if let sub = heroSkinSubtitle {
-                            Text(sub)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(TotoroxTheme.mintAccent)
-                                .lineLimit(1)
-                        }
-
-                        // Metadata Pills Row
-                        HStack(spacing: 6) {
-                            Text(categoryBadgeTitle)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(TotoroxTheme.mintAccent)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(TotoroxTheme.mintAccent.opacity(0.14))
-                                .clipShape(Capsule())
-
-                            Text("v\(item.resourceVersion)")
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-
-                            Text("• \(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))")
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-
-                            HStack(spacing: 2) {
-                                Image(systemName: "arrow.down.circle")
-                                    .font(.system(size: 10))
-                                Text("\(item.downloadCount)")
-                                    .font(.system(size: 11, design: .monospaced))
-                            }
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-                        }
-                        .lineLimit(1)
-
-                        if isCached {
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text(language.text("modstore.cached_badge"))
-                                    .font(.system(size: 10.5, weight: .semibold))
-                            }
-                            .foregroundStyle(TotoroxTheme.mintAccent)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(isDisabled)
-
-            // Quick Actions Menu + Checkbox
-            HStack(spacing: 6) {
-                Menu {
-                    Button(action: onQuickOverwrite) {
-                        Label(
-                            language.text(isCached ? "modstore.action.cached_overwrite" : "modstore.action.download_overwrite"),
-                            systemImage: "bolt.fill"
-                        )
-                    }
-                    Button(action: onQuickMerge) {
-                        Label(
-                            language.text("modstore.action.send_to_merge_one"),
-                            systemImage: "square.stack.3d.up.fill"
-                        )
-                    }
-                    Button(action: onQuickShare) {
-                        Label(
-                            language.text("modstore.action.share_zip"),
-                            systemImage: "square.and.arrow.up"
-                        )
-                    }
-                    if isCached {
-                        Divider()
-                        Button(role: .destructive, action: onDeleteCached) {
-                            Label(language.text("modstore.action.delete_cached"), systemImage: "trash")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .frame(width: 28, height: 34)
-                }
-                .disabled(isDisabled)
-
+            if isAOVCatalog {
+                rowInformation
+                aovActions
+            } else {
                 Button(action: onToggleSelect) {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary.opacity(0.45))
-                        .frame(width: 28, height: 34)
+                    rowInformation
                 }
                 .buttonStyle(.plain)
                 .disabled(isDisabled)
+                legacyActions
             }
         }
         .padding(12)
         .background(
-            isSelected
+            isSelected && !isAOVCatalog
                 ? TotoroxTheme.mintAccent.opacity(0.11)
                 : TotoroxTheme.searchBackground.opacity(0.65)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(
-                    isSelected ? TotoroxTheme.mintAccent.opacity(0.55) : TotoroxTheme.cardBorderColor,
-                    lineWidth: isSelected ? 1.3 : 0.6
+                    isSelected && !isAOVCatalog ? TotoroxTheme.mintAccent.opacity(0.55) : TotoroxTheme.cardBorderColor,
+                    lineWidth: isSelected && !isAOVCatalog ? 1.3 : 0.6
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var aovActions: some View {
+        VStack(spacing: 6) {
+            aovActionButton(
+                title: language.text("modstore.action.download_short"),
+                symbol: "arrow.down.to.line",
+                isPrimary: true,
+                action: onQuickShare
+            )
+            aovActionButton(
+                title: language.text("modstore.action.overwrite_short"),
+                symbol: "arrow.triangle.2.circlepath",
+                isPrimary: false,
+                action: onQuickOverwrite
+            )
+        }
+    }
+
+    private var legacyActions: some View {
+        HStack(spacing: 6) {
+            Menu {
+                Button(action: onQuickOverwrite) {
+                    Label(
+                        language.text(isCached ? "modstore.action.cached_overwrite" : "modstore.action.download_overwrite"),
+                        systemImage: "bolt.fill"
+                    )
+                }
+                Button(action: onQuickMerge) {
+                    Label(language.text("modstore.action.send_to_merge_one"), systemImage: "square.stack.3d.up.fill")
+                }
+                Button(action: onQuickShare) {
+                    Label(language.text("modstore.action.share_zip"), systemImage: "square.and.arrow.up")
+                }
+                if isCached {
+                    Divider()
+                    Button(role: .destructive, action: onDeleteCached) {
+                        Label(language.text("modstore.action.delete_cached"), systemImage: "trash")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .frame(width: 28, height: 34)
+            }
+            .disabled(isDisabled)
+
+            Button(action: onToggleSelect) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary.opacity(0.45))
+                    .frame(width: 28, height: 34)
+            }
+            .buttonStyle(.plain)
+            .disabled(isDisabled)
+        }
+    }
+
+    private func aovActionButton(
+        title: String,
+        symbol: String,
+        isPrimary: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 11, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(isPrimary ? Color.white : TotoroxTheme.textPrimary)
+                .frame(width: 82, height: 34)
+                .background(isPrimary ? TotoroxTheme.mintAccent : TotoroxTheme.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(isPrimary ? Color.clear : TotoroxTheme.cardBorderColor, lineWidth: 0.7)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
     }
 
     private var avatarBadge: some View {
@@ -1137,23 +1376,42 @@ private struct ModStoreItemRow: View {
                 .fill(TotoroxTheme.mintAccent.opacity(0.15))
                 .frame(width: 46, height: 46)
 
-            VStack(spacing: 1) {
-                if let symbol = info.symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                } else {
-                    Text(info.initial)
-                        .font(.system(size: item.heroID != nil ? 16 : 19, weight: .bold, design: .rounded))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
+            if isAOVCatalog,
+               let iconString = item.heroIconURL,
+               let iconURL = URL(string: iconString) {
+                AsyncImage(url: iconURL) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        fallbackAvatar(info: info)
+                    }
                 }
+                .frame(width: 46, height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } else {
+                fallbackAvatar(info: info)
+            }
+        }
+    }
 
-                if let hid = item.heroID {
-                    Text("#\(hid)")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .lineLimit(1)
-                }
+    @ViewBuilder
+    private func fallbackAvatar(info: (symbol: String?, initial: String)) -> some View {
+        VStack(spacing: 1) {
+            if let symbol = info.symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(TotoroxTheme.mintAccent)
+            } else {
+                Text(info.initial)
+                    .font(.system(size: item.heroID != nil ? 16 : 19, weight: .bold, design: .rounded))
+                    .foregroundStyle(TotoroxTheme.mintAccent)
+            }
+
+            if !isAOVCatalog, let hid = item.heroID {
+                Text("#\(hid)")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .lineLimit(1)
             }
         }
     }

@@ -155,7 +155,7 @@ struct UpdateModSkinView: View {
             Spacer(minLength: 6)
 
             if let snap = cachedSnapshot {
-                Text("v\(snap.meta.gameVersion)")
+                Text("v\(snap.meta.displayVersion)")
                     .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                     .foregroundStyle(updaterAccent)
                     .padding(.horizontal, 10)
@@ -185,7 +185,7 @@ struct UpdateModSkinView: View {
                             .foregroundStyle(TotoroxTheme.mintAccent)
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Resources \(snap.meta.gameVersion)")
+                            Text("Resources \(snap.meta.displayVersion)")
                                 .font(.system(size: 14.5, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textPrimary)
                             Text(

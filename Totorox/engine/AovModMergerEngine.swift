@@ -1170,7 +1170,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
             && (text.contains("Common_Confirm = Confirm") || text.contains("Common_Cancel = Cancel"))
         let defaults = isEnglish ? enCleanDialogDefaults : vnCleanDialogDefaults
         let newline = text.prefix(4096).contains("\r\n") ? "\r\n" : "\n"
-        let watermarkLine = "Tip_WaterMark_Str = Mod pack được tạo bởi Totorox"
+        let stockUidWatermarkLine = "Tip_WaterMark_Str = UID: {0}"
 
         var changed = false
         var foundWatermark = false
@@ -1187,8 +1187,13 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 let val = line[line.index(after: eqIdx)...].trimmingCharacters(in: .whitespaces)
                 if key == "Tip_WaterMark_Str" {
                     foundWatermark = true
-                    if line != watermarkLine { changed = true }
-                    outLines.append(watermarkLine)
+                    let isThirdPartyAd = Self.containsUniversalAdText(val)
+                    if !val.isEmpty && !isThirdPartyAd {
+                        outLines.append(line)
+                    } else {
+                        if line != stockUidWatermarkLine { changed = true }
+                        outLines.append(stockUidWatermarkLine)
+                    }
                     continue
                 }
                 if let cleanDefault = defaults[key], containsUniversalAdText(val) {
@@ -1232,7 +1237,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
             outLines.append(line)
         }
         if !foundWatermark {
-            outLines.append(watermarkLine)
+            outLines.append(stockUidWatermarkLine)
             changed = true
         }
         guard changed else { return raw }

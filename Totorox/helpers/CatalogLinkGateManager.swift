@@ -198,6 +198,7 @@ struct ModStoreSectionConfig: Equatable, Sendable {
     let iconName: String
     let serverCategoryQuery: String
     let showCategoryFilterPills: Bool
+    let isAOVSkinCatalog: Bool
     let palette: CatalogScreenPalette
     let targetBundleID: String
 
@@ -205,8 +206,9 @@ struct ModStoreSectionConfig: Equatable, Sendable {
         titleKey: "catalog.aov.hero.mod_skin",
         subtitleKey: "modstore.header.subtitle",
         iconName: "flame.fill",
-        serverCategoryQuery: "skin,button,bundle",
-        showCategoryFilterPills: true,
+        serverCategoryQuery: "skin,bundle",
+        showCategoryFilterPills: false,
+        isAOVSkinCatalog: true,
         palette: .crimsonRed,
         targetBundleID: "com.garena.game.kgvn"
     )
@@ -217,6 +219,7 @@ struct ModStoreSectionConfig: Equatable, Sendable {
         iconName: "crown.fill",
         serverCategoryQuery: "hok_skin",
         showCategoryFilterPills: false,
+        isAOVSkinCatalog: false,
         palette: .royalViolet,
         targetBundleID: "com.garena.game.kgvn"
     )
@@ -227,6 +230,7 @@ struct ModStoreSectionConfig: Equatable, Sendable {
         iconName: "viewfinder",
         serverCategoryQuery: "cam_xa",
         showCategoryFilterPills: false,
+        isAOVSkinCatalog: false,
         palette: .oceanBlue,
         targetBundleID: "com.garena.game.kgvn"
     )
@@ -237,6 +241,7 @@ struct ModStoreSectionConfig: Equatable, Sendable {
         iconName: "map.fill",
         serverCategoryQuery: "mod_map",
         showCategoryFilterPills: false,
+        isAOVSkinCatalog: false,
         palette: .emeraldMint,
         targetBundleID: "com.garena.game.kgvn"
     )
@@ -247,6 +252,7 @@ struct ModStoreSectionConfig: Equatable, Sendable {
         iconName: "bolt.shield.fill",
         serverCategoryQuery: "fix_lag",
         showCategoryFilterPills: false,
+        isAOVSkinCatalog: false,
         palette: .emeraldMint,
         targetBundleID: "com.garena.game.kgvn"
     )
@@ -265,6 +271,7 @@ struct ModStoreSectionConfig: Equatable, Sendable {
             iconName: feature.iconName,
             serverCategoryQuery: cat,
             showCategoryFilterPills: false,
+            isAOVSkinCatalog: false,
             palette: .sunsetOrange,
             targetBundleID: game.bundleCandidates.first ?? "com.garena.game.kgvn"
         )
