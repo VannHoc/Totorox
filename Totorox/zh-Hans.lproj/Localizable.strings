@@ -690,6 +690,8 @@
 "modstore.action.download_overwrite" = "下载并立即覆盖";
 "modstore.action.cached_overwrite" = "立即覆盖（已保存）";
 "modstore.action.download_short" = "下载文件";
+"modstore.download_complete" = "下载成功";
+"modstore.action.save_share" = "保存 / 分享";
 "modstore.action.overwrite_short" = "覆盖文件";
 "modstore.action.send_to_merge_one" = "下载并送至合并";
 "modstore.action.send_to_merge_short" = "送至合并";

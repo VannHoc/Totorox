@@ -2,11 +2,11 @@ import SwiftUI
 import UIKit
 
 /// Bảng màu đồng bộ Light/Dark cho từng màn hình con trong Tab Danh mục:
-/// rõ chữ, dịu mắt, không rối nền nhưng nhận diện đúng tông màu từng mục.
+/// phủ nền gradient rực rỡ giống TabButton với hiệu ứng thở êm ái và card nổi tương phản cao.
 enum CatalogScreenPalette: Equatable, Sendable {
-    case crimsonRed    // Mod Skin AOV (Đỏ Ruby đồng bộ thẻ Đỏ rực lửa)
-    case blazingGold   // Gộp File (Vàng Hổ Phách đồng bộ thẻ Vàng rực lửa)
-    case royalViolet   // Skin Vương Giả (Tím Hoàng Gia riêng biệt hoàn toàn với Đỏ & Vàng)
+    case crimsonRed    // Mod Skin AOV (Đỏ cam / Đỏ thẫm giống TabButton)
+    case blazingGold   // Gộp File (Vàng hổ phách / Cam cháy giống TabButton)
+    case royalViolet   // Skin Vương Giả
     case oceanBlue     // Cam xa / Update Mod Skin
     case emeraldMint   // Mod map / Fix lag
     case sunsetOrange  // PUBG / Free Fire
@@ -15,12 +15,12 @@ enum CatalogScreenPalette: Equatable, Sendable {
         switch self {
         case .crimsonRed:
             return isDark
-                ? Color(red: 0.96, green: 0.36, blue: 0.38)
-                : Color(red: 0.78, green: 0.13, blue: 0.17)
+                ? Color(red: 0.98, green: 0.38, blue: 0.34)
+                : Color(red: 0.82, green: 0.12, blue: 0.14)
         case .blazingGold:
             return isDark
-                ? Color(red: 0.97, green: 0.70, blue: 0.18)
-                : Color(red: 0.72, green: 0.41, blue: 0.02)
+                ? Color(red: 0.99, green: 0.72, blue: 0.18)
+                : Color(red: 0.76, green: 0.42, blue: 0.02)
         case .royalViolet:
             return isDark
                 ? Color(red: 0.71, green: 0.53, blue: 0.99)
@@ -42,9 +42,9 @@ enum CatalogScreenPalette: Equatable, Sendable {
         let colors: [Color]
         switch self {
         case .crimsonRed:
-            colors = [Color(red: 0.77, green: 0.12, blue: 0.16), Color(red: 0.90, green: 0.23, blue: 0.19)]
+            colors = [Color(red: 0.77, green: 0.12, blue: 0.16), Color(red: 0.94, green: 0.25, blue: 0.16)]
         case .blazingGold:
-            colors = [Color(red: 0.76, green: 0.42, blue: 0.03), Color(red: 0.89, green: 0.56, blue: 0.06)]
+            colors = [Color(red: 0.78, green: 0.42, blue: 0.03), Color(red: 0.95, green: 0.60, blue: 0.06)]
         case .royalViolet:
             colors = [Color(red: 0.44, green: 0.17, blue: 0.82), Color(red: 0.60, green: 0.26, blue: 0.91)]
         case .oceanBlue:
@@ -60,9 +60,17 @@ enum CatalogScreenPalette: Equatable, Sendable {
     var heroGradientColors: [Color] {
         switch self {
         case .crimsonRed:
-            return [Color(red: 0.72, green: 0.07, blue: 0.14), Color(red: 0.93, green: 0.25, blue: 0.15)]
+            return [
+                Color(red: 0.50, green: 0.05, blue: 0.09),
+                Color(red: 0.85, green: 0.14, blue: 0.13),
+                Color(red: 0.98, green: 0.30, blue: 0.14)
+            ]
         case .blazingGold:
-            return [Color(red: 0.76, green: 0.39, blue: 0.02), Color(red: 0.96, green: 0.64, blue: 0.06)]
+            return [
+                Color(red: 0.54, green: 0.26, blue: 0.02),
+                Color(red: 0.89, green: 0.52, blue: 0.04),
+                Color(red: 1.00, green: 0.78, blue: 0.10)
+            ]
         case .royalViolet:
             return [Color(red: 0.38, green: 0.12, blue: 0.78), Color(red: 0.64, green: 0.25, blue: 0.94)]
         case .oceanBlue:
@@ -75,249 +83,270 @@ enum CatalogScreenPalette: Equatable, Sendable {
     }
 
     var heroGradient: LinearGradient {
-        LinearGradient(colors: heroGradientColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: heroGradientColors, startPoint: .bottomLeading, endPoint: .topTrailing)
+    }
+
+    /// Dải màu nền toàn màn hình (đồng bộ 100% dải màu rực rỡ của TabButton ở Light Mode,
+    /// và được hạ độ sáng dịu sâu ở Dark Mode để không chói mắt ban đêm).
+    func fullScreenBaseColors(isDark: Bool) -> [Color] {
+        switch self {
+        case .crimsonRed:
+            return isDark
+                ? [
+                    Color(red: 0.18, green: 0.03, blue: 0.05),
+                    Color(red: 0.34, green: 0.06, blue: 0.07),
+                    Color(red: 0.45, green: 0.11, blue: 0.07)
+                ]
+                : heroGradientColors
+        case .blazingGold:
+            return isDark
+                ? [
+                    Color(red: 0.20, green: 0.09, blue: 0.02),
+                    Color(red: 0.36, green: 0.19, blue: 0.03),
+                    Color(red: 0.46, green: 0.29, blue: 0.04)
+                ]
+                : heroGradientColors
+        case .royalViolet:
+            return isDark
+                ? [Color(red: 0.13, green: 0.05, blue: 0.26), Color(red: 0.26, green: 0.10, blue: 0.42)]
+                : heroGradientColors
+        case .oceanBlue:
+            return isDark
+                ? [Color(red: 0.04, green: 0.14, blue: 0.30), Color(red: 0.08, green: 0.26, blue: 0.44)]
+                : heroGradientColors
+        case .emeraldMint:
+            return isDark
+                ? [Color(red: 0.03, green: 0.20, blue: 0.18), Color(red: 0.06, green: 0.30, blue: 0.27)]
+                : heroGradientColors
+        case .sunsetOrange:
+            return isDark
+                ? [Color(red: 0.26, green: 0.10, blue: 0.03), Color(red: 0.40, green: 0.18, blue: 0.06)]
+                : heroGradientColors
+        }
+    }
+
+    var emberGlowColor: Color {
+        switch self {
+        case .crimsonRed:
+            return Color(red: 1.00, green: 0.50, blue: 0.20)
+        case .blazingGold:
+            return Color(red: 1.00, green: 0.92, blue: 0.42)
+        case .royalViolet:
+            return Color(red: 0.78, green: 0.56, blue: 1.00)
+        case .oceanBlue:
+            return Color(red: 0.42, green: 0.78, blue: 1.00)
+        case .emeraldMint:
+            return Color(red: 0.36, green: 0.90, blue: 0.78)
+        case .sunsetOrange:
+            return Color(red: 1.00, green: 0.62, blue: 0.30)
+        }
     }
 
     func glassCardFill(isDark: Bool) -> Color {
         isDark
-            ? Color(red: 0.086, green: 0.098, blue: 0.133).opacity(0.86) // #161922
-            : Color.white.opacity(0.84)
+            ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.92) // #14171F @ 0.92
+            : Color.white.opacity(0.94)
     }
 
     func glassCardBorder(isDark: Bool) -> Color {
         isDark
-            ? accent(isDark: true).opacity(0.28)
-            : Color.white.opacity(0.85)
+            ? accent(isDark: true).opacity(0.50)
+            : Color.white.opacity(0.95)
     }
 
-    /// Nền màu tĩnh cực dịu phủ dưới các luồng sáng động để 2 tab chính không bị trắng toát / đen tuyền.
-    func ambientCanvasBase(isDark: Bool) -> Color {
-        if isDark {
-            return Color(red: 0.043, green: 0.051, blue: 0.071) // #0B0D12
-        }
-        switch self {
-        case .crimsonRed:
-            return Color(red: 0.994, green: 0.962, blue: 0.964)
-        case .blazingGold:
-            return Color(red: 0.996, green: 0.978, blue: 0.942)
-        case .royalViolet:
-            return Color(red: 0.976, green: 0.965, blue: 0.998)
-        default:
-            return TotoroxTheme.pageBackground
-        }
+    func cardTextPrimary(isDark: Bool) -> Color {
+        isDark
+            ? Color(red: 0.976, green: 0.980, blue: 0.984) // #F9FAFB
+            : Color(red: 0.067, green: 0.094, blue: 0.153) // #111827
     }
 
-    func ambientPrimaryOrb(isDark: Bool) -> Color {
-        switch self {
-        case .crimsonRed:
-            return isDark
-                ? Color(red: 0.92, green: 0.20, blue: 0.26).opacity(0.24)
-                : Color(red: 0.95, green: 0.28, blue: 0.32).opacity(0.18)
-        case .blazingGold:
-            return isDark
-                ? Color(red: 0.96, green: 0.62, blue: 0.10).opacity(0.24)
-                : Color(red: 0.98, green: 0.68, blue: 0.14).opacity(0.20)
-        case .royalViolet:
-            return isDark
-                ? Color(red: 0.60, green: 0.32, blue: 0.96).opacity(0.22)
-                : Color(red: 0.62, green: 0.38, blue: 0.96).opacity(0.15)
-        default:
-            return accent(isDark: isDark).opacity(isDark ? 0.16 : 0.11)
-        }
+    func cardTextSecondary(isDark: Bool) -> Color {
+        isDark
+            ? Color(red: 0.710, green: 0.753, blue: 0.816) // #B5C0D0
+            : Color(red: 0.294, green: 0.333, blue: 0.388) // #4B5563
     }
 
-    func ambientSecondaryOrb(isDark: Bool) -> Color {
-        switch self {
-        case .crimsonRed:
-            return isDark
-                ? Color(red: 0.98, green: 0.44, blue: 0.24).opacity(0.17)
-                : Color(red: 1.00, green: 0.56, blue: 0.38).opacity(0.14)
-        case .blazingGold:
-            return isDark
-                ? Color(red: 1.00, green: 0.80, blue: 0.28).opacity(0.17)
-                : Color(red: 1.00, green: 0.84, blue: 0.36).opacity(0.16)
-        case .royalViolet:
-            return isDark
-                ? Color(red: 0.42, green: 0.50, blue: 0.98).opacity(0.16)
-                : Color(red: 0.52, green: 0.58, blue: 0.98).opacity(0.12)
-        default:
-            return accent(isDark: isDark).opacity(isDark ? 0.12 : 0.08)
-        }
+    func cardInnerSurface(isDark: Bool) -> Color {
+        isDark
+            ? Color(red: 0.118, green: 0.141, blue: 0.192) // #1E2431
+            : Color(red: 0.945, green: 0.953, blue: 0.969) // #F1F3F7
     }
 }
 
-/// Nền hoạt ảnh chuyển động êm dịu theo tông màu chủ đạo của 2 tab chính (`Mod Skin AOV` đỏ ruby dịu,
-/// `Gộp File` vàng hổ phách dịu) cho cả Light Mode và Dark Mode, giữ độ tương phản chữ sắc nét.
+/// Nền gradient rực rỡ phủ kín toàn bộ màn hình với hiệu ứng quầng sáng "Thở" (Breathing Glow)
+/// êm ái (repeatForever(autoreverses: true), easeInOut chậm), đồng bộ tông màu TabButton.
 struct CatalogAmbientBackground: View {
     let palette: CatalogScreenPalette
 
     @ObservedObject private var themeManager = ThemeManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var phaseSeed: Double {
-        switch palette {
-        case .crimsonRed: return 0.0
-        case .blazingGold: return 1.85
-        case .royalViolet: return 3.40
-        default: return 0.9
-        }
-    }
+    @State private var isBreathing: Bool = false
 
     var body: some View {
         let isDark = (themeManager.mode == .dark)
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { context in
-            let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
-            let slowA = sin(t * 0.55 + phaseSeed)
-            let slowB = cos(t * 0.43 + phaseSeed * 0.7)
-            let pulse = 0.5 + 0.5 * sin(t * 0.72 + phaseSeed)
+        GeometryReader { geo in
+            let w = max(geo.size.width, 1)
+            let h = max(geo.size.height, 1)
+            let maxDim = max(w, h)
 
-            GeometryReader { geo in
-                let w = max(geo.size.width, 1)
-                let h = max(geo.size.height, 1)
-                let maxDim = max(w, h)
+            ZStack {
+                LinearGradient(
+                    colors: palette.fullScreenBaseColors(isDark: isDark),
+                    startPoint: .bottomLeading,
+                    endPoint: .topTrailing
+                )
 
-                ZStack {
-                    palette.ambientCanvasBase(isDark: isDark)
-
-                    // Vùng hào quang dịu phía trên trôi nhẹ
-                    RadialGradient(
-                        colors: [
-                            palette.ambientPrimaryOrb(isDark: isDark),
-                            palette.ambientPrimaryOrb(isDark: isDark).opacity(0.38),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 8,
-                        endRadius: maxDim * 0.62
-                    )
-                    .frame(width: maxDim * 1.15, height: maxDim * 1.15)
-                    .scaleEffect(0.95 + 0.08 * pulse)
-                    .position(
-                        x: w * (0.26 + 0.22 * CGFloat(slowA)),
-                        y: h * (0.16 + 0.10 * CGFloat(slowB))
-                    )
-
-                    // Vùng hào quang dịu phía dưới đối xứng
-                    RadialGradient(
-                        colors: [
-                            palette.ambientSecondaryOrb(isDark: isDark),
-                            palette.ambientSecondaryOrb(isDark: isDark).opacity(0.32),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 10,
-                        endRadius: maxDim * 0.58
-                    )
-                    .frame(width: maxDim * 1.08, height: maxDim * 1.08)
-                    .scaleEffect(1.02 - 0.07 * pulse)
-                    .position(
-                        x: w * (0.76 - 0.20 * CGFloat(slowB)),
-                        y: h * (0.78 - 0.12 * CGFloat(slowA))
-                    )
+                if isDark {
+                    Color(red: 0.03, green: 0.04, blue: 0.07).opacity(0.28)
                 }
+
+                // Quầng sáng "Thở" chính (trên - phải)
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                palette.emberGlowColor.opacity(isDark ? 0.40 : 0.62),
+                                palette.emberGlowColor.opacity(0.0)
+                            ],
+                            center: .center,
+                            startRadius: 8,
+                            endRadius: maxDim * 0.48
+                        )
+                    )
+                    .frame(width: maxDim * 0.92, height: maxDim * 0.92)
+                    .blur(radius: 36)
+                    .scaleEffect(isBreathing ? 1.15 : 0.88)
+                    .opacity(isBreathing ? 0.95 : 0.52)
+                    .position(x: w * 0.80, y: h * 0.18)
+
+                // Quầng sáng "Thở" phụ (dưới - trái, ngược nhịp)
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                (palette.heroGradientColors.last ?? palette.emberGlowColor)
+                                    .opacity(isDark ? 0.30 : 0.48),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 10,
+                            endRadius: maxDim * 0.44
+                        )
+                    )
+                    .frame(width: maxDim * 0.84, height: maxDim * 0.84)
+                    .blur(radius: 42)
+                    .scaleEffect(isBreathing ? 0.90 : 1.14)
+                    .opacity(isBreathing ? 0.45 : 0.88)
+                    .position(x: w * 0.18, y: h * 0.82)
             }
         }
         .ignoresSafeArea(.all)
         .allowsHitTesting(false)
-    }
-}
-
-/// Vệt sáng lấp lánh lướt nhẹ định kỳ qua Hero Header và các nút CTA chính.
-struct ShimmerSweepModifier: ViewModifier {
-    var active: Bool = true
-    var cornerRadius: CGFloat = 20
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var sweepProgress: CGFloat = -1.2
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                if active && !reduceMotion {
-                    GeometryReader { geo in
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.0),
-                                Color.white.opacity(0.24),
-                                Color.white.opacity(0.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                        .frame(width: max(geo.size.width * 0.42, 60))
-                        .rotationEffect(.degrees(18))
-                        .offset(x: sweepProgress * (geo.size.width + 120))
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                    .allowsHitTesting(false)
+        .onAppear {
+            guard !reduceMotion else {
+                isBreathing = false
+                return
+            }
+            isBreathing = false
+            withAnimation(.easeInOut(duration: 4.2).repeatForever(autoreverses: true)) {
+                isBreathing = true
+            }
+        }
+        .onChange(of: reduceMotion) { disabled in
+            if disabled {
+                withAnimation(.default) {
+                    isBreathing = false
+                }
+            } else {
+                isBreathing = false
+                withAnimation(.easeInOut(duration: 4.2).repeatForever(autoreverses: true)) {
+                    isBreathing = true
                 }
             }
-            .onAppear {
-                guard active && !reduceMotion else { return }
-                sweepProgress = -1.2
-                withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: false).delay(1.1)) {
-                    sweepProgress = 1.6
-                }
-            }
+        }
     }
 }
 
 extension View {
-    func shimmerSweep(active: Bool = true, cornerRadius: CGFloat = 20) -> some View {
-        modifier(ShimmerSweepModifier(active: active, cornerRadius: cornerRadius))
-    }
-
     func glassCardSurface(palette: CatalogScreenPalette, isDark: Bool, cornerRadius: CGFloat = 20) -> some View {
         self
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(palette.glassCardFill(isDark: isDark))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(palette.glassCardBorder(isDark: isDark), lineWidth: 1)
+                    .strokeBorder(palette.glassCardBorder(isDark: isDark), lineWidth: isDark ? 1.15 : 1.0)
             )
             .shadow(
-                color: isDark ? palette.accent(isDark: true).opacity(0.12) : Color.black.opacity(0.06),
-                radius: 14,
+                color: isDark ? Color.black.opacity(0.42) : Color.black.opacity(0.16),
+                radius: 16,
                 x: 0,
-                y: 6
+                y: 8
             )
     }
 }
 
-/// Thẻ tiêu đề rực rỡ, bóng bẩy đồng bộ 100% phong cách TabButton cho các màn hình con.
+/// Thẻ tiêu đề rực rỡ nằm nổi trên nền cùng tông bằng lớp kính sáng/đậm nhẹ + viền sáng mảnh (inner border)
+/// và quầng sáng thở êm ái (không dùng vệt shimmer quẹt ngang).
 struct VibrantHeroHeaderCard<TrailingContent: View>: View {
     let title: String
     let iconName: String
     let palette: CatalogScreenPalette
     @ViewBuilder let trailingContent: () -> TrailingContent
 
+    @ObservedObject private var themeManager = ThemeManager.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isBreathing: Bool = false
+
     var body: some View {
+        let isDark = (themeManager.mode == .dark)
+
         ZStack {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(palette.heroGradient)
 
-            // Glossy diagonal sheen
+            // Lớp kính hơi sáng/đậm hơn nền một chút để tách bạch trên nền cùng tông
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: isDark
+                            ? [Color.black.opacity(0.28), Color.white.opacity(0.08)]
+                            : [Color.white.opacity(0.22), Color.black.opacity(0.10)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
             GeometryReader { geo in
                 ZStack {
-                    RadialGradient(
-                        colors: [Color.white.opacity(0.28), Color.clear],
-                        center: .topLeading,
-                        startRadius: 4,
-                        endRadius: max(geo.size.width, geo.size.height) * 0.72
-                    )
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    palette.emberGlowColor.opacity(isDark ? 0.36 : 0.44),
+                                    Color.clear
+                                ],
+                                center: .center,
+                                startRadius: 4,
+                                endRadius: max(geo.size.width, geo.size.height) * 0.65
+                            )
+                        )
+                        .frame(width: geo.size.width * 0.9, height: geo.size.width * 0.9)
+                        .scaleEffect(isBreathing ? 1.12 : 0.92)
+                        .opacity(isBreathing ? 0.92 : 0.55)
+                        .position(x: geo.size.width * 0.18, y: geo.size.height * 0.25)
 
                     // Giant watermark icon at right
                     Image(systemName: iconName)
                         .font(.system(size: 76, weight: .black))
-                        .foregroundStyle(Color.white.opacity(0.13))
+                        .foregroundStyle(Color.white.opacity(0.14))
                         .rotationEffect(.degrees(-10))
                         .position(x: geo.size.width - 34, y: geo.size.height * 0.56)
 
                     // Subtle bottom scrim
                     LinearGradient(
-                        colors: [Color.clear, Color.black.opacity(0.18)],
+                        colors: [Color.clear, Color.black.opacity(isDark ? 0.30 : 0.18)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -329,23 +358,23 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
             HStack(alignment: .center, spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .fill(Color.white.opacity(0.20))
+                        .fill(Color.white.opacity(0.22))
                         .frame(width: 44, height: 44)
                         .overlay(
                             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
+                                .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.1)
                         )
 
                     Image(systemName: iconName)
                         .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(Color.white)
-                        .shadow(color: Color.black.opacity(0.22), radius: 2, x: 0, y: 1)
+                        .shadow(color: Color.black.opacity(0.25), radius: 2, x: 0, y: 1)
                 }
 
                 Text(title)
                     .font(.system(size: 18, weight: .heavy))
                     .foregroundStyle(Color.white)
-                    .shadow(color: Color.black.opacity(0.24), radius: 3, x: 0, y: 1)
+                    .shadow(color: Color.black.opacity(0.28), radius: 3, x: 0, y: 1)
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
 
@@ -360,20 +389,44 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.45), Color.white.opacity(0.10)],
+                        colors: [
+                            Color.white.opacity(isDark ? 0.58 : 0.82),
+                            Color.white.opacity(isDark ? 0.16 : 0.28)
+                        ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1.1
+                    lineWidth: 1.5
                 )
         )
-        .shimmerSweep(active: true, cornerRadius: 20)
         .shadow(
-            color: (palette.heroGradientColors.first ?? .black).opacity(0.32),
+            color: Color.black.opacity(isDark ? 0.42 : 0.24),
             radius: 14,
             x: 0,
             y: 7
         )
+        .onAppear {
+            guard !reduceMotion else {
+                isBreathing = false
+                return
+            }
+            isBreathing = false
+            withAnimation(.easeInOut(duration: 3.6).repeatForever(autoreverses: true)) {
+                isBreathing = true
+            }
+        }
+        .onChange(of: reduceMotion) { disabled in
+            if disabled {
+                withAnimation(.default) {
+                    isBreathing = false
+                }
+            } else {
+                isBreathing = false
+                withAnimation(.easeInOut(duration: 3.6).repeatForever(autoreverses: true)) {
+                    isBreathing = true
+                }
+            }
+        }
     }
 }
 
@@ -509,8 +562,16 @@ final class CatalogLinkGateManager: ObservableObject {
     @Published var statusHint: String? = nil
 
     private var continuation: CheckedContinuation<String?, Error>? = nil
+    private var pendingResolution: Result<String?, Error>? = nil
+    private let api: APIService
+    private let credentials: () -> (token: String, hwid: String)
 
-    private init() {}
+    init(api: APIService = .shared, credentials: (() -> (token: String, hwid: String))? = nil) {
+        self.api = api
+        self.credentials = credentials ?? {
+            (LicenseManager.shared.authToken, LicenseManager.shared.deviceIdentifier)
+        }
+    }
 
     /// Bắt buộc xác minh vượt Link4m trước khi thực hiện hành động trên Server.
     /// Trả về `gateID` dùng 1 lần (hoặc `nil` nếu Server tắt chế độ vượt link).
@@ -519,17 +580,19 @@ final class CatalogLinkGateManager: ObservableObject {
         featureTitle: String,
         accentColor: Color = TotoroxTheme.mintAccent
     ) async throws -> String? {
-        let token = LicenseManager.shared.authToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = credentials()
+        let token = account.token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else {
             throw CatalogGateError.notAuthenticated
         }
-        let hwid = LicenseManager.shared.deviceIdentifier
+        let hwid = account.hwid
 
-        let startResult = await APIService.shared.startCatalogGate(
+        let startResult = await api.startCatalogGate(
             action: action.rawValue,
             token: token,
             hwid: hwid
         )
+        try Task.checkCancellation()
         switch startResult {
         case .failure(let err):
             throw CatalogGateError.failed(err.localizedDescription)
@@ -586,33 +649,32 @@ final class CatalogLinkGateManager: ObservableObject {
 
     func checkVerificationNow(silentPending: Bool = true) async {
         guard let prompt = activePrompt, !isCheckingStatus else { return }
-        let token = LicenseManager.shared.authToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = credentials()
+        let token = account.token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else { return }
-        let hwid = LicenseManager.shared.deviceIdentifier
+        let hwid = account.hwid
 
         isCheckingStatus = true
         defer { isCheckingStatus = false }
 
-        let res = await APIService.shared.checkCatalogGateStatus(
+        let res = await api.checkCatalogGateStatus(
             gateID: prompt.id,
             token: token,
             hwid: hwid
         )
+        guard activePrompt?.id == prompt.id else { return }
         switch res {
         case .success(let st):
             switch st.status {
             case "verified":
-                let cont = continuation
-                continuation = nil
+                // Resume only after SwiftUI has finished dismissing the gate sheet.
+                pendingResolution = .success(prompt.id)
                 activePrompt = nil
                 statusHint = nil
-                cont?.resume(returning: prompt.id)
             case "expired", "consumed":
-                let cont = continuation
-                continuation = nil
+                pendingResolution = .failure(CatalogGateError.failed(AppLanguage.current.text("gate.error.expired")))
                 activePrompt = nil
                 statusHint = nil
-                cont?.resume(throwing: CatalogGateError.failed(AppLanguage.current.text("gate.error.expired")))
             default:
                 if !silentPending {
                     statusHint = AppLanguage.current.text("gate.hint.not_completed_yet")
@@ -625,9 +687,20 @@ final class CatalogLinkGateManager: ObservableObject {
         }
     }
 
+    func gateSheetDidDismiss() {
+        let result = pendingResolution ?? .failure(CatalogGateError.cancelled)
+        pendingResolution = nil
+        let cont = continuation
+        continuation = nil
+        activePrompt = nil
+        statusHint = nil
+        cont?.resume(with: result)
+    }
+
     func cancelActiveGate() {
         let cont = continuation
         continuation = nil
+        pendingResolution = nil
         activePrompt = nil
         statusHint = nil
         isCheckingStatus = false

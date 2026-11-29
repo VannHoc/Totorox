@@ -56,7 +56,14 @@ private struct ModShareItem: Identifiable {
     let url: URL
 }
 
+private struct DownloadedCatalogMod: Identifiable {
+    let id = UUID()
+    let url: URL
+    let name: String
+}
+
 private enum ModDestinationAction {
+    case download
     case overwrite
     case merge
     case share
@@ -71,8 +78,22 @@ struct ModStoreView: View {
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
 
+    private var isDarkMode: Bool { themeManager.mode == .dark }
+
     private var accentColor: Color {
-        config.palette.accent(isDark: themeManager.mode == .dark)
+        config.palette.accent(isDark: isDarkMode)
+    }
+
+    private var cardTextPrimary: Color {
+        config.palette.cardTextPrimary(isDark: isDarkMode)
+    }
+
+    private var cardTextSecondary: Color {
+        config.palette.cardTextSecondary(isDark: isDarkMode)
+    }
+
+    private var cardInnerSurface: Color {
+        config.palette.cardInnerSurface(isDark: isDarkMode)
     }
 
     private var isAOVCatalog: Bool { config.isAOVSkinCatalog }
@@ -90,7 +111,9 @@ struct ModStoreView: View {
     @State private var errorMessage: String? = nil
     @State private var alertMessage: String? = nil
     @State private var activeShareItem: ModShareItem? = nil
-    @State private var pendingAOVShareCleanupURL: URL? = nil
+    @State private var downloadedMod: DownloadedCatalogMod? = nil
+    @State private var pendingDownloadedFileURL: URL? = nil
+    @State private var overwriteDownloadedFile = false
 
     // Download Progress State
     @State private var isDownloading: Bool = false
@@ -245,6 +268,15 @@ struct ModStoreView: View {
             ActivityViewControllerWrapper(activityItems: [item.url])
                 .preferredColorScheme(themeManager.mode.colorScheme)
         }
+        .sheet(item: $downloadedMod, onDismiss: finishDownloadedFile) { item in
+            CatalogDownloadResultView(item: item, accentColor: accentColor) {
+                overwriteDownloadedFile = true
+                downloadedMod = nil
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .preferredColorScheme(themeManager.mode.colorScheme)
+        }
         .alert(language.text("common.notice"), isPresented: Binding(
             get: { alertMessage != nil },
             set: { if !$0 { alertMessage = nil } }
@@ -264,16 +296,16 @@ struct ModStoreView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .foregroundStyle(cardTextSecondary)
 
                     TextField(
                         "",
                         text: $searchText,
                         prompt: Text(language.text("modstore.search.placeholder"))
-                            .foregroundColor(TotoroxTheme.textSecondary)
+                            .foregroundColor(cardTextSecondary)
                     )
                     .font(.system(size: 14))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .foregroundStyle(cardTextPrimary)
                     .tint(accentColor)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -284,14 +316,14 @@ struct ModStoreView: View {
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 15))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .foregroundStyle(cardTextSecondary)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 42)
-                .background(TotoroxTheme.searchBackground)
+                .background(cardInnerSurface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 Menu {
@@ -303,9 +335,9 @@ struct ModStoreView: View {
                 } label: {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(sortOption == .newest ? TotoroxTheme.textPrimary : accentColor)
+                        .foregroundStyle(sortOption == .newest ? cardTextPrimary : accentColor)
                         .frame(width: 40, height: 42)
-                        .background(TotoroxTheme.searchBackground)
+                        .background(cardInnerSurface)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .disabled(isDownloading)
@@ -317,7 +349,7 @@ struct ModStoreView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(accentColor)
                         .frame(width: 40, height: 42)
-                        .background(TotoroxTheme.searchBackground)
+                        .background(cardInnerSurface)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -400,7 +432,7 @@ struct ModStoreView: View {
 
                     Text(hero.name)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .foregroundStyle(cardTextPrimary)
                     Spacer()
                 }
             }
@@ -431,7 +463,7 @@ struct ModStoreView: View {
                                                     .resizable()
                                                     .scaledToFit()
                                                     .padding(8)
-                                                    .foregroundStyle(accentColor.opacity(0.7))
+                                                    .foregroundStyle(accentColor.opacity(0.75))
                                             }
                                         }
                                         .frame(width: 44, height: 44)
@@ -442,27 +474,34 @@ struct ModStoreView: View {
                                             .scaledToFit()
                                             .padding(8)
                                             .frame(width: 44, height: 44)
-                                            .background(accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            .background(accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                             .foregroundStyle(accentColor)
                                     }
 
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(hero.name)
                                             .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(TotoroxTheme.textPrimary)
+                                            .foregroundStyle(cardTextPrimary)
                                         Text(hero.modCount > 0 ? "\(hero.modCount) skin mod" : (language == .vietnamese ? "Chưa có mod" : "No mods yet"))
                                             .font(.caption)
-                                            .foregroundStyle(hero.modCount > 0 ? accentColor : TotoroxTheme.textSecondary)
+                                            .foregroundStyle(hero.modCount > 0 ? accentColor : cardTextSecondary)
                                     }
                                     Spacer()
                                     Image(systemName: "chevron.right")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                        .foregroundStyle(cardTextSecondary)
                                 }
                                 .padding(12)
                                 .background(
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .fill(Color.primary.opacity(0.04))
+                                        .fill(cardInnerSurface)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(
+                                            isDarkMode ? Color.white.opacity(0.08) : Color.black.opacity(0.05),
+                                            lineWidth: 0.7
+                                        )
                                 )
                             }
                             .buttonStyle(.plain)
@@ -477,11 +516,16 @@ struct ModStoreView: View {
                         ModStoreItemRow(
                             item: item,
                             isAOVCatalog: isAOVCatalog,
+                            palette: config.palette,
+                            isDark: isDarkMode,
                             isSelected: selectedIDs.contains(item.id),
                             isCached: cachedIDs.contains(item.id),
                             isDisabled: isDownloading,
                             onToggleSelect: {
                                 toggleSelection(item.id)
+                            },
+                            onDownload: {
+                                executeBatch(items: [item], destination: .download)
                             },
                             onQuickOverwrite: {
                                 executeBatch(items: [item], destination: .overwrite)
@@ -553,7 +597,7 @@ struct ModStoreView: View {
 
             Text(message)
                 .font(.system(size: 13))
-                .foregroundStyle(TotoroxTheme.textSecondary)
+                .foregroundStyle(cardTextSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -568,7 +612,7 @@ struct ModStoreView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 9)
-                .background(TotoroxTheme.mintAccent)
+                .background(config.palette.primaryButtonGradient)
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -581,10 +625,10 @@ struct ModStoreView: View {
         VStack(spacing: 8) {
             Image(systemName: "shippingbox")
                 .font(.system(size: 30))
-                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.5))
+                .foregroundStyle(cardTextSecondary.opacity(0.55))
             Text(language.text("modstore.empty"))
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(TotoroxTheme.textSecondary)
+                .foregroundStyle(cardTextSecondary)
                 .multilineTextAlignment(.center)
 
             if !searchText.isEmpty || categoryFilter != .all {
@@ -593,7 +637,7 @@ struct ModStoreView: View {
                     categoryFilter = .all
                 }
                 .font(.system(size: 12.5, weight: .bold))
-                .foregroundStyle(TotoroxTheme.mintAccent)
+                .foregroundStyle(accentColor)
                 .padding(.top, 2)
             }
         }
@@ -763,11 +807,11 @@ struct ModStoreView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(TotoroxTheme.cardBackground)
+        .background(config.palette.glassCardFill(isDark: isDarkMode))
         .overlay(alignment: .top) {
-            Divider().overlay(TotoroxTheme.dividerColor)
+            Divider().overlay(config.palette.glassCardBorder(isDark: isDarkMode))
         }
-        .shadow(color: TotoroxTheme.shadowColor, radius: 8, x: 0, y: -3)
+        .shadow(color: Color.black.opacity(isDarkMode ? 0.35 : 0.12), radius: 10, x: 0, y: -3)
     }
 
     // MARK: - Actions
@@ -825,14 +869,13 @@ struct ModStoreView: View {
             token: license.authToken,
             hwid: license.deviceIdentifier
         )
+
+        var heroesResult: Result<[AOVHeroCatalogItem], APIServiceError>? = nil
         if isAOVCatalog {
-            async let heroesTask = APIService.shared.fetchAOVHeroes(
+            heroesResult = await APIService.shared.fetchAOVHeroes(
                 token: license.authToken,
                 hwid: license.deviceIdentifier
             )
-            if case .success(let heroes) = await heroesTask {
-                aovHeroes = heroes
-            }
         }
         let result = await catalogTask
 
@@ -853,10 +896,46 @@ struct ModStoreView: View {
                 alertMessage = error.localizedDescription
             }
         }
+
+        if isAOVCatalog, let heroesResult {
+            switch heroesResult {
+            case .success(let heroes):
+                aovHeroes = heroes
+            case .failure(let heroError):
+                let desc = heroError.localizedDescription.lowercased()
+                if Task.isCancelled || desc.contains("cancelled") || desc.contains("đã hủy") {
+                    return
+                }
+                if aovHeroes.isEmpty {
+                    let synthesized = Self.synthesizeHeroes(from: mods)
+                    if !synthesized.isEmpty {
+                        aovHeroes = synthesized
+                    } else if errorMessage == nil {
+                        errorMessage = heroError.localizedDescription
+                    }
+                }
+            }
+        }
+    }
+
+    private static func synthesizeHeroes(from items: [ModCatalogItem]) -> [AOVHeroCatalogItem] {
+        var grouped: [Int: (name: String, iconURL: String?, count: Int)] = [:]
+        for item in items {
+            guard let hid = item.heroID, hid > 0 else { continue }
+            let cleanName = item.heroName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let existing = grouped[hid]
+            let resolvedName = (existing?.name.isEmpty == false) ? existing!.name : (cleanName.isEmpty ? "#\(hid)" : cleanName)
+            let resolvedIcon = existing?.iconURL ?? item.heroIconURL
+            grouped[hid] = (resolvedName, resolvedIcon, (existing?.count ?? 0) + 1)
+        }
+        return grouped.map { hid, info in
+            AOVHeroCatalogItem(heroID: hid, name: info.name, iconURL: info.iconURL, modCount: info.count)
+        }
     }
 
     private func cancelActiveDownload() {
         activeDownloadTask?.cancel()
+        CatalogLinkGateManager.shared.cancelActiveGate()
         activeDownloadTask = nil
         isDownloading = false
         downloadTitle = ""
@@ -919,12 +998,14 @@ struct ModStoreView: View {
                         featureTitle: item.name,
                         accentColor: accentColor
                     )
-                } catch is CatalogGateError {
+                } catch CatalogGateError.cancelled {
+                    guard !Task.isCancelled else { return }
                     await MainActor.run {
                         self.finishDownloadFlow()
                     }
                     return
                 } catch {
+                    guard !Task.isCancelled else { return }
                     await MainActor.run {
                         self.finishDownloadFlow()
                         self.alertMessage = error.localizedDescription
@@ -932,9 +1013,10 @@ struct ModStoreView: View {
                     return
                 }
 
+                guard !Task.isCancelled else { return }
                 let downloadResult = await APIService.shared.downloadModFile(
                     modId: item.id,
-                    fileName: item.fileName,
+                    fileName: isAOVCatalog ? item.exportFileName : item.fileName,
                     expectedBytes: item.fileSize,
                     token: license.authToken,
                     hwid: license.deviceIdentifier,
@@ -1019,6 +1101,7 @@ struct ModStoreView: View {
             if didConsumeRemoteQuota {
                 await LicenseManager.shared.refresh()
             }
+            guard !Task.isCancelled else { return }
 
             if isAOVCatalog {
                 preserveAOVStagedFiles = true
@@ -1027,6 +1110,12 @@ struct ModStoreView: View {
                 self.finishDownloadFlow()
                 self.selectedIDs.removeAll()
                 switch destination {
+                case .download:
+                    if let first = resolvedURLs.first {
+                        self.pendingDownloadedFileURL = first
+                        self.overwriteDownloadedFile = false
+                        self.downloadedMod = DownloadedCatalogMod(url: first, name: items[0].name)
+                    }
                 case .overwrite:
                     if let first = resolvedURLs.first {
                         AppNavigationCoordinator.shared.navigateToOverwrite(
@@ -1039,9 +1128,6 @@ struct ModStoreView: View {
                     AppNavigationCoordinator.shared.navigateToMerge(modURLs: resolvedURLs)
                 case .share:
                     if let first = resolvedURLs.first {
-                        if self.isAOVCatalog {
-                            self.pendingAOVShareCleanupURL = first
-                        }
                         self.activeShareItem = ModShareItem(url: first)
                     }
                 }
@@ -1061,13 +1147,70 @@ struct ModStoreView: View {
 
     @MainActor
     private func cleanupActiveShareFile() {
-        if isAOVCatalog {
-            if let url = pendingAOVShareCleanupURL {
-                try? FileManager.default.removeItem(at: url)
-                pendingAOVShareCleanupURL = nil
-            }
-        }
         activeShareItem = nil
+    }
+
+    @MainActor
+    private func finishDownloadedFile() {
+        guard let url = pendingDownloadedFileURL else { return }
+        pendingDownloadedFileURL = nil
+        if overwriteDownloadedFile {
+            AppNavigationCoordinator.shared.navigateToOverwrite(
+                patchURL: url,
+                bundleID: config.targetBundleID,
+                deletePatchAfterUse: true
+            )
+        } else {
+            try? FileManager.default.removeItem(at: url)
+        }
+        overwriteDownloadedFile = false
+    }
+}
+
+private struct CatalogDownloadResultView: View {
+    let item: DownloadedCatalogMod
+    let accentColor: Color
+    let onOverwrite: () -> Void
+    @Environment(\.appLanguage) private var language
+    @Environment(\.dismiss) private var dismiss
+    @State private var showShareSheet = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 44))
+                    .foregroundStyle(TotoroxTheme.mintAccent)
+                    .accessibilityHidden(true)
+                Text(language.text("modstore.download_complete"))
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text(item.name)
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                Button(action: onOverwrite) {
+                    Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                }
+                .buttonStyle(.borderedProminent)
+                Button {
+                    showShareSheet = true
+                } label: {
+                    Label(language.text("modstore.action.save_share"), systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                }
+                .buttonStyle(.bordered)
+                Button(language.text("common.close"), role: .cancel) { dismiss() }
+                    .frame(minHeight: 44)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(24)
+        }
+        .tint(accentColor)
+        .sheet(isPresented: $showShareSheet) {
+            ActivityViewControllerWrapper(activityItems: [item.url])
+        }
     }
 }
 
@@ -1121,14 +1264,22 @@ private struct ModStoreItemRow: View {
 
     let item: ModCatalogItem
     let isAOVCatalog: Bool
+    let palette: CatalogScreenPalette
+    let isDark: Bool
     let isSelected: Bool
     let isCached: Bool
     let isDisabled: Bool
     let onToggleSelect: () -> Void
+    let onDownload: () -> Void
     let onQuickOverwrite: () -> Void
     let onQuickMerge: () -> Void
     let onQuickShare: () -> Void
     let onDeleteCached: () -> Void
+
+    private var accentColor: Color { palette.accent(isDark: isDark) }
+    private var primaryTextColor: Color { palette.cardTextPrimary(isDark: isDark) }
+    private var secondaryTextColor: Color { palette.cardTextSecondary(isDark: isDark) }
+    private var innerSurfaceColor: Color { palette.cardInnerSurface(isDark: isDark) }
 
     private var heroSkinSubtitle: String? {
         let hero = item.heroName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1159,10 +1310,13 @@ private struct ModStoreItemRow: View {
         case "bundle":
             return ("square.stack.3d.up.fill", "")
         default:
-            let source = item.heroName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if isAOVCatalog {
+                return ("sparkles", "")
+            }
+            let source = item.skinName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? item.name
-                : item.heroName
-            let first = source.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "M"
+                : item.skinName
+            let first = source.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "S"
             return (nil, first)
         }
     }
@@ -1175,7 +1329,7 @@ private struct ModStoreItemRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name)
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .foregroundStyle(primaryTextColor)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
 
@@ -1183,13 +1337,13 @@ private struct ModStoreItemRow: View {
                     if !item.heroName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(item.heroName)
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .foregroundStyle(accentColor)
                             .lineLimit(1)
                     }
                 } else if let sub = heroSkinSubtitle {
                     Text(sub)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .foregroundStyle(accentColor)
                         .lineLimit(1)
                 }
 
@@ -1197,20 +1351,20 @@ private struct ModStoreItemRow: View {
                     if !isAOVCatalog {
                         Text(categoryBadgeTitle)
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .foregroundStyle(accentColor)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(TotoroxTheme.mintAccent.opacity(0.14))
+                            .background(accentColor.opacity(0.14))
                             .clipShape(Capsule())
                     }
 
                     Text("v\(isAOVCatalog ? item.displayVersion : item.resourceVersion)")
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .foregroundStyle(secondaryTextColor)
 
                     Text("• \(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))")
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .foregroundStyle(secondaryTextColor)
 
                     if !isAOVCatalog {
                         HStack(spacing: 2) {
@@ -1219,7 +1373,7 @@ private struct ModStoreItemRow: View {
                             Text("\(item.downloadCount)")
                                 .font(.system(size: 11, design: .monospaced))
                         }
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .foregroundStyle(secondaryTextColor)
                     }
                 }
                 .lineLimit(1)
@@ -1231,7 +1385,7 @@ private struct ModStoreItemRow: View {
                         Text(language.text("modstore.cached_badge"))
                             .font(.system(size: 10.5, weight: .semibold))
                     }
-                    .foregroundStyle(TotoroxTheme.mintAccent)
+                    .foregroundStyle(accentColor)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1256,34 +1410,28 @@ private struct ModStoreItemRow: View {
         .padding(12)
         .background(
             isSelected && !isAOVCatalog
-                ? TotoroxTheme.mintAccent.opacity(0.11)
-                : TotoroxTheme.searchBackground.opacity(0.65)
+                ? accentColor.opacity(0.12)
+                : innerSurfaceColor
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(
-                    isSelected && !isAOVCatalog ? TotoroxTheme.mintAccent.opacity(0.55) : TotoroxTheme.cardBorderColor,
-                    lineWidth: isSelected && !isAOVCatalog ? 1.3 : 0.6
+                    isSelected && !isAOVCatalog
+                        ? accentColor.opacity(0.55)
+                        : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)),
+                    lineWidth: isSelected && !isAOVCatalog ? 1.3 : 0.7
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var aovActions: some View {
-        VStack(spacing: 6) {
-            aovActionButton(
-                title: language.text("modstore.action.download_short"),
-                symbol: "arrow.down.to.line",
-                isPrimary: true,
-                action: onQuickShare
-            )
-            aovActionButton(
-                title: language.text("modstore.action.overwrite_short"),
-                symbol: "arrow.triangle.2.circlepath",
-                isPrimary: false,
-                action: onQuickOverwrite
-            )
-        }
+        aovActionButton(
+            title: language.text("modstore.action.download_short"),
+            symbol: "arrow.down.to.line",
+            isPrimary: true,
+            action: onDownload
+        )
     }
 
     private var legacyActions: some View {
@@ -1337,13 +1485,24 @@ private struct ModStoreItemRow: View {
                 .font(.system(size: 11, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .foregroundStyle(isPrimary ? Color.white : TotoroxTheme.textPrimary)
-                .frame(width: 82, height: 34)
-                .background(isPrimary ? TotoroxTheme.mintAccent : TotoroxTheme.cardBackground)
+                .foregroundStyle(isPrimary ? Color.white : primaryTextColor)
+                .frame(width: 82, height: 44)
+                .background {
+                    if isPrimary {
+                        palette.primaryButtonGradient
+                    } else {
+                        palette.glassCardFill(isDark: isDark)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(isPrimary ? Color.clear : TotoroxTheme.cardBorderColor, lineWidth: 0.7)
+                        .stroke(
+                            isPrimary
+                                ? Color.clear
+                                : (isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10)),
+                            lineWidth: 0.8
+                        )
                 )
         }
         .buttonStyle(.plain)
@@ -1354,11 +1513,10 @@ private struct ModStoreItemRow: View {
         let info = avatarSymbolOrInitial
         return ZStack {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(TotoroxTheme.mintAccent.opacity(0.15))
+                .fill(accentColor.opacity(0.15))
                 .frame(width: 46, height: 46)
 
-            if isAOVCatalog,
-               let iconString = item.heroIconURL,
+            if let iconString = item.effectiveSkinIconURL,
                let iconURL = URL(string: iconString) {
                 AsyncImage(url: iconURL) { phase in
                     if let image = phase.image {
@@ -1381,17 +1539,17 @@ private struct ModStoreItemRow: View {
             if let symbol = info.symbol {
                 Image(systemName: symbol)
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(TotoroxTheme.mintAccent)
+                    .foregroundStyle(accentColor)
             } else {
                 Text(info.initial)
                     .font(.system(size: item.heroID != nil ? 16 : 19, weight: .bold, design: .rounded))
-                    .foregroundStyle(TotoroxTheme.mintAccent)
+                    .foregroundStyle(accentColor)
             }
 
             if !isAOVCatalog, let hid = item.heroID {
                 Text("#\(hid)")
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .foregroundStyle(secondaryTextColor)
                     .lineLimit(1)
             }
         }

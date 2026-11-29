@@ -28,13 +28,37 @@ struct ContentView: View {
         ActivationView()
     }
 
+    private var activeFullScreenPalette: CatalogScreenPalette? {
+        if navCoordinator.selectedTab == .merge {
+            return .blazingGold
+        }
+        if navCoordinator.selectedTab == .catalog {
+            switch navCoordinator.catalogRoute {
+            case .aovModSkin:
+                return .crimsonRed
+            case .aovMerge:
+                return .blazingGold
+            default:
+                return nil
+            }
+        }
+        return nil
+    }
+
     private var mainAppBody: some View {
-        ZStack {
-            TotoroxTheme.pageBackground
-                .ignoresSafeArea(.all)
+        let vibrantPalette = activeFullScreenPalette
+        let isVibrant = (vibrantPalette != nil)
+
+        return ZStack {
+            if let vibrantPalette {
+                CatalogAmbientBackground(palette: vibrantPalette)
+            } else {
+                TotoroxTheme.pageBackground
+                    .ignoresSafeArea(.all)
+            }
 
             VStack(spacing: 0) {
-                TotoroxTopHeader {
+                TotoroxTopHeader(isOnVibrantBackground: isVibrant) {
                     showSettings = true
                 }
 

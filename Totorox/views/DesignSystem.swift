@@ -239,6 +239,7 @@ extension View {
 // MARK: - Reusable Header Component
 
 struct TotoroxTopHeader: View {
+    var isOnVibrantBackground: Bool = false
     var onSettingsTapped: () -> Void
 
     var body: some View {
@@ -247,15 +248,24 @@ struct TotoroxTopHeader: View {
             AppLogo(size: 42)
                 .overlay(
                     RoundedRectangle(cornerRadius: 42 * 0.22, style: .continuous)
-                        .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
+                        .stroke(
+                            isOnVibrantBackground ? Color.white.opacity(0.42) : Color.black.opacity(0.08),
+                            lineWidth: isOnVibrantBackground ? 1.0 : 0.5
+                        )
                 )
-                .shadow(color: Color.black.opacity(0.06), radius: 4, x: 0, y: 2)
+                .shadow(color: Color.black.opacity(isOnVibrantBackground ? 0.22 : 0.06), radius: 4, x: 0, y: 2)
 
             // App Title
             VStack(alignment: .leading, spacing: 2) {
                 Text("Totorox")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.textPrimary)
+                    .shadow(
+                        color: isOnVibrantBackground ? Color.black.opacity(0.28) : Color.clear,
+                        radius: 2,
+                        x: 0,
+                        y: 1
+                    )
             }
 
             Spacer()
@@ -264,11 +274,18 @@ struct TotoroxTopHeader: View {
             Button(action: onSettingsTapped) {
                 ZStack {
                     Circle()
-                        .fill(TotoroxTheme.searchBackground)
+                        .fill(isOnVibrantBackground ? Color.white.opacity(0.20) : TotoroxTheme.searchBackground)
                         .frame(width: 40, height: 40)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(
+                                    isOnVibrantBackground ? Color.white.opacity(0.36) : Color.clear,
+                                    lineWidth: 0.9
+                                )
+                        )
                     Image(systemName: "gearshape")
                         .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.textPrimary)
                 }
             }
             .buttonStyle(.plain)

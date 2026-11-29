@@ -456,6 +456,10 @@ struct CatalogView: View {
         return CatalogGameID.allCases.filter { $0.genre == selectedGenre }
     }
 
+    private var isVibrantRoute: Bool {
+        navCoordinator.catalogRoute == .aovModSkin || navCoordinator.catalogRoute == .aovMerge
+    }
+
     var body: some View {
         ZStack {
             switch navCoordinator.catalogRoute {
@@ -480,7 +484,7 @@ struct CatalogView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(TotoroxTheme.tabCanvasBackground)
+        .background(isVibrantRoute ? Color.clear : TotoroxTheme.tabCanvasBackground)
         .onAppear {
             if navCoordinator.selectedTab == .merge {
                 navCoordinator.catalogRoute = .aovMerge
@@ -488,9 +492,7 @@ struct CatalogView: View {
             }
         }
         .sheet(item: $gateManager.activePrompt, onDismiss: {
-            if gateManager.activePrompt != nil {
-                gateManager.cancelActiveGate()
-            }
+            gateManager.gateSheetDidDismiss()
         }) { prompt in
             CatalogLinkGateSheetView(prompt: prompt)
                 .presentationDetents([.medium])
@@ -752,40 +754,34 @@ struct CatalogView: View {
     // MARK: - 3. Embedded Feature Screens (Descriptions & Full Controls Appear Here)
 
     private var aovModSkinContent: some View {
-        ZStack {
-            CatalogAmbientBackground(palette: .crimsonRed)
-
-            VStack(spacing: 0) {
-                compactSubheader(
-                    backTitle: CatalogGameID.aov.title(for: language),
-                    trailingGame: .aov
-                ) {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        navCoordinator.catalogRoute = .game(.aov)
-                    }
+        VStack(spacing: 0) {
+            compactSubheader(
+                backTitle: CatalogGameID.aov.title(for: language),
+                trailingGame: .aov,
+                isOnVibrantBackground: true
+            ) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    navCoordinator.catalogRoute = .game(.aov)
                 }
-
-                ModStoreView(isEmbedded: true, config: .aovModSkin)
             }
+
+            ModStoreView(isEmbedded: true, config: .aovModSkin)
         }
     }
 
     private var aovMergeContent: some View {
-        ZStack {
-            CatalogAmbientBackground(palette: .blazingGold)
-
-            VStack(spacing: 0) {
-                compactSubheader(
-                    backTitle: CatalogGameID.aov.title(for: language),
-                    trailingGame: .aov
-                ) {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        navCoordinator.catalogRoute = .game(.aov)
-                    }
+        VStack(spacing: 0) {
+            compactSubheader(
+                backTitle: CatalogGameID.aov.title(for: language),
+                trailingGame: .aov,
+                isOnVibrantBackground: true
+            ) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    navCoordinator.catalogRoute = .game(.aov)
                 }
-
-                MergeFileView(isEmbedded: true)
             }
+
+            MergeFileView(isEmbedded: true)
         }
     }
 
@@ -841,19 +837,31 @@ struct CatalogView: View {
     private func compactSubheader(
         backTitle: String,
         trailingGame: CatalogGameID?,
+        isOnVibrantBackground: Bool = false,
         onBack: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 10) {
             Button(action: onBack) {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 13.5, weight: .bold))
                     Text(backTitle)
-                        .font(.system(size: 14.5, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                 }
-                .foregroundStyle(TotoroxTheme.mintAccent)
-                .padding(.vertical, 6)
+                .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.mintAccent)
+                .padding(.horizontal, isOnVibrantBackground ? 12 : 0)
+                .padding(.vertical, isOnVibrantBackground ? 6 : 6)
+                .background {
+                    if isOnVibrantBackground {
+                        Capsule()
+                            .fill(Color.white.opacity(0.20))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.36), lineWidth: 0.9)
+                            )
+                    }
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -861,18 +869,30 @@ struct CatalogView: View {
             Spacer(minLength: 8)
 
             if let game = trailingGame {
-                HStack(spacing: 8) {
-                    gameIconView(for: game, size: 26)
+                HStack(spacing: 7) {
+                    gameIconView(for: game, size: 24)
                     Text(game.title(for: language))
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.textPrimary)
                         .lineLimit(1)
+                }
+                .padding(.horizontal, isOnVibrantBackground ? 10 : 0)
+                .padding(.vertical, isOnVibrantBackground ? 4.5 : 0)
+                .background {
+                    if isOnVibrantBackground {
+                        Capsule()
+                            .fill(Color.white.opacity(0.18))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.9)
+                            )
+                    }
                 }
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder

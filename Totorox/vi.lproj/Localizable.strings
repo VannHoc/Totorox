@@ -690,6 +690,8 @@
 "modstore.action.download_overwrite" = "Tải & Đè file ngay";
 "modstore.action.cached_overwrite" = "Đè file ngay (Đã lưu)";
 "modstore.action.download_short" = "Tải file";
+"modstore.download_complete" = "Tải thành công";
+"modstore.action.save_share" = "Lưu / Chia sẻ";
 "modstore.action.overwrite_short" = "Đè file";
 "modstore.action.send_to_merge_one" = "Tải & Đưa sang Gộp file";
 "modstore.action.send_to_merge_short" = "Đưa sang Gộp file";

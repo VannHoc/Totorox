@@ -35,9 +35,19 @@ struct MergeFileView: View {
     @ObservedObject private var navCoordinator = AppNavigationCoordinator.shared
     @ObservedObject private var themeManager = ThemeManager.shared
 
+    private var isDarkMode: Bool { themeManager.mode == .dark }
     private var mergePalette: CatalogScreenPalette { .blazingGold }
     private var mergeAccent: Color {
-        mergePalette.accent(isDark: themeManager.mode == .dark)
+        mergePalette.accent(isDark: isDarkMode)
+    }
+    private var cardTextPrimary: Color {
+        mergePalette.cardTextPrimary(isDark: isDarkMode)
+    }
+    private var cardTextSecondary: Color {
+        mergePalette.cardTextSecondary(isDark: isDarkMode)
+    }
+    private var cardInnerSurface: Color {
+        mergePalette.cardInnerSurface(isDark: isDarkMode)
     }
     @State private var selectedMods: [AovModSummary] = []
     @State private var modContentHashes: [URL: String] = [:]
@@ -155,7 +165,7 @@ struct MergeFileView: View {
 
                 Text(language.text("merge.list.title"))
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .foregroundStyle(cardTextPrimary)
 
                 Spacer()
 
@@ -164,7 +174,7 @@ struct MergeFileView: View {
                     .foregroundStyle(mergeAccent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(mergeAccent.opacity(0.13))
+                    .background(mergeAccent.opacity(0.14))
                     .clipShape(Capsule())
             }
 
@@ -172,16 +182,16 @@ struct MergeFileView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "tray.and.arrow.down.fill")
                         .font(.system(size: 28))
-                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.5))
+                        .foregroundStyle(cardTextSecondary.opacity(0.6))
                     Text(language.text("merge.list.empty_hint"))
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .foregroundStyle(cardTextSecondary)
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 18)
-                .background(TotoroxTheme.searchBackground.opacity(0.5))
+                .background(cardInnerSurface)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             } else {
                 VStack(spacing: 8) {
@@ -191,29 +201,29 @@ struct MergeFileView: View {
                                 .font(.system(size: 12, weight: .bold, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .frame(width: 24, height: 24)
-                                .background(TotoroxTheme.mintAccent)
+                                .background(mergeAccent)
                                 .clipShape(Circle())
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(mod.fileName)
                                     .font(.system(size: 13.5, weight: .bold))
-                                    .foregroundStyle(TotoroxTheme.textPrimary)
+                                    .foregroundStyle(cardTextPrimary)
                                     .lineLimit(1)
 
                                 HStack(spacing: 6) {
                                     Text(mod.heroBadgeText)
                                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(TotoroxTheme.mintAccent)
+                                        .foregroundStyle(mergeAccent)
 
                                     if let ver = mod.resourceVersion {
                                         Text("• v\(ver)")
                                             .font(.system(size: 11, design: .monospaced))
-                                            .foregroundStyle(TotoroxTheme.textSecondary)
+                                            .foregroundStyle(cardTextSecondary)
                                     }
 
                                     Text("• \(ByteCountFormatter.string(fromByteCount: mod.fileSize, countStyle: .file))")
                                         .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                        .foregroundStyle(cardTextSecondary)
                                 }
                             }
 
@@ -224,12 +234,12 @@ struct MergeFileView: View {
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .font(.system(size: 18))
-                                    .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
+                                    .foregroundStyle(cardTextSecondary.opacity(0.65))
                             }
                             .disabled(isMerging || isImportingMods)
                         }
                         .padding(10)
-                        .background(TotoroxTheme.searchBackground.opacity(0.65))
+                        .background(cardInnerSurface)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                 }
@@ -242,7 +252,7 @@ struct MergeFileView: View {
                     HStack(spacing: 6) {
                         if isImportingMods {
                             ProgressView()
-                                .tint(TotoroxTheme.mintAccent)
+                                .tint(.white)
                                 .scaleEffect(0.85)
                             Text(importProgressText.isEmpty ? language.text("merge.button.importing") : importProgressText)
                                 .lineLimit(1)
@@ -258,7 +268,6 @@ struct MergeFileView: View {
                     .frame(height: 44)
                     .background(mergePalette.primaryButtonGradient)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .shimmerSweep(active: !isImportingMods && !isMerging, cornerRadius: 12)
                     .shadow(color: mergeAccent.opacity(0.28), radius: 8, y: 4)
                 }
                 .disabled(isMerging || isImportingMods)
@@ -298,7 +307,7 @@ struct MergeFileView: View {
                             .scaleEffect(0.85)
                         Text(progressStatus)
                             .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
+                            .foregroundStyle(cardTextPrimary)
                             .lineLimit(1)
                         Spacer()
                         Text("\(Int(progressValue * 100))%")
@@ -310,7 +319,7 @@ struct MergeFileView: View {
                         .tint(mergeAccent)
                 }
                 .padding(12)
-                .background(TotoroxTheme.cardBackground)
+                .background(cardInnerSurface)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
@@ -331,22 +340,23 @@ struct MergeFileView: View {
                             .font(.system(size: 15, weight: .bold))
                     }
                 }
-                .foregroundStyle((canMerge || isMerging) ? .white : TotoroxTheme.disabledText)
+                .foregroundStyle((canMerge || isMerging) ? .white : cardTextSecondary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .background {
                     if canMerge || isMerging {
                         mergePalette.primaryButtonGradient
                     } else {
-                        TotoroxTheme.disabledBackground
+                        cardInnerSurface
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .shimmerSweep(active: canMerge, cornerRadius: 14)
-                .shadow(color: canMerge ? mergeAccent.opacity(0.35) : Color.clear, radius: 10, y: 5)
+                .shadow(color: canMerge ? mergeAccent.opacity(0.32) : Color.clear, radius: 10, y: 5)
             }
             .disabled(!canMerge)
         }
+        .padding(14)
+        .glassCardSurface(palette: .blazingGold, isDark: isDarkMode, cornerRadius: 20)
     }
 
     // MARK: - Card 4: Kết quả Gộp File
@@ -356,26 +366,26 @@ struct MergeFileView: View {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.system(size: 20))
-                    .foregroundStyle(TotoroxTheme.mintAccent)
+                    .foregroundStyle(mergeAccent)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(language.text("merge.result.success"))
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .foregroundStyle(cardTextPrimary)
 
                     Text(result.outputZipURL.lastPathComponent)
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .foregroundStyle(mergeAccent)
                 }
 
                 Spacer()
 
                 Text(ByteCountFormatter.string(fromByteCount: result.outputFileSize, countStyle: .file))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .foregroundStyle(cardTextSecondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(TotoroxTheme.searchBackground)
+                    .background(cardInnerSurface)
                     .clipShape(Capsule())
             }
 
@@ -395,7 +405,7 @@ struct MergeFileView: View {
                             ForEach(Array(result.logs.enumerated()), id: \.offset) { _, line in
                                 Text("• \(line)")
                                     .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .foregroundStyle(cardTextSecondary)
                             }
                         }
                         .padding(.top, 6)
@@ -403,7 +413,7 @@ struct MergeFileView: View {
                     label: {
                         Text(language.text("merge.result.logs_toggle", result.logs.count))
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .foregroundStyle(mergeAccent)
                     }
                 )
             }
@@ -442,20 +452,20 @@ struct MergeFileView: View {
                     .frame(height: 44)
                     .background(mergePalette.primaryButtonGradient)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .shimmerSweep(active: !isImportingMods && !isMerging, cornerRadius: 12)
                     .shadow(color: mergeAccent.opacity(0.28), radius: 8, y: 4)
                 }
             }
         }
-        .modifier(TotoroxCardModifier(cornerRadius: 16, padding: 16))
+        .padding(16)
+        .glassCardSurface(palette: .blazingGold, isDark: isDarkMode, cornerRadius: 20)
     }
 
     private var mergeHistorySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(language.text("merge.history.title"))
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .foregroundStyle(cardTextPrimary)
 
                 Spacer()
 
@@ -473,13 +483,13 @@ struct MergeFileView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.targetName)
                                 .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                .foregroundStyle(cardTextPrimary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
 
                             Text(item.sourceSummary)
                                 .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .foregroundStyle(cardTextSecondary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
 
@@ -492,7 +502,7 @@ struct MergeFileView: View {
                                 )
                             )
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .foregroundStyle(cardTextSecondary)
                             .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -518,7 +528,7 @@ struct MergeFileView: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(TotoroxTheme.mintAccent)
+                                .background(mergePalette.primaryButtonGradient)
                                 .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
@@ -533,30 +543,34 @@ struct MergeFileView: View {
                             } label: {
                                 Image(systemName: "square.and.arrow.up")
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(TotoroxTheme.mintAccent)
+                                    .foregroundStyle(mergeAccent)
                                     .padding(7)
-                                    .background(TotoroxTheme.mintAccent.opacity(0.12))
+                                    .background(mergeAccent.opacity(0.14))
                                     .clipShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(language.text("merge.history.share_action"))
                         }
                     }
-                    .modifier(TotoroxCardModifier(cornerRadius: 14, padding: 12))
+                    .padding(12)
+                    .background(cardInnerSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
         }
+        .padding(16)
+        .glassCardSurface(palette: .blazingGold, isDark: isDarkMode, cornerRadius: 20)
     }
 
     private func resultInfoRow(label: String, value: String) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 12))
-                .foregroundStyle(TotoroxTheme.textSecondary)
+                .foregroundStyle(cardTextSecondary)
             Spacer()
             Text(value)
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .foregroundStyle(TotoroxTheme.textPrimary)
+                .foregroundStyle(cardTextPrimary)
         }
     }
 

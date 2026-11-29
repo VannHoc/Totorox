@@ -1086,26 +1086,35 @@ final class APIService {
         ) else {
             return .failure(.invalidConfiguration)
         }
-        components.queryItems = [URLQueryItem(name: "udid", value: hwid)]
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
         guard let url = components.url else {
             return .failure(.invalidConfiguration)
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(hwid, forHTTPHeaderField: "X-Device-UDID")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeaders(to: &request, token: token, hwid: cleanHWID)
+        signRequest(&request)
+
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 return .failure(.invalidResponse)
             }
             guard (200..<300).contains(http.statusCode) else {
-                return .failure(.serverRejected(status: http.statusCode, message: "Không thể tải danh sách tướng AOV."))
+                let msg = Self.errorMessage(from: data)
+                if http.statusCode == 401 {
+                    notifyUnauthorized(msg)
+                }
+                return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
-            let decoded = try JSONDecoder().decode(AOVHeroCatalogResponse.self, from: data)
+            let decoded = try parseJSON(AOVHeroCatalogResponse.self, from: data)
             return .success(decoded.heroes)
         } catch {
-            return .failure(.transport(error.localizedDescription))
+            return .failure(Self.failure(from: error))
         }
     }
 
@@ -1261,18 +1270,11 @@ final class APIService {
                         return
                     }
 
-                    let fm = FileManager.default
-                    let stagingDir = fm.temporaryDirectory.appendingPathComponent("TotoroxModStoreStaging", isDirectory: true)
-                    let safeName = (fileName as NSString).lastPathComponent
-                    let cleanName = safeName.isEmpty ? "mod_\(modId).zip" : safeName
-                    let destURL = stagingDir.appendingPathComponent("\(UUID().uuidString)_\(cleanName)")
                     do {
-                        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-                        try? fm.removeItem(at: destURL)
-                        try fm.moveItem(at: tempURL, to: destURL)
+                        let destURL = try Self.stageModDownload(from: tempURL, fileName: fileName)
                         continuation.resume(returning: .success(destURL))
                     } catch {
-                        try? fm.removeItem(at: tempURL)
+                        try? FileManager.default.removeItem(at: tempURL)
                         continuation.resume(returning: .failure(.ioFailure(error.localizedDescription)))
                     }
                 }
@@ -1291,6 +1293,26 @@ final class APIService {
             }
         } onCancel: {
             box.cancel()
+        }
+    }
+
+    /// Keep collision protection in the private folder, not in the filename shown by Files/share.
+    static func stageModDownload(from temporaryURL: URL, fileName: String) throws -> URL {
+        let fm = FileManager.default
+        let stagingDir = fm.temporaryDirectory
+            .appendingPathComponent("TotoroxModStoreStaging", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let safeName = (fileName.replacingOccurrences(of: "\\", with: "/") as NSString)
+            .lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = safeName.isEmpty || safeName == "." || safeName == ".." ? "Mod.zip" : safeName
+        let destination = stagingDir.appendingPathComponent(cleanName, isDirectory: false)
+        do {
+            try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+            try fm.moveItem(at: temporaryURL, to: destination)
+            return destination
+        } catch {
+            try? fm.removeItem(at: stagingDir)
+            throw error
         }
     }
 
@@ -2101,6 +2123,7 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     let resourceVersion: String
     let version: String?
     let category: String
+    let skinIconURL: String?
     let heroIconURL: String?
     let fileName: String
     let fileSize: Int64
@@ -2117,12 +2140,20 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case resourceVersion = "resource_version"
         case version
         case category
+        case skinIconURL = "skin_icon_url"
         case heroIconURL = "hero_icon_url"
         case fileName = "file_name"
         case fileSize = "file_size"
         case sha256
         case downloadCount = "download_count"
         case createdAt = "created_at"
+    }
+
+    var effectiveSkinIconURL: String? {
+        let primary = skinIconURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !primary.isEmpty { return primary }
+        let legacy = heroIconURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return legacy.isEmpty ? nil : legacy
     }
 
     var normalizedCategory: String {
@@ -2136,6 +2167,27 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     var displayVersion: String {
         let cleanVersion = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return cleanVersion.isEmpty ? resourceVersion : cleanVersion
+    }
+
+    var exportFileName: String {
+        let hero = heroName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let skin = skinName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title: String
+        if !hero.isEmpty && !skin.isEmpty {
+            title = "\(hero) - \(skin)"
+        } else {
+            title = [displayName, hero, skin].first(where: { !$0.isEmpty }) ?? "Mod"
+        }
+        let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:*?\"<>|"))
+        var stem = title.components(separatedBy: forbidden).joined(separator: "_")
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        if stem.lowercased().hasSuffix(".zip") { stem = String(stem.dropLast(4)) }
+        let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))
+        stem = stem.trimmingCharacters(in: trim)
+        while stem.utf8.count > 240 { stem.removeLast() }
+        stem = stem.trimmingCharacters(in: trim)
+        return "\(stem.isEmpty ? "Mod" : stem).zip"
     }
 }
 

@@ -808,7 +808,7 @@ final class APIServiceLicenseTests: XCTestCase {
         let stagedURL: URL
         switch await api.downloadModFile(
             modId: mod.id,
-            fileName: mod.fileName,
+            fileName: mod.exportFileName,
             expectedBytes: mod.fileSize,
             token: "tok_mods",
             hwid: "TEST-UDID"
@@ -820,6 +820,7 @@ final class APIServiceLicenseTests: XCTestCase {
             return
         }
 
+        XCTAssertEqual(stagedURL.lastPathComponent, "Murad - Thiên Luân Kiếm Thánh.zip")
         XCTAssertNoThrow(try cache.validateDownloadedFile(at: stagedURL, for: mod))
         let storedURL = try cache.storeDownloadedFile(from: stagedURL, for: mod)
         XCTAssertEqual(cache.cachedFileURL(for: mod)?.standardizedFileURL, storedURL.standardizedFileURL)
@@ -848,6 +849,55 @@ final class APIServiceLicenseTests: XCTestCase {
 
         cache.removeCachedFile(for: mod.id)
         XCTAssertNil(cache.cachedFileURL(for: mod))
+    }
+
+    func testFetchAOVHeroesSignsRequestAndDecodesHeroes() async throws {
+        let heroesJSON = """
+        {
+          "ok": true,
+          "heroes": [
+            {
+              "hero_id": 130,
+              "name": "Airi",
+              "icon_url": "https://api.example.test/api/v1/aov-heroes/130/icon",
+              "mod_count": 1
+            }
+          ]
+        }
+        """
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+
+        StubURLProtocol.handler = { req in
+            let path = req.url?.path ?? ""
+            if path == "/api/v1/aov-heroes" && req.httpMethod == "GET" {
+                return StubURLProtocol.Stub(statusCode: 200, body: heroesJSON)
+            }
+            return StubURLProtocol.Stub(statusCode: 404, body: #"{"detail":"Not Found"}"#)
+        }
+
+        let api = APIService(baseURL: URL(string: "https://example.test")!, session: session)
+        let heroes: [AOVHeroCatalogItem]
+        switch await api.fetchAOVHeroes(token: "tok_heroes", hwid: "TEST-UDID") {
+        case .success(let fetched):
+            heroes = fetched
+        case .failure(let err):
+            XCTFail("fetchAOVHeroes failed: \(err.localizedDescription)")
+            return
+        }
+
+        XCTAssertEqual(heroes.count, 1)
+        XCTAssertEqual(heroes[0].heroID, 130)
+        XCTAssertEqual(heroes[0].name, "Airi")
+        XCTAssertEqual(heroes[0].modCount, 1)
+
+        let req = try XCTUnwrap(StubURLProtocol.lastRequest)
+        XCTAssertEqual(req.url?.path, "/api/v1/aov-heroes")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer tok_heroes")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "X-HWID"), "TEST-UDID")
+        XCTAssertNotNil(req.value(forHTTPHeaderField: "X-Signature"))
     }
 
     @MainActor
@@ -886,6 +936,22 @@ final class APIServiceLicenseTests: XCTestCase {
         textUI.resolvedColor(with: darkTraits).getRed(&darkTextR, green: nil, blue: nil, alpha: nil)
         XCTAssertLessThan(darkCardR, 0.2, "Dark card background must stay dark")
         XCTAssertGreaterThan(darkTextR, 0.85, "Dark primary text must stay crisp light")
+
+        // Verify CatalogScreenPalette card surface & text contrast for vibrant full-screen themes
+        for palette in [CatalogScreenPalette.crimsonRed, .blazingGold] {
+            var lightFillAlpha: CGFloat = 0, darkFillR: CGFloat = 0, darkFillAlpha: CGFloat = 0
+            UIColor(palette.glassCardFill(isDark: false)).getRed(nil, green: nil, blue: nil, alpha: &lightFillAlpha)
+            UIColor(palette.glassCardFill(isDark: true)).getRed(&darkFillR, green: nil, blue: nil, alpha: &darkFillAlpha)
+            XCTAssertGreaterThanOrEqual(lightFillAlpha, 0.92)
+            XCTAssertLessThan(darkFillR, 0.15)
+            XCTAssertGreaterThanOrEqual(darkFillAlpha, 0.90)
+
+            var lightCardTextR: CGFloat = 0, darkCardTextR: CGFloat = 0
+            UIColor(palette.cardTextPrimary(isDark: false)).getRed(&lightCardTextR, green: nil, blue: nil, alpha: nil)
+            UIColor(palette.cardTextPrimary(isDark: true)).getRed(&darkCardTextR, green: nil, blue: nil, alpha: nil)
+            XCTAssertLessThan(lightCardTextR, 0.15)
+            XCTAssertGreaterThan(darkCardTextR, 0.90)
+        }
     }
 }
 
