@@ -388,7 +388,7 @@ struct ModStoreView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "chevron.left")
                                 .font(.caption.weight(.semibold))
-                            Text(L("Danh sách tướng", "Heroes"))
+                            Text(language == .vietnamese ? "Danh sách tướng" : "Heroes")
                                 .font(.caption.weight(.semibold))
                         }
                         .padding(.horizontal, 10)
@@ -450,7 +450,7 @@ struct ModStoreView: View {
                                         Text(hero.name)
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(TotoroxTheme.textPrimary)
-                                        Text(hero.modCount > 0 ? "\(hero.modCount) skin mod" : L("Chưa có mod", "No mods yet"))
+                                        Text(hero.modCount > 0 ? "\(hero.modCount) skin mod" : (language == .vietnamese ? "Chưa có mod" : "No mods yet"))
                                             .font(.caption)
                                             .foregroundStyle(hero.modCount > 0 ? accentColor : TotoroxTheme.textSecondary)
                                     }

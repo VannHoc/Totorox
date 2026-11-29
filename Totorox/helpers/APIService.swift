@@ -1096,13 +1096,16 @@ final class APIService {
         request.setValue(hwid, forHTTPHeaderField: "X-Device-UDID")
         do {
             let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return .failure(.serverError("Không thể tải danh sách tướng AOV."))
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(.invalidResponse)
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                return .failure(.serverRejected(status: http.statusCode, message: "Không thể tải danh sách tướng AOV."))
             }
             let decoded = try JSONDecoder().decode(AOVHeroCatalogResponse.self, from: data)
             return .success(decoded.heroes)
         } catch {
-            return .failure(.networkError(error.localizedDescription))
+            return .failure(.transport(error.localizedDescription))
         }
     }
 
