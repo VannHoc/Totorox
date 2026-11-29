@@ -37,8 +37,8 @@ struct ActivationView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 22) {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 16) {
                 HStack {
                     Spacer()
                     Button {
@@ -69,12 +69,13 @@ struct ActivationView: View {
 
                 authCard
 
-                supportLinksSection
+                ActivationSupportLinksSection()
             }
             .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 32)
+            .padding(.top, 10)
+            .padding(.bottom, 16)
         }
+        .scrollIndicators(.hidden)
         .background(TotoroxTheme.pageBackground.ignoresSafeArea())
         .preferredColorScheme(themeManager.mode.colorScheme)
         .onChange(of: authMode) { _ in
@@ -85,27 +86,27 @@ struct ActivationView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        VStack(spacing: 12) {
-            AppLogo(size: 72)
+        VStack(spacing: 8) {
+            AppLogo(size: 62)
                 .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
 
             Text(authMode == .login ? language.text("auth.title_login") : language.text("auth.title_register"))
-                .font(.system(size: 24, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(TotoroxTheme.textPrimary)
 
             Text(authMode == .login ? language.text("auth.subtitle_login") : language.text("auth.subtitle_register"))
-                .font(.system(size: 14))
+                .font(.system(size: 13.5))
                 .foregroundStyle(TotoroxTheme.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 8)
         }
-        .padding(.top, 12)
+        .padding(.top, 4)
     }
 
     // MARK: - Login / Register Card
 
     private var authCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Picker("", selection: $authMode) {
                 Text(language.text("auth.mode_login")).tag(AuthMode.login)
                 Text(language.text("auth.mode_register")).tag(AuthMode.register)
@@ -263,10 +264,40 @@ struct ActivationView: View {
         return userOK && passOK
     }
 
-    // MARK: - Support Cards
+    // MARK: - Actions
 
-    private var supportLinksSection: some View {
-        VStack(spacing: 12) {
+    private func submitAuth() {
+        localError = nil
+        let cleanUser = usernameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleanUser.count >= 3 else {
+            localError = language.text("auth.error.username_short")
+            return
+        }
+        guard passwordInput.count >= 6 else {
+            localError = language.text("auth.error.password_short")
+            return
+        }
+        if authMode == .register && passwordInput != confirmPasswordInput {
+            localError = language.text("auth.error.password_mismatch")
+            return
+        }
+
+        Task {
+            if authMode == .login {
+                _ = await license.login(username: cleanUser, password: passwordInput)
+            } else {
+                _ = await license.register(username: cleanUser, password: passwordInput)
+            }
+        }
+    }
+}
+
+/// Thẻ liên kết Web Store & Telegram dùng chung cho màn hình Đăng nhập và Modal Kích hoạt gói.
+private struct ActivationSupportLinksSection: View {
+    @Environment(\.appLanguage) private var language
+
+    var body: some View {
+        VStack(spacing: 10) {
             supportLinkCard(
                 url: URL(string: "https://totorox.io.vn")!,
                 icon: "globe",
@@ -297,20 +328,20 @@ struct ActivationView: View {
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(accentColor.opacity(0.14))
-                        .frame(width: 40, height: 40)
+                        .frame(width: 36, height: 36)
                     Image(systemName: icon)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(accentColor)
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -319,39 +350,12 @@ struct ActivationView: View {
                 Spacer(minLength: 8)
 
                 Image(systemName: "arrow.up.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(TotoroxTheme.textSecondary)
             }
-            .totoroxCard()
+            .totoroxCard(padding: 12)
         }
         .buttonStyle(.plain)
-    }
-
-    // MARK: - Actions
-
-    private func submitAuth() {
-        localError = nil
-        let cleanUser = usernameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard cleanUser.count >= 3 else {
-            localError = language.text("auth.error.username_short")
-            return
-        }
-        guard passwordInput.count >= 6 else {
-            localError = language.text("auth.error.password_short")
-            return
-        }
-        if authMode == .register && passwordInput != confirmPasswordInput {
-            localError = language.text("auth.error.password_mismatch")
-            return
-        }
-
-        Task {
-            if authMode == .login {
-                _ = await license.login(username: cleanUser, password: passwordInput)
-            } else {
-                _ = await license.register(username: cleanUser, password: passwordInput)
-            }
-        }
     }
 }
 
@@ -368,8 +372,8 @@ struct RedeemCodeSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 10) {
                             Image(systemName: "ticket.fill")
@@ -450,10 +454,13 @@ struct RedeemCodeSheet: View {
                         }
                     }
                     .totoroxCard()
+
+                    ActivationSupportLinksSection()
                 }
                 .padding(18)
                 .animation(.easeInOut(duration: 0.2), value: license.isDeviceVerified)
             }
+            .scrollIndicators(.hidden)
             .background(TotoroxTheme.pageBackground.ignoresSafeArea())
             .navigationTitle(language.text("redeem.nav_title"))
             .navigationBarTitleDisplayMode(.inline)

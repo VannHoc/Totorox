@@ -191,7 +191,7 @@ struct ModStoreView: View {
                     ModStoreHeaderCard(
                         title: language.text(config.titleKey),
                         iconName: config.iconName,
-                        accentColor: accentColor,
+                        palette: config.palette,
                         totalCount: mods.count,
                         cachedCount: cachedIDs.count
                     )
@@ -204,7 +204,9 @@ struct ModStoreView: View {
                 .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
             }
             .refreshable {
-                await fetchCatalogAsync()
+                await Task {
+                    await fetchCatalogAsync()
+                }.value
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -356,7 +358,13 @@ struct ModStoreView: View {
                                     .foregroundStyle(isSelected ? .white : TotoroxTheme.textPrimary)
                                     .padding(.horizontal, 11)
                                     .padding(.vertical, 7)
-                                    .background(isSelected ? accentColor : TotoroxTheme.searchBackground)
+                                    .background {
+                                        if isSelected {
+                                            config.palette.primaryButtonGradient
+                                        } else {
+                                            TotoroxTheme.searchBackground
+                                        }
+                                    }
                                     .clipShape(Capsule())
                                 }
                                 .buttonStyle(.plain)
@@ -493,7 +501,8 @@ struct ModStoreView: View {
                 }
             }
         }
-        .totoroxCard(cornerRadius: 16, padding: 16)
+        .padding(16)
+        .glassCardSurface(palette: config.palette, isDark: themeManager.mode == .dark, cornerRadius: 20)
     }
 
     private var loadingSkeletonState: some View {
@@ -835,6 +844,10 @@ struct ModStoreView: View {
             selectedIDs = selectedIDs.intersection(validIDs)
             refreshCachedState()
         case .failure(let error):
+            let desc = error.localizedDescription.lowercased()
+            if Task.isCancelled || desc.contains("cancelled") || desc.contains("đã hủy") {
+                return
+            }
             errorMessage = error.localizedDescription
             if !mods.isEmpty {
                 alertMessage = error.localizedDescription
@@ -1064,43 +1077,12 @@ private struct ModStoreHeaderCard: View {
     @Environment(\.appLanguage) private var language
     let title: String
     let iconName: String
-    let accentColor: Color
+    let palette: CatalogScreenPalette
     let totalCount: Int
     let cachedCount: Int
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                accentColor.opacity(0.22),
-                                accentColor.opacity(0.08)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .stroke(accentColor.opacity(0.28), lineWidth: 0.9)
-                    )
-
-                Image(systemName: iconName)
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(accentColor)
-            }
-
-            Text(title)
-                .font(.system(size: 17.5, weight: .bold))
-                .foregroundStyle(TotoroxTheme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-
-            Spacer(minLength: 6)
-
+        VibrantHeroHeaderCard(title: title, iconName: iconName, palette: palette) {
             HStack(spacing: 6) {
                 HStack(spacing: 4) {
                     Image(systemName: "doc.zipper")
@@ -1108,11 +1090,11 @@ private struct ModStoreHeaderCard: View {
                     Text(language.text("modstore.badge.total_mods", totalCount))
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                 }
-                .foregroundStyle(accentColor)
-                .padding(.horizontal, 9)
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(accentColor.opacity(0.13))
-                .clipShape(Capsule())
+                .background(Color.white.opacity(0.22), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8))
 
                 if cachedCount > 0 {
                     HStack(spacing: 4) {
@@ -1121,15 +1103,14 @@ private struct ModStoreHeaderCard: View {
                         Text(language.text("modstore.badge.cached_count", cachedCount))
                             .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(accentColor)
-                    .padding(.horizontal, 9)
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(accentColor.opacity(0.13))
-                    .clipShape(Capsule())
+                    .background(Color.white.opacity(0.22), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8))
                 }
             }
         }
-        .totoroxCard(cornerRadius: 16, padding: 14)
     }
 }
 

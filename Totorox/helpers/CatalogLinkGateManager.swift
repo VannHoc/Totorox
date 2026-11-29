@@ -57,21 +57,51 @@ enum CatalogScreenPalette: Equatable, Sendable {
         return LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
     }
 
-    /// Nền màu tĩnh cực dịu phủ dưới các luồng sáng động để 2 tab chính không bị trắng toát / đen tuyền.
-    func ambientCanvasBase(isDark: Bool) -> Color {
+    var heroGradientColors: [Color] {
         switch self {
         case .crimsonRed:
-            return isDark
-                ? Color(red: 0.095, green: 0.052, blue: 0.068)
-                : Color(red: 0.994, green: 0.962, blue: 0.964)
+            return [Color(red: 0.72, green: 0.07, blue: 0.14), Color(red: 0.93, green: 0.25, blue: 0.15)]
         case .blazingGold:
-            return isDark
-                ? Color(red: 0.095, green: 0.073, blue: 0.045)
-                : Color(red: 0.996, green: 0.978, blue: 0.942)
+            return [Color(red: 0.76, green: 0.39, blue: 0.02), Color(red: 0.96, green: 0.64, blue: 0.06)]
         case .royalViolet:
-            return isDark
-                ? Color(red: 0.075, green: 0.058, blue: 0.115)
-                : Color(red: 0.976, green: 0.965, blue: 0.998)
+            return [Color(red: 0.38, green: 0.12, blue: 0.78), Color(red: 0.64, green: 0.25, blue: 0.94)]
+        case .oceanBlue:
+            return [Color(red: 0.08, green: 0.38, blue: 0.84), Color(red: 0.18, green: 0.64, blue: 0.96)]
+        case .emeraldMint:
+            return [Color(red: 0.05, green: 0.56, blue: 0.48), TotoroxTheme.mintAccent]
+        case .sunsetOrange:
+            return [Color(red: 0.78, green: 0.28, blue: 0.05), Color(red: 0.96, green: 0.49, blue: 0.14)]
+        }
+    }
+
+    var heroGradient: LinearGradient {
+        LinearGradient(colors: heroGradientColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    func glassCardFill(isDark: Bool) -> Color {
+        isDark
+            ? Color(red: 0.086, green: 0.098, blue: 0.133).opacity(0.86) // #161922
+            : Color.white.opacity(0.84)
+    }
+
+    func glassCardBorder(isDark: Bool) -> Color {
+        isDark
+            ? accent(isDark: true).opacity(0.28)
+            : Color.white.opacity(0.85)
+    }
+
+    /// Nền màu tĩnh cực dịu phủ dưới các luồng sáng động để 2 tab chính không bị trắng toát / đen tuyền.
+    func ambientCanvasBase(isDark: Bool) -> Color {
+        if isDark {
+            return Color(red: 0.043, green: 0.051, blue: 0.071) // #0B0D12
+        }
+        switch self {
+        case .crimsonRed:
+            return Color(red: 0.994, green: 0.962, blue: 0.964)
+        case .blazingGold:
+            return Color(red: 0.996, green: 0.978, blue: 0.942)
+        case .royalViolet:
+            return Color(red: 0.976, green: 0.965, blue: 0.998)
         default:
             return TotoroxTheme.pageBackground
         }
@@ -189,6 +219,161 @@ struct CatalogAmbientBackground: View {
         }
         .ignoresSafeArea(.all)
         .allowsHitTesting(false)
+    }
+}
+
+/// Vệt sáng lấp lánh lướt nhẹ định kỳ qua Hero Header và các nút CTA chính.
+struct ShimmerSweepModifier: ViewModifier {
+    var active: Bool = true
+    var cornerRadius: CGFloat = 20
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sweepProgress: CGFloat = -1.2
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if active && !reduceMotion {
+                    GeometryReader { geo in
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.0),
+                                Color.white.opacity(0.24),
+                                Color.white.opacity(0.0)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .frame(width: max(geo.size.width * 0.42, 60))
+                        .rotationEffect(.degrees(18))
+                        .offset(x: sweepProgress * (geo.size.width + 120))
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .allowsHitTesting(false)
+                }
+            }
+            .onAppear {
+                guard active && !reduceMotion else { return }
+                sweepProgress = -1.2
+                withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: false).delay(1.1)) {
+                    sweepProgress = 1.6
+                }
+            }
+    }
+}
+
+extension View {
+    func shimmerSweep(active: Bool = true, cornerRadius: CGFloat = 20) -> some View {
+        modifier(ShimmerSweepModifier(active: active, cornerRadius: cornerRadius))
+    }
+
+    func glassCardSurface(palette: CatalogScreenPalette, isDark: Bool, cornerRadius: CGFloat = 20) -> some View {
+        self
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(palette.glassCardFill(isDark: isDark))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(palette.glassCardBorder(isDark: isDark), lineWidth: 1)
+            )
+            .shadow(
+                color: isDark ? palette.accent(isDark: true).opacity(0.12) : Color.black.opacity(0.06),
+                radius: 14,
+                x: 0,
+                y: 6
+            )
+    }
+}
+
+/// Thẻ tiêu đề rực rỡ, bóng bẩy đồng bộ 100% phong cách TabButton cho các màn hình con.
+struct VibrantHeroHeaderCard<TrailingContent: View>: View {
+    let title: String
+    let iconName: String
+    let palette: CatalogScreenPalette
+    @ViewBuilder let trailingContent: () -> TrailingContent
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(palette.heroGradient)
+
+            // Glossy diagonal sheen
+            GeometryReader { geo in
+                ZStack {
+                    RadialGradient(
+                        colors: [Color.white.opacity(0.28), Color.clear],
+                        center: .topLeading,
+                        startRadius: 4,
+                        endRadius: max(geo.size.width, geo.size.height) * 0.72
+                    )
+
+                    // Giant watermark icon at right
+                    Image(systemName: iconName)
+                        .font(.system(size: 76, weight: .black))
+                        .foregroundStyle(Color.white.opacity(0.13))
+                        .rotationEffect(.degrees(-10))
+                        .position(x: geo.size.width - 34, y: geo.size.height * 0.56)
+
+                    // Subtle bottom scrim
+                    LinearGradient(
+                        colors: [Color.clear, Color.black.opacity(0.18)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .allowsHitTesting(false)
+
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(Color.white.opacity(0.20))
+                        .frame(width: 44, height: 44)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.35), lineWidth: 1)
+                        )
+
+                    Image(systemName: iconName)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .shadow(color: Color.black.opacity(0.22), radius: 2, x: 0, y: 1)
+                }
+
+                Text(title)
+                    .font(.system(size: 18, weight: .heavy))
+                    .foregroundStyle(Color.white)
+                    .shadow(color: Color.black.opacity(0.24), radius: 3, x: 0, y: 1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+
+                Spacer(minLength: 6)
+
+                trailingContent()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 15)
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.45), Color.white.opacity(0.10)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.1
+                )
+        )
+        .shimmerSweep(active: true, cornerRadius: 20)
+        .shadow(
+            color: (palette.heroGradientColors.first ?? .black).opacity(0.32),
+            radius: 14,
+            x: 0,
+            y: 7
+        )
     }
 }
 

@@ -299,6 +299,7 @@ private struct FolderTaskProgressBanner: View {
 struct ContainerScanProgressBanner: View {
     @ObservedObject private var scanner = AppContainerScanner.shared
     let language: AppLanguage
+    @State private var indeterminatePhase: CGFloat = 0
 
     private var fraction: Double? {
         guard scanner.scanTotal > 0 else { return nil }
@@ -310,45 +311,69 @@ struct ContainerScanProgressBanner: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     ProgressView()
-                        .scaleEffect(0.85)
+                        .controlSize(.small)
                         .tint(TotoroxTheme.mintAccent)
+
                     Text(language.text("scanner.scanning"))
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .lineLimit(1)
-                    Spacer()
+
+                    Spacer(minLength: 8)
+
                     if let fraction {
-                        Text("\(Int(fraction * 100))%")
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(TotoroxTheme.mintAccent)
+                        HStack(spacing: 4) {
+                            Text("\(scanner.scanCompleted)/\(scanner.scanTotal)")
+                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                            Text("·")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
+                            Text("\(Int(fraction * 100))%")
+                                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(TotoroxTheme.mintAccent)
+                        }
                     }
                 }
 
-                if let fraction {
-                    ProgressView(value: fraction, total: 1.0)
-                        .tint(TotoroxTheme.mintAccent)
-                } else {
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .tint(TotoroxTheme.mintAccent)
-                }
+                GeometryReader { geo in
+                    let totalWidth = max(geo.size.width, 1)
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(TotoroxTheme.mintAccent.opacity(0.16))
+                            .frame(height: 4)
 
-                if scanner.scanTotal > 0 {
-                    Text("\(scanner.scanCompleted) / \(scanner.scanTotal)")
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        if let fraction {
+                            Capsule()
+                                .fill(TotoroxTheme.mintAccent)
+                                .frame(width: max(8, totalWidth * fraction), height: 4)
+                                .animation(.easeOut(duration: 0.2), value: fraction)
+                        } else {
+                            Capsule()
+                                .fill(TotoroxTheme.mintAccent.opacity(0.8))
+                                .frame(width: totalWidth * 0.32, height: 4)
+                                .offset(x: indeterminatePhase * (totalWidth * 0.68))
+                        }
+                    }
+                }
+                .frame(height: 4)
+                .onAppear {
+                    indeterminatePhase = 0
+                    withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
+                        indeterminatePhase = 1
+                    }
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(TotoroxTheme.mintAccent.opacity(0.10))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.vertical, 8)
+            .background(TotoroxTheme.mintAccent.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(TotoroxTheme.mintAccent.opacity(0.35), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(TotoroxTheme.mintAccent.opacity(0.25), lineWidth: 0.8)
             )
             .padding(.horizontal, 14)
-            .padding(.top, 2)
+            .padding(.vertical, 2)
             .transition(.move(edge: .top).combined(with: .opacity))
         }
     }

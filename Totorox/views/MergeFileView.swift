@@ -125,51 +125,23 @@ struct MergeFileView: View {
     // MARK: - Card 1: Header Banner
 
     private var headerBannerCard: some View {
-        HStack(alignment: .center, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                mergeAccent.opacity(0.22),
-                                mergeAccent.opacity(0.08)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 13, style: .continuous)
-                            .stroke(mergeAccent.opacity(0.28), lineWidth: 0.9)
-                    )
-
-                Image(systemName: "square.stack.3d.up.fill")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(mergeAccent)
-            }
-
-            Text(language.text("catalog.aov.hero.merge"))
-                .font(.system(size: 17.5, weight: .bold))
-                .foregroundStyle(TotoroxTheme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-
-            Spacer(minLength: 6)
-
+        VibrantHeroHeaderCard(
+            title: language.text("catalog.aov.hero.merge"),
+            iconName: "square.stack.3d.up.fill",
+            palette: .blazingGold
+        ) {
             HStack(spacing: 4) {
                 Image(systemName: "doc.zipper")
                     .font(.system(size: 10.5, weight: .bold))
                 Text(".ZIP")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
             }
-            .foregroundStyle(mergeAccent)
-            .padding(.horizontal, 9)
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(mergeAccent.opacity(0.13))
-            .clipShape(Capsule())
+            .background(Color.white.opacity(0.22), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8))
         }
-        .modifier(TotoroxCardModifier(cornerRadius: 16, padding: 14))
     }
 
     // MARK: - Card 2: Danh sách gói Mod (.zip)
@@ -281,11 +253,13 @@ struct MergeFileView: View {
                         }
                     }
                     .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(mergeAccent)
+                    .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .background(mergeAccent.opacity(0.13))
+                    .frame(height: 44)
+                    .background(mergePalette.primaryButtonGradient)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shimmerSweep(active: !isImportingMods && !isMerging, cornerRadius: 12)
+                    .shadow(color: mergeAccent.opacity(0.28), radius: 8, y: 4)
                 }
                 .disabled(isMerging || isImportingMods)
 
@@ -308,7 +282,8 @@ struct MergeFileView: View {
                 }
             }
         }
-        .modifier(TotoroxCardModifier(cornerRadius: 16, padding: 16))
+        .padding(16)
+        .glassCardSurface(palette: .blazingGold, isDark: themeManager.mode == .dark, cornerRadius: 20)
     }
 
     // MARK: - Card 3: Nút Gộp & Tiến trình
@@ -367,7 +342,8 @@ struct MergeFileView: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .shadow(color: canMerge ? mergeAccent.opacity(0.32) : Color.clear, radius: 8, y: 4)
+                .shimmerSweep(active: canMerge, cornerRadius: 14)
+                .shadow(color: canMerge ? mergeAccent.opacity(0.35) : Color.clear, radius: 10, y: 5)
             }
             .disabled(!canMerge)
         }
@@ -461,11 +437,13 @@ struct MergeFileView: View {
                         Text(language.text("merge.result.share_output"))
                     }
                     .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(mergeAccent)
+                    .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .background(mergeAccent.opacity(0.13))
+                    .frame(height: 44)
+                    .background(mergePalette.primaryButtonGradient)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shimmerSweep(active: !isImportingMods && !isMerging, cornerRadius: 12)
+                    .shadow(color: mergeAccent.opacity(0.28), radius: 8, y: 4)
                 }
             }
         }
