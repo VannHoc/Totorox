@@ -1687,7 +1687,8 @@ public final class FileIOEngine: @unchecked Sendable {
                 skipped: skipped,
                 detectedSourceVersion: nil,
                 resolvedTargetVersion: activeTargetVer,
-                note: "Không có tệp hợp lệ nào để ghi đè sau khi lọc file rác."
+                note: "Không có tệp hợp lệ nào để ghi đè sau khi lọc file rác.",
+                user: nil
             )
         }
 
@@ -1704,7 +1705,7 @@ public final class FileIOEngine: @unchecked Sendable {
         let detectedSrcVer = sourceVersions.max(by: compareVersionTuples)
         let resolvedVer = destInsideVersion ?? activeTargetVer ?? detectedSrcVer
 
-        var mappings: [OverwritePlanMapping] = []
+        var mappings: [OverwriteMapping] = []
         var seenDests: [String: Int] = [:]
 
         for item in parsedAov {
@@ -1767,7 +1768,7 @@ public final class FileIOEngine: @unchecked Sendable {
             }
 
             let destRel = destParts.joined(separator: "/")
-            let mapping = OverwritePlanMapping(source: item.orig, destination: destRel)
+            let mapping = OverwriteMapping(source: item.orig, destination: destRel)
             if let existingIdx = seenDests[destRel] {
                 mappings[existingIdx] = mapping
             } else {
@@ -1786,7 +1787,8 @@ public final class FileIOEngine: @unchecked Sendable {
             skipped: skipped,
             detectedSourceVersion: detectedSrcVer,
             resolvedTargetVersion: resolvedVer,
-            note: note
+            note: note,
+            user: nil
         )
     }
 }

@@ -2,6 +2,42 @@ import XCTest
 @testable import Totorox
 
 final class FileIOEngineTests: XCTestCase {
+    func testLocalOverwritePlanMapsIntoSelectedDocumentsUsingTargetHotfix() {
+        let source = "Resources/1.63.1/AssetBundle/Characters/hero.assetbundle"
+        let plan = FileIOEngine.computeLocalOverwritePlan(
+            sourcePaths: [source],
+            targetPaths: ["Resources/1.64.1.14/AssetBundle/Characters/stock.assetbundle"],
+            targetBundleId: "com.garena.game.kgvn",
+            targetSubfolder: "Documents",
+            sourceSizes: nil
+        )
+
+        XCTAssertTrue(plan.ok)
+        XCTAssertEqual(plan.mappings, [OverwriteMapping(
+            source: source,
+            destination: "Resources/1.64.1.14/AssetBundle/Characters/hero.assetbundle"
+        )])
+        XCTAssertEqual(plan.detectedSourceVersion, "1.63.1")
+        XCTAssertEqual(plan.resolvedTargetVersion, "1.64.1.14")
+        XCTAssertNil(plan.user)
+    }
+
+    func testLocalOverwritePlanSkipsUnsafePathsAndArchiveMetadata() {
+        let sources = ["../escape.bytes", "/absolute.bytes", "__MACOSX/._hero", ".DS_Store", "manifest.json"]
+        let plan = FileIOEngine.computeLocalOverwritePlan(
+            sourcePaths: sources,
+            targetPaths: [],
+            targetBundleId: "com.garena.game.kgvn",
+            targetSubfolder: "Documents",
+            sourceSizes: nil
+        )
+
+        XCTAssertTrue(plan.ok)
+        XCTAssertTrue(plan.mappings.isEmpty)
+        XCTAssertEqual(plan.skipped, sources)
+        XCTAssertNil(plan.user)
+    }
+
     var tempDirectory: URL!
     var engine: FileIOEngine!
     var fileManager: FileManager!
