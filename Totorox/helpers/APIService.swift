@@ -2149,11 +2149,11 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case createdAt = "created_at"
     }
 
+    /// URL icon riêng của skin/mod. KHÔNG fallback về hero icon để tránh nhầm lẫn giữa
+    /// icon folder tướng và icon skin trong danh sách. Khi nil → UI dùng initial tên skin.
     var effectiveSkinIconURL: String? {
         let primary = skinIconURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !primary.isEmpty { return primary }
-        let legacy = heroIconURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return legacy.isEmpty ? nil : legacy
+        return primary.isEmpty ? nil : primary
     }
 
     var normalizedCategory: String {

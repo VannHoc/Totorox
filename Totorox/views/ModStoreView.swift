@@ -1310,13 +1310,12 @@ private struct ModStoreItemRow: View {
         case "bundle":
             return ("square.stack.3d.up.fill", "")
         default:
-            if isAOVCatalog {
-                return ("sparkles", "")
-            }
+            // AOV catalog và non-AOV đều dùng initial tên skin làm fallback
+            // để phân biệt rõ với icon folder tướng (hero icon không được dùng ở đây).
             let source = item.skinName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ? item.name
-                : item.skinName
-            let first = source.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? "S"
+                ? item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                : item.skinName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let first = source.first.map { String($0).uppercased() } ?? "S"
             return (nil, first)
         }
     }
