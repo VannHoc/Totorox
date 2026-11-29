@@ -595,6 +595,11 @@ final class CatalogLinkGateManager: ObservableObject {
         try Task.checkCancellation()
         switch startResult {
         case .failure(let err):
+            // Ưu tiên trả về message gốc từ server (detail) thay vì chuỗi đã format kiểu "Lỗi 403: ..."
+            // để UI hiển thị đúng nội dung server muốn truyền tới người dùng (VD: "Cần tối thiểu 2 lượt...").
+            if case .serverRejected(_, let serverMsg) = err, let serverMsg, !serverMsg.isEmpty {
+                throw CatalogGateError.failed(serverMsg)
+            }
             throw CatalogGateError.failed(err.localizedDescription)
         case .success(let resp):
             guard resp.ok else {
