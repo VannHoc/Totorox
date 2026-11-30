@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Bảng màu đồng bộ Light/Dark cho từng màn hình con trong Tab Danh mục:
-/// phủ nền gradient rực rỡ giống TabButton với hiệu ứng thở êm ái và card nổi tương phản cao.
+/// phủ nền cực quang rực rỡ giống TabButton và card nổi tương phản cao.
 enum CatalogScreenPalette: Equatable, Sendable {
     case crimsonRed    // Mod Skin AOV (Đỏ cam / Đỏ thẫm giống TabButton)
     case blazingGold   // Gộp File (Vàng hổ phách / Cam cháy giống TabButton)
@@ -86,76 +86,43 @@ enum CatalogScreenPalette: Equatable, Sendable {
         LinearGradient(colors: heroGradientColors, startPoint: .bottomLeading, endPoint: .topTrailing)
     }
 
-    /// Aurora palette for the full-screen catalog canvas. The order follows the
-    /// light-to-hot flow used by the tab button while keeping enough separation
-    /// for glass surfaces in both appearances.
+    /// Dải màu cực quang đồng bộ 100% sắc lửa của FieryHeroCardButton.
     var auroraColors: [Color] {
         switch self {
         case .crimsonRed:
             return [
-                Color(red: 0.498, green: 0.114, blue: 0.114), // #7F1D1D
-                Color(red: 0.937, green: 0.267, blue: 0.267), // #EF4444
-                Color(red: 0.984, green: 0.443, blue: 0.522), // #FB7185
-                Color(red: 0.992, green: 0.729, blue: 0.455)  // #FDBA74
+                Color(red: 0.48, green: 0.05, blue: 0.08), // Đỏ thẫm sâu
+                Color(red: 0.88, green: 0.15, blue: 0.14), // Đỏ rực lửa
+                Color(red: 0.99, green: 0.34, blue: 0.16), // Đỏ cam cháy
+                Color(red: 1.00, green: 0.56, blue: 0.24)  // Ánh cam hổ phách
             ]
         case .blazingGold:
             return [
-                Color(red: 0.471, green: 0.208, blue: 0.059), // #78350F
-                Color(red: 0.961, green: 0.620, blue: 0.043), // #F59E0B
-                Color(red: 0.980, green: 0.800, blue: 0.082), // #FACC15
-                Color(red: 0.984, green: 0.573, blue: 0.173)  // #FB923C
+                Color(red: 0.50, green: 0.23, blue: 0.02), // Nâu hổ phách đậm
+                Color(red: 0.90, green: 0.52, blue: 0.04), // Vàng cam cháy
+                Color(red: 1.00, green: 0.78, blue: 0.10), // Vàng kim rực
+                Color(red: 1.00, green: 0.90, blue: 0.36)  // Ánh vàng sáng
             ]
         default:
             let colors = heroGradientColors
             let first = colors.first ?? emberGlowColor
             let second = colors.dropFirst().first ?? first
-            return [first, second, first, second]
+            return [first, second, emberGlowColor, second]
         }
     }
 
     func auroraBase(isDark: Bool) -> Color {
-        isDark
-            ? Color(red: 0.035, green: 0.043, blue: 0.063) // #090B10
-            : fullScreenBaseColors(isDark: false).first ?? Color.black
-    }
-
-    /// Dải màu nền toàn màn hình (đồng bộ 100% dải màu rực rỡ của TabButton ở Light Mode,
-    /// và được hạ độ sáng dịu sâu ở Dark Mode để không chói mắt ban đêm).
-    func fullScreenBaseColors(isDark: Bool) -> [Color] {
-        switch self {
-        case .crimsonRed:
-            return isDark
-                ? [
-                    Color(red: 0.18, green: 0.03, blue: 0.05),
-                    Color(red: 0.34, green: 0.06, blue: 0.07),
-                    Color(red: 0.45, green: 0.11, blue: 0.07)
-                ]
-                : heroGradientColors
-        case .blazingGold:
-            return isDark
-                ? [
-                    Color(red: 0.20, green: 0.09, blue: 0.02),
-                    Color(red: 0.36, green: 0.19, blue: 0.03),
-                    Color(red: 0.46, green: 0.29, blue: 0.04)
-                ]
-                : heroGradientColors
-        case .royalViolet:
-            return isDark
-                ? [Color(red: 0.13, green: 0.05, blue: 0.26), Color(red: 0.26, green: 0.10, blue: 0.42)]
-                : heroGradientColors
-        case .oceanBlue:
-            return isDark
-                ? [Color(red: 0.04, green: 0.14, blue: 0.30), Color(red: 0.08, green: 0.26, blue: 0.44)]
-                : heroGradientColors
-        case .emeraldMint:
-            return isDark
-                ? [Color(red: 0.03, green: 0.20, blue: 0.18), Color(red: 0.06, green: 0.30, blue: 0.27)]
-                : heroGradientColors
-        case .sunsetOrange:
-            return isDark
-                ? [Color(red: 0.26, green: 0.10, blue: 0.03), Color(red: 0.40, green: 0.18, blue: 0.06)]
-                : heroGradientColors
+        if isDark {
+            switch self {
+            case .crimsonRed:
+                return Color(red: 0.09, green: 0.02, blue: 0.03)
+            case .blazingGold:
+                return Color(red: 0.09, green: 0.05, blue: 0.01)
+            default:
+                return Color(red: 0.035, green: 0.043, blue: 0.063)
+            }
         }
+        return auroraColors.first ?? Color.black
     }
 
     var emberGlowColor: Color {
@@ -180,7 +147,7 @@ enum CatalogScreenPalette: Equatable, Sendable {
         case .crimsonRed, .blazingGold:
             return isDark
                 ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.90) // #14171F @ 0.90
-                : Color.white.opacity(0.92)
+                : Color.white.opacity(0.93)
         default:
             return isDark
                 ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.92)
@@ -213,9 +180,7 @@ enum CatalogScreenPalette: Equatable, Sendable {
     }
 }
 
-/// Nền cực quang phủ kín toàn bộ màn hình. iOS 18+ dùng MeshGradient với các
-/// điểm điều khiển chạy lệch pha; iOS 16/17 dùng các ellipse blur chuyển động
-/// để giữ cùng ngôn ngữ ánh sáng mà không kéo deployment target lên.
+/// Nền cực quang chuyển động mượt mà phủ kín toàn bộ màn hình.
 struct CatalogAmbientBackground: View {
     let palette: CatalogScreenPalette
 
@@ -233,11 +198,12 @@ struct CatalogAmbientBackground: View {
                 CatalogFallbackAurora(palette: palette, isDark: isDark, reduceMotion: reduceMotion)
             }
 
+            // Lớp bóng kính chéo nhẹ giống bề mặt TabButton
             LinearGradient(
                 colors: [
-                    Color.white.opacity(isDark ? 0.015 : 0.08),
+                    Color.white.opacity(isDark ? 0.03 : 0.14),
                     Color.clear,
-                    palette.emberGlowColor.opacity(isDark ? 0.04 : 0.08),
+                    palette.emberGlowColor.opacity(isDark ? 0.06 : 0.12),
                     Color.clear
                 ],
                 startPoint: .topLeading,
@@ -258,20 +224,24 @@ private struct CatalogMeshAurora: View {
     let reduceMotion: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : 1.0 / 120.0, paused: reduceMotion)) { timeline in
+        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : 1.0 / 60.0, paused: reduceMotion)) { timeline in
             let time = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
-            let driftX = Float(sin(time * 0.18) * 0.08)
-            let driftY = Float(cos(time * 0.14) * 0.07)
-            let pulse = Float(sin(time * 0.23) * 0.035)
+            let driftX = Float(sin(time * 0.85) * 0.22)
+            let driftY = Float(cos(time * 0.72) * 0.18)
+            let waveMidX = Float(0.5 + sin(time * 0.95) * 0.24)
+            let waveMidY = Float(0.46 + cos(time * 0.80) * 0.20)
             let aurora = palette.auroraColors
+            let opacityScale = isDark ? 0.58 : 0.96
+
             let colors = [
-                aurora[0], aurora[1], aurora[2],
                 aurora[1], aurora[2], aurora[3],
-                aurora[2], aurora[3], aurora[0]
-            ].map { $0.opacity(isDark ? 0.72 : 0.78) }
+                aurora[0], aurora[3], aurora[2],
+                aurora[0], aurora[1], aurora[2]
+            ].map { $0.opacity(opacityScale) }
+
             let points: [SIMD2<Float>] = [
                 .init(0.0, 0.0), .init(0.5 + driftX, 0.0), .init(1.0, 0.0),
-                .init(0.0, 0.5 + driftY), .init(0.5 + pulse, 0.5 + driftY), .init(1.0, 0.5 - driftX),
+                .init(0.0, 0.5 + driftY), .init(waveMidX, waveMidY), .init(1.0, 0.5 - driftY),
                 .init(0.0, 1.0), .init(0.5 - driftX, 1.0), .init(1.0, 1.0)
             ]
 
@@ -284,8 +254,6 @@ private struct CatalogMeshAurora: View {
                 smoothsColors: true
             )
             .ignoresSafeArea(.all)
-            .blur(radius: isDark ? 8 : 4)
-            .opacity(isDark ? 0.92 : 0.88)
         }
         .allowsHitTesting(false)
     }
@@ -298,32 +266,40 @@ private struct CatalogFallbackAurora: View {
 
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : 1.0 / 60.0, paused: reduceMotion)) { timeline in
+            TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : 1.0 / 30.0, paused: reduceMotion)) { timeline in
                 let time = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
                 let w = max(geo.size.width, 1)
                 let h = max(geo.size.height, 1)
-                let size = max(w, h) * 0.78
-                let phase = time * 0.16
+                let size = max(w, h) * 0.82
+                let phase = time * 0.78
                 let colors = palette.auroraColors
 
                 ZStack {
+                    LinearGradient(
+                        colors: isDark
+                            ? [palette.auroraBase(isDark: true), colors[0].opacity(0.65), colors[1].opacity(0.45)]
+                            : [colors[0], colors[1], colors[2]],
+                        startPoint: .bottomLeading,
+                        endPoint: .topTrailing
+                    )
+
                     ForEach(Array(colors.enumerated()), id: \.offset) { index, color in
                         let angle = phase + Double(index) * 1.55
-                        let x = w * (0.14 + CGFloat((sin(angle) + 1.0) * 0.36))
-                        let y = h * (0.12 + CGFloat((cos(angle * 0.82) + 1.0) * 0.38))
+                        let x = w * (0.12 + CGFloat((sin(angle) + 1.0) * 0.38))
+                        let y = h * (0.10 + CGFloat((cos(angle * 0.85) + 1.0) * 0.40))
 
                         Ellipse()
                             .fill(
                                 RadialGradient(
-                                    colors: [color.opacity(isDark ? 0.54 : 0.66), color.opacity(0.0)],
+                                    colors: [color.opacity(isDark ? 0.52 : 0.76), color.opacity(0.0)],
                                     center: .center,
                                     startRadius: 10,
                                     endRadius: size * 0.62
                                 )
                             )
-                            .frame(width: size * (1.25 + CGFloat(index) * 0.08), height: size * 0.68)
-                            .blur(radius: 75)
-                            .rotationEffect(.degrees(Double(index) * 26.0 + sin(angle) * 14.0))
+                            .frame(width: size * (1.28 + CGFloat(index) * 0.08), height: size * 0.68)
+                            .blur(radius: 68)
+                            .rotationEffect(.degrees(Double(index) * 26.0 + sin(angle) * 18.0))
                             .position(x: x, y: y)
                             .blendMode(.plusLighter)
                     }
@@ -355,8 +331,7 @@ extension View {
     }
 }
 
-/// Thẻ tiêu đề rực rỡ nằm nổi trên nền cùng tông bằng lớp kính sáng/đậm nhẹ + viền sáng mảnh (inner border)
-/// và quầng sáng thở êm ái (không dùng vệt shimmer quẹt ngang).
+/// Thẻ tiêu đề ngang gọn gàng (chiều cao cố định 78pt), viền sáng mảnh và quầng sáng dịu.
 struct VibrantHeroHeaderCard<TrailingContent: View>: View {
     let title: String
     let iconName: String
@@ -374,7 +349,6 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(palette.heroGradient)
 
-            // Lớp kính hơi sáng/đậm hơn nền một chút để tách bạch trên nền cùng tông
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(
                     LinearGradient(
@@ -397,24 +371,22 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
                                 ],
                                 center: .center,
                                 startRadius: 4,
-                                endRadius: max(geo.size.width, geo.size.height) * 0.65
+                                endRadius: max(geo.size.width, geo.size.height) * 0.55
                             )
                         )
-                        .frame(width: geo.size.width * 0.9, height: geo.size.width * 0.9)
+                        .frame(width: geo.size.width * 0.75, height: geo.size.width * 0.75)
                         .scaleEffect(isBreathing ? 1.12 : 0.92)
                         .opacity(isBreathing ? 0.92 : 0.55)
-                        .position(x: geo.size.width * 0.18, y: geo.size.height * 0.25)
+                        .position(x: geo.size.width * 0.18, y: geo.size.height * 0.35)
 
-                    // Giant watermark icon at right
                     Image(systemName: iconName)
-                        .font(.system(size: 76, weight: .black))
+                        .font(.system(size: 64, weight: .black))
                         .foregroundStyle(Color.white.opacity(0.14))
                         .rotationEffect(.degrees(-10))
-                        .position(x: geo.size.width - 34, y: geo.size.height * 0.56)
+                        .position(x: geo.size.width - 30, y: geo.size.height * 0.55)
 
-                    // Subtle bottom scrim
                     LinearGradient(
-                        colors: [Color.clear, Color.black.opacity(isDark ? 0.30 : 0.18)],
+                        colors: [Color.clear, Color.black.opacity(isDark ? 0.28 : 0.16)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -450,9 +422,9 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
 
                 trailingContent()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 15)
+            .padding(.horizontal, 14)
         }
+        .frame(height: 78)
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(
@@ -464,14 +436,14 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1.5
+                    lineWidth: 1.4
                 )
         )
         .shadow(
-            color: Color.black.opacity(isDark ? 0.42 : 0.24),
-            radius: 14,
+            color: Color.black.opacity(isDark ? 0.40 : 0.22),
+            radius: 12,
             x: 0,
-            y: 7
+            y: 6
         )
         .onAppear {
             guard !reduceMotion else {
@@ -479,7 +451,7 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
                 return
             }
             isBreathing = false
-            withAnimation(.easeInOut(duration: 3.6).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) {
                 isBreathing = true
             }
         }
@@ -490,7 +462,7 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
                 }
             } else {
                 isBreathing = false
-                withAnimation(.easeInOut(duration: 3.6).repeatForever(autoreverses: true)) {
+                withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) {
                     isBreathing = true
                 }
             }
@@ -609,7 +581,7 @@ enum CatalogGateError: LocalizedError {
 }
 
 struct ActiveCatalogGatePrompt: Identifiable {
-    let id: String // gateID
+    let id: String
     let action: CatalogGateAction
     let featureTitle: String
     let shortURL: URL
@@ -617,10 +589,6 @@ struct ActiveCatalogGatePrompt: Identifiable {
     let accentColor: Color
 }
 
-/// Quản lý luồng vượt Link4m tập trung cho toàn bộ tính năng trong Tab Danh mục.
-/// Khi người dùng vượt xong Link4m, trình duyệt redirect về `totorox://gate-verified?gate_id=...`
-/// (hoặc App tự kiểm tra trạng thái khi quay lại màn hình) và tiếp tục tải/xử lý tệp ngay lập tức
-/// trực tiếp từ Server Totorox — không bao giờ lộ link Google Drive hay repo gốc.
 @MainActor
 final class CatalogLinkGateManager: ObservableObject {
     static let shared = CatalogLinkGateManager()
@@ -641,8 +609,6 @@ final class CatalogLinkGateManager: ObservableObject {
         }
     }
 
-    /// Bắt buộc xác minh vượt Link4m trước khi thực hiện hành động trên Server.
-    /// Trả về `gateID` dùng 1 lần (hoặc `nil` nếu Server tắt chế độ vượt link).
     func requireVerifiedGate(
         action: CatalogGateAction,
         featureTitle: String,
@@ -663,8 +629,6 @@ final class CatalogLinkGateManager: ObservableObject {
         try Task.checkCancellation()
         switch startResult {
         case .failure(let err):
-            // Ưu tiên trả về message gốc từ server (detail) thay vì chuỗi đã format kiểu "Lỗi 403: ..."
-            // để UI hiển thị đúng nội dung server muốn truyền tới người dùng (VD: "Cần tối thiểu 2 lượt...").
             if case .serverRejected(_, let serverMsg) = err, let serverMsg, !serverMsg.isEmpty {
                 throw CatalogGateError.failed(serverMsg)
             }
@@ -681,7 +645,6 @@ final class CatalogLinkGateManager: ObservableObject {
                 throw CatalogGateError.failed(AppLanguage.current.text("gate.error.create_failed"))
             }
 
-            // Hủy prompt cũ nếu có
             cancelActiveGate()
 
             let prompt = ActiveCatalogGatePrompt(
@@ -740,7 +703,6 @@ final class CatalogLinkGateManager: ObservableObject {
         case .success(let st):
             switch st.status {
             case "verified":
-                // Resume only after SwiftUI has finished dismissing the gate sheet.
                 pendingResolution = .success(prompt.id)
                 activePrompt = nil
                 statusHint = nil
@@ -781,7 +743,7 @@ final class CatalogLinkGateManager: ObservableObject {
     }
 }
 
-// MARK: - Link4m Gate Modal Sheet (Crisp Light & Dark Contrast)
+// MARK: - Link4m Gate Modal Sheet
 
 struct CatalogLinkGateSheetView: View {
     let prompt: ActiveCatalogGatePrompt

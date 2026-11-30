@@ -6,7 +6,11 @@ struct AOVHeroCatalogCard: View {
     let isDark: Bool
     let language: AppLanguage
 
+    private var hasMods: Bool { hero.modCount > 0 }
     private var accent: Color { palette.accent(isDark: isDark) }
+    private var primaryText: Color { palette.cardTextPrimary(isDark: isDark) }
+    private var secondaryText: Color { palette.cardTextSecondary(isDark: isDark) }
+
     private var initials: String {
         let words = hero.name
             .split(whereSeparator: { $0 == " " || $0 == "-" || $0 == "_" })
@@ -17,54 +21,46 @@ struct AOVHeroCatalogCard: View {
     }
 
     private var accessibilityStatus: String {
-        if hero.modCount > 0 {
+        if hasMods {
             return language == .vietnamese ? "\(hero.modCount) skin" : "\(hero.modCount) mods"
         }
         return language.text("modstore.hero.no_mods")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
-                avatar
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(accent.opacity(0.72))
-                    .padding(.top, 3)
-            }
+        HStack(spacing: 10) {
+            avatar
 
-            Text(hero.name)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(palette.cardTextPrimary(isDark: isDark))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(hero.name)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(primaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
-            HStack(spacing: 6) {
-                if hero.modCount > 0 {
-                    Text("\(hero.modCount) skin")
-                        .font(.system(size: 10.5, weight: .bold))
+                if hasMods {
+                    Text(language == .vietnamese ? "\(hero.modCount) skin" : "\(hero.modCount) mod")
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(
-                            LinearGradient(
-                                colors: [Color(red: 0.80, green: 0.10, blue: 0.08), Color(red: 1.00, green: 0.36, blue: 0.14)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
-                        .clipShape(Capsule())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(palette.primaryButtonGradient, in: Capsule())
                 } else {
                     Text(language.text("modstore.hero.no_mods"))
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(palette.cardTextSecondary(isDark: isDark))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(secondaryText.opacity(0.85))
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(hasMods ? accent : secondaryText.opacity(0.5))
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 148, alignment: .topLeading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(palette.glassCardFill(isDark: isDark))
@@ -72,12 +68,12 @@ struct AOVHeroCatalogCard: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
-                    hero.modCount > 0 ? accent.opacity(0.72) : palette.glassCardBorder(isDark: isDark),
-                    lineWidth: hero.modCount > 0 ? 1.25 : 0.85
+                    hasMods ? accent.opacity(0.65) : palette.glassCardBorder(isDark: isDark),
+                    lineWidth: hasMods ? 1.2 : 0.85
                 )
         )
-        .opacity(hero.modCount > 0 ? 1.0 : 0.75)
-        .shadow(color: Color.black.opacity(isDark ? 0.26 : 0.10), radius: 10, y: 5)
+        .opacity(hasMods ? 1.0 : 0.82)
+        .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.09), radius: 8, y: 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(hero.name), \(accessibilityStatus)")
     }
@@ -92,11 +88,11 @@ struct AOVHeroCatalogCard: View {
                     monogram
                 }
             }
-            .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color.white.opacity(0.38), lineWidth: 0.8)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.white.opacity(isDark ? 0.28 : 0.72), lineWidth: 0.8)
             )
         } else {
             monogram
@@ -105,20 +101,22 @@ struct AOVHeroCatalogCard: View {
 
     private var monogram: some View {
         Text(initials)
-            .font(.system(size: 19, weight: .heavy, design: .rounded))
-            .foregroundStyle(.white)
-            .frame(width: 52, height: 52)
+            .font(.system(size: 15, weight: .heavy, design: .rounded))
+            .foregroundStyle(hasMods ? .white : secondaryText)
+            .frame(width: 44, height: 44)
             .background(
                 LinearGradient(
-                    colors: [Color(red: 0.28, green: 0.02, blue: 0.04), Color(red: 0.68, green: 0.10, blue: 0.09)],
+                    colors: hasMods
+                        ? [Color(red: 0.42, green: 0.04, blue: 0.07), Color(red: 0.82, green: 0.14, blue: 0.13)]
+                        : [Color.gray.opacity(isDark ? 0.25 : 0.16), Color.gray.opacity(isDark ? 0.14 : 0.08)],
                     startPoint: .bottomLeading,
                     endPoint: .topTrailing
                 )
             )
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color.white.opacity(0.34), lineWidth: 0.8)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.white.opacity(isDark ? 0.22 : 0.65), lineWidth: 0.8)
             )
     }
 }

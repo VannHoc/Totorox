@@ -8,7 +8,6 @@ enum TotoroxTab: Int, CaseIterable, Identifiable {
     case mods = 4
     case catalog = 5
 
-    /// Các tab hiển thị trên thanh điều hướng IPA 3.0 (Gộp file nằm gọn bên trong Danh mục -> Liên Quân Mobile).
     static let visibleTabs: [TotoroxTab] = [.overwrite, .folders, .patch, .catalog]
 
     var id: Int { rawValue }
@@ -47,64 +46,55 @@ struct TotoroxTabBar: View {
     @ObservedObject private var navCoordinator = AppNavigationCoordinator.shared
 
     var body: some View {
-        VStack(spacing: 0) {
-            Divider()
-                .overlay(TotoroxTheme.dividerColor)
+        HStack(spacing: 0) {
+            ForEach(TotoroxTab.visibleTabs) { tab in
+                let isSelected = (selectedTab == tab) || (tab == .catalog && selectedTab == .merge)
 
-            HStack(spacing: 0) {
-                ForEach(TotoroxTab.visibleTabs) { tab in
-                    let isSelected = (selectedTab == tab) || (tab == .catalog && selectedTab == .merge)
-
-                    Button {
-                        if tab == .folders {
-                            AppNavigationCoordinator.shared.folderExplorerTargetURL = URL(fileURLWithPath: ContainerStore.appDataRoot)
-                        } else if tab == .catalog && (selectedTab == .catalog || selectedTab == .merge) {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                AppNavigationCoordinator.shared.catalogRoute = .root
-                            }
-                        }
+                Button {
+                    if tab == .folders {
+                        AppNavigationCoordinator.shared.folderExplorerTargetURL = URL(fileURLWithPath: ContainerStore.appDataRoot)
+                    } else if tab == .catalog && (selectedTab == .catalog || selectedTab == .merge) {
                         withAnimation(.easeInOut(duration: 0.2)) {
-                            selectedTab = tab
+                            AppNavigationCoordinator.shared.catalogRoute = .root
                         }
-                    } label: {
-                        VStack(spacing: 4) {
-                            // Top indicator line/bar
-                            ZStack {
-                                if isSelected {
-                                    RoundedRectangle(cornerRadius: 2)
-                                        .fill(selectedColor(for: tab))
-                                        .frame(width: 28, height: 3)
-                                } else {
-                                    Color.clear
-                                        .frame(width: 28, height: 3)
-                                }
-                            }
-                            .frame(height: 3)
-                            .padding(.bottom, 4)
-
-                            // Tab Icon
-                            Image(systemName: tab.iconName)
-                                .font(.system(size: 19, weight: isSelected ? .bold : .medium))
-                                .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
-
-                            // Tab Label
-                            Text(tab.title(for: language))
-                                .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 2)
-                        .padding(.bottom, 6)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        selectedTab = tab
+                    }
+                } label: {
+                    VStack(spacing: 4) {
+                        ZStack {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(selectedColor(for: tab))
+                                    .frame(width: 28, height: 3)
+                            } else {
+                                Color.clear
+                                    .frame(width: 28, height: 3)
+                            }
+                        }
+                        .frame(height: 3)
+                        .padding(.bottom, 4)
+
+                        Image(systemName: tab.iconName)
+                            .font(.system(size: 19, weight: isSelected ? .bold : .medium))
+                            .foregroundColor(isSelected ? selectedColor(for: tab) : inactiveColor)
+
+                        Text(tab.title(for: language))
+                            .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .foregroundColor(isSelected ? selectedColor(for: tab) : inactiveColor)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 2)
+                    .padding(.bottom, 6)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
-            .frame(height: 58)
-            .background(.ultraThinMaterial)
         }
+        .frame(height: 58)
         .background {
             Rectangle()
                 .fill(.ultraThinMaterial)
@@ -112,31 +102,40 @@ struct TotoroxTabBar: View {
         }
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(Color.white.opacity(themeManagerIsDark ? 0.12 : 0.38))
+                .fill(Color.white.opacity(themeManagerIsDark ? 0.14 : 0.42))
                 .frame(height: 0.7)
         }
-        .shadow(color: Color.black.opacity(0.18), radius: 12, x: 0, y: -4)
+        .shadow(color: Color.black.opacity(0.16), radius: 12, x: 0, y: -4)
     }
 
     private var themeManagerIsDark: Bool {
         themeManager.mode == .dark
     }
 
+    private var inactiveColor: Color {
+        if activeAuroraPalette != nil {
+            return themeManagerIsDark
+                ? Color.white.opacity(0.65)
+                : Color(red: 0.12, green: 0.14, blue: 0.19).opacity(0.72)
+        }
+        return TotoroxTheme.textSecondary
+    }
+
     private func selectedColor(for tab: TotoroxTab) -> Color {
         guard tab == .catalog else { return TotoroxTheme.textPrimary }
         guard let palette = activeAuroraPalette else {
-            return CatalogScreenPalette.crimsonRed.accent(isDark: themeManagerIsDark)
+            return TotoroxTheme.mintAccent
         }
 
         switch (palette, themeManagerIsDark) {
         case (.crimsonRed, true):
             return .white
         case (.crimsonRed, false):
-            return Color(red: 0.498, green: 0.114, blue: 0.114) // #7F1D1D
+            return Color(red: 0.56, green: 0.08, blue: 0.10)
         case (.blazingGold, true):
-            return Color(red: 0.980, green: 0.800, blue: 0.082) // #FACC15
+            return Color(red: 0.99, green: 0.80, blue: 0.12)
         case (.blazingGold, false):
-            return Color(red: 0.471, green: 0.208, blue: 0.059) // #78350F
+            return Color(red: 0.50, green: 0.22, blue: 0.03)
         default:
             return palette.accent(isDark: themeManagerIsDark)
         }
