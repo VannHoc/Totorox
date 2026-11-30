@@ -242,6 +242,20 @@ struct TotoroxTopHeader: View {
     var isOnVibrantBackground: Bool = false
     var onSettingsTapped: () -> Void
 
+    @ObservedObject private var themeManager = ThemeManager.shared
+
+    private var isDark: Bool {
+        themeManager.mode == .dark
+    }
+
+    private var useWhiteVibrantInk: Bool {
+        isOnVibrantBackground && isDark
+    }
+
+    private var useLightVibrantGlass: Bool {
+        isOnVibrantBackground && !isDark
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
             // Official App Logo with standard iOS squircle corner radius
@@ -249,19 +263,26 @@ struct TotoroxTopHeader: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 42 * 0.22, style: .continuous)
                         .stroke(
-                            isOnVibrantBackground ? Color.white.opacity(0.42) : Color.black.opacity(0.08),
+                            useWhiteVibrantInk
+                                ? Color.white.opacity(0.42)
+                                : Color.black.opacity(useLightVibrantGlass ? 0.12 : 0.08),
                             lineWidth: isOnVibrantBackground ? 1.0 : 0.5
                         )
                 )
-                .shadow(color: Color.black.opacity(isOnVibrantBackground ? 0.22 : 0.06), radius: 4, x: 0, y: 2)
+                .shadow(
+                    color: Color.black.opacity(useWhiteVibrantInk ? 0.24 : 0.08),
+                    radius: 4,
+                    x: 0,
+                    y: 2
+                )
 
             // App Title
             VStack(alignment: .leading, spacing: 2) {
                 Text("Totorox")
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.textPrimary)
+                    .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
                     .shadow(
-                        color: isOnVibrantBackground ? Color.black.opacity(0.28) : Color.clear,
+                        color: useWhiteVibrantInk ? Color.black.opacity(0.28) : Color.clear,
                         radius: 2,
                         x: 0,
                         y: 1
@@ -274,18 +295,31 @@ struct TotoroxTopHeader: View {
             Button(action: onSettingsTapped) {
                 ZStack {
                     Circle()
-                        .fill(isOnVibrantBackground ? Color.white.opacity(0.20) : TotoroxTheme.searchBackground)
+                        .fill(
+                            useWhiteVibrantInk
+                                ? Color.white.opacity(0.20)
+                                : (useLightVibrantGlass ? Color.white.opacity(0.84) : TotoroxTheme.searchBackground)
+                        )
                         .frame(width: 40, height: 40)
                         .overlay(
                             Circle()
                                 .strokeBorder(
-                                    isOnVibrantBackground ? Color.white.opacity(0.36) : Color.clear,
+                                    useWhiteVibrantInk
+                                        ? Color.white.opacity(0.36)
+                                        : (useLightVibrantGlass ? Color.black.opacity(0.10) : Color.clear),
                                     lineWidth: 0.9
                                 )
                         )
+                        .shadow(
+                            color: useLightVibrantGlass ? Color.black.opacity(0.06) : Color.clear,
+                            radius: 4,
+                            x: 0,
+                            y: 2
+                        )
+
                     Image(systemName: "gearshape")
                         .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.textPrimary)
+                        .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
                 }
             }
             .buttonStyle(.plain)
@@ -748,4 +782,3 @@ struct DocumentPickerWrapper: UIViewControllerRepresentable {
         }
     }
 }
-

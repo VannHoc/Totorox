@@ -218,7 +218,7 @@ struct ModStoreView: View {
         GeometryReader { proxy in
             catalogContent(width: proxy.size.width)
         }
-        .background(isEmbedded ? TotoroxTheme.tabCanvasBackground : TotoroxTheme.pageBackground)
+        .background(isEmbedded ? Color.clear : TotoroxTheme.pageBackground)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if showBottomDock {
                 bottomActionDock

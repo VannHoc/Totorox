@@ -448,6 +448,17 @@ struct CatalogView: View {
         return CatalogGameID.allCases.filter { $0.genre == selectedGenre }
     }
 
+    private var activeAuroraPalette: CatalogScreenPalette? {
+        switch navCoordinator.catalogRoute {
+        case .aovModSkin:
+            return .crimsonRed
+        case .aovMerge:
+            return .blazingGold
+        default:
+            return nil
+        }
+    }
+
     var body: some View {
         ZStack {
             switch navCoordinator.catalogRoute {
@@ -472,7 +483,11 @@ struct CatalogView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(TotoroxTheme.tabCanvasBackground)
+        .background(
+            activeAuroraPalette == nil
+                ? AnyShapeStyle(TotoroxTheme.tabCanvasBackground)
+                : AnyShapeStyle(Color.clear)
+        )
         .onAppear {
             if navCoordinator.selectedTab == .merge {
                 navCoordinator.catalogRoute = .aovMerge
@@ -736,10 +751,13 @@ struct CatalogView: View {
     // MARK: - 3. Embedded Feature Screens
 
     private var aovModSkinContent: some View {
-        VStack(spacing: 0) {
+        let isDark = (themeManager.mode == .dark)
+        return VStack(spacing: 0) {
             compactSubheader(
                 backTitle: CatalogGameID.aov.title(for: language),
-                trailingGame: nil
+                trailingGame: nil,
+                isOnVibrantBackground: true,
+                vibrantLightAccent: CatalogScreenPalette.crimsonRed.accent(isDark: isDark)
             ) {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     navCoordinator.catalogRoute = .game(.aov)
@@ -751,10 +769,13 @@ struct CatalogView: View {
     }
 
     private var aovMergeContent: some View {
-        VStack(spacing: 0) {
+        let isDark = (themeManager.mode == .dark)
+        return VStack(spacing: 0) {
             compactSubheader(
                 backTitle: CatalogGameID.aov.title(for: language),
-                trailingGame: nil
+                trailingGame: nil,
+                isOnVibrantBackground: true,
+                vibrantLightAccent: CatalogScreenPalette.blazingGold.accent(isDark: isDark)
             ) {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     navCoordinator.catalogRoute = .game(.aov)
@@ -817,9 +838,15 @@ struct CatalogView: View {
         backTitle: String,
         trailingGame: CatalogGameID?,
         isOnVibrantBackground: Bool = false,
+        vibrantLightAccent: Color? = nil,
         onBack: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 10) {
+        let isDark = (themeManager.mode == .dark)
+        let useWhiteVibrantInk = isOnVibrantBackground && isDark
+        let useLightVibrantGlass = isOnVibrantBackground && !isDark
+        let lightVibrantTint = vibrantLightAccent ?? TotoroxTheme.textPrimary
+
+        return HStack(spacing: 10) {
             Button(action: onBack) {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.left")
@@ -830,17 +857,29 @@ struct CatalogView: View {
                         .minimumScaleFactor(0.78)
                         .layoutPriority(1)
                 }
-                .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.mintAccent)
+                .foregroundStyle(
+                    useWhiteVibrantInk
+                        ? Color.white
+                        : (useLightVibrantGlass ? lightVibrantTint : TotoroxTheme.mintAccent)
+                )
                 .padding(.horizontal, isOnVibrantBackground ? 12 : 0)
                 .padding(.vertical, 6)
                 .background {
-                    if isOnVibrantBackground {
+                    if useWhiteVibrantInk {
                         Capsule()
                             .fill(Color.white.opacity(0.20))
                             .overlay(
                                 Capsule()
                                     .strokeBorder(Color.white.opacity(0.36), lineWidth: 0.9)
                             )
+                    } else if useLightVibrantGlass {
+                        Capsule()
+                            .fill(Color.white.opacity(0.84))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(lightVibrantTint.opacity(0.26), lineWidth: 0.9)
+                            )
+                            .shadow(color: Color.black.opacity(0.05), radius: 3, x: 0, y: 1.5)
                     }
                 }
                 .contentShape(Rectangle())
@@ -854,18 +893,25 @@ struct CatalogView: View {
                     gameIconView(for: game, size: 24)
                     Text(game.title(for: language))
                         .font(.system(size: 13.5, weight: .bold))
-                        .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.textPrimary)
+                        .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
                         .lineLimit(1)
                 }
                 .padding(.horizontal, isOnVibrantBackground ? 10 : 0)
                 .padding(.vertical, isOnVibrantBackground ? 4.5 : 0)
                 .background {
-                    if isOnVibrantBackground {
+                    if useWhiteVibrantInk {
                         Capsule()
                             .fill(Color.white.opacity(0.18))
                             .overlay(
                                 Capsule()
                                     .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.9)
+                            )
+                    } else if useLightVibrantGlass {
+                        Capsule()
+                            .fill(Color.white.opacity(0.84))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.black.opacity(0.10), lineWidth: 0.9)
                             )
                     }
                 }

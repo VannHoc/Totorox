@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// Bảng màu đồng bộ Light/Dark cho từng màn hình con trong Tab Danh mục:
-/// giữ banner rực rỡ ở đỉnh và viền card/nút màu nhấn trên nền trung tính dịu mắt.
+/// giữ banner rực rỡ ở đỉnh và viền card/nút màu nhấn trên nền cực quang động.
 enum CatalogScreenPalette: Equatable, Sendable {
     case crimsonRed    // Mod Skin AOV
     case blazingGold   // Gộp File
@@ -105,12 +105,12 @@ enum CatalogScreenPalette: Equatable, Sendable {
 
     func glassCardFill(isDark: Bool) -> Color {
         isDark
-            ? Color(red: 0.110, green: 0.125, blue: 0.165)
-            : Color(red: 1.000, green: 1.000, blue: 1.000)
+            ? Color(red: 0.106, green: 0.122, blue: 0.162).opacity(0.86)
+            : Color(red: 1.000, green: 1.000, blue: 1.000).opacity(0.88)
     }
 
     func glassCardBorder(isDark: Bool) -> Color {
-        accent(isDark: isDark).opacity(isDark ? 0.34 : 0.26)
+        accent(isDark: isDark).opacity(isDark ? 0.38 : 0.28)
     }
 
     func cardTextPrimary(isDark: Bool) -> Color {
@@ -127,18 +127,223 @@ enum CatalogScreenPalette: Equatable, Sendable {
 
     func cardInnerSurface(isDark: Bool) -> Color {
         isDark
-            ? Color(red: 0.118, green: 0.141, blue: 0.192)
-            : Color(red: 0.945, green: 0.953, blue: 0.969)
+            ? Color(red: 0.125, green: 0.148, blue: 0.202).opacity(0.88)
+            : Color(red: 0.945, green: 0.953, blue: 0.972).opacity(0.90)
     }
 }
 
 struct CatalogAmbientBackground: View {
     let palette: CatalogScreenPalette
 
+    @ObservedObject private var themeManager = ThemeManager.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        TotoroxTheme.tabCanvasBackground
-            .ignoresSafeArea(.all)
-            .allowsHitTesting(false)
+        let isDark = (themeManager.mode == .dark)
+
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
+
+            ZStack {
+                baseBackdrop(isDark: isDark)
+
+                Canvas { ctx, size in
+                    drawAuroraOrbs(in: &ctx, size: size, time: t, isDark: isDark)
+                    drawSweepingBeam(in: &ctx, size: size, time: t, isDark: isDark)
+                    drawFloatingSparks(in: &ctx, size: size, time: t, isDark: isDark)
+                }
+            }
+        }
+        .ignoresSafeArea(.all)
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func baseBackdrop(isDark: Bool) -> some View {
+        let primary = palette.accent(isDark: isDark)
+        let secondary = palette.emberGlowColor
+
+        LinearGradient(
+            colors: isDark
+                ? [
+                    Color(red: 0.055, green: 0.065, blue: 0.095),
+                    primary.opacity(0.18),
+                    Color(red: 0.048, green: 0.058, blue: 0.086)
+                ]
+                : [
+                    primary.opacity(0.15),
+                    secondary.opacity(0.10),
+                    Color(red: 0.976, green: 0.982, blue: 0.994)
+                ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    private func drawAuroraOrbs(
+        in ctx: inout GraphicsContext,
+        size: CGSize,
+        time: Double,
+        isDark: Bool
+    ) {
+        let primary = palette.accent(isDark: isDark)
+        let ember = palette.emberGlowColor
+        let baseAlpha = isDark ? 0.30 : 0.22
+
+        let orb1Center = CGPoint(
+            x: size.width * (0.22 + 0.14 * sin(time * 0.55)),
+            y: size.height * (0.14 + 0.07 * cos(time * 0.42))
+        )
+        let orb1Radius = max(size.width, size.height) * 0.54
+        ctx.fill(
+            Path(ellipseIn: CGRect(
+                x: orb1Center.x - orb1Radius,
+                y: orb1Center.y - orb1Radius,
+                width: orb1Radius * 2,
+                height: orb1Radius * 2
+            )),
+            with: .radialGradient(
+                Gradient(colors: [
+                    primary.opacity(baseAlpha * 1.15),
+                    ember.opacity(baseAlpha * 0.45),
+                    Color.clear
+                ]),
+                center: orb1Center,
+                startRadius: 8,
+                endRadius: orb1Radius
+            )
+        )
+
+        let orb2Center = CGPoint(
+            x: size.width * (0.80 + 0.12 * cos(time * 0.48 + 1.2)),
+            y: size.height * (0.38 + 0.10 * sin(time * 0.38 + 0.8))
+        )
+        let orb2Radius = max(size.width, size.height) * 0.48
+        ctx.fill(
+            Path(ellipseIn: CGRect(
+                x: orb2Center.x - orb2Radius,
+                y: orb2Center.y - orb2Radius,
+                width: orb2Radius * 2,
+                height: orb2Radius * 2
+            )),
+            with: .radialGradient(
+                Gradient(colors: [
+                    ember.opacity(baseAlpha * 0.95),
+                    primary.opacity(baseAlpha * 0.35),
+                    Color.clear
+                ]),
+                center: orb2Center,
+                startRadius: 6,
+                endRadius: orb2Radius
+            )
+        )
+
+        let orb3Center = CGPoint(
+            x: size.width * (0.45 + 0.18 * sin(time * 0.35 + 2.4)),
+            y: size.height * (0.82 + 0.08 * cos(time * 0.44 + 1.9))
+        )
+        let orb3Radius = max(size.width, size.height) * 0.50
+        ctx.fill(
+            Path(ellipseIn: CGRect(
+                x: orb3Center.x - orb3Radius,
+                y: orb3Center.y - orb3Radius,
+                width: orb3Radius * 2,
+                height: orb3Radius * 2
+            )),
+            with: .radialGradient(
+                Gradient(colors: [
+                    primary.opacity(baseAlpha * 0.85),
+                    Color.clear
+                ]),
+                center: orb3Center,
+                startRadius: 6,
+                endRadius: orb3Radius
+            )
+        )
+    }
+
+    private func drawSweepingBeam(
+        in ctx: inout GraphicsContext,
+        size: CGSize,
+        time: Double,
+        isDark: Bool
+    ) {
+        let cycle = (time * 0.16).truncatingRemainder(dividingBy: 1.0)
+        let sweepX = size.width * (-0.35 + 1.70 * cycle)
+        let beamWidth = size.width * 0.48
+        let beamAlpha = isDark ? 0.13 : 0.16
+
+        let beamRect = CGRect(x: sweepX, y: -size.height * 0.1, width: beamWidth, height: size.height * 1.2)
+        ctx.fill(
+            Path(beamRect),
+            with: .linearGradient(
+                Gradient(colors: [
+                    Color.clear,
+                    palette.emberGlowColor.opacity(beamAlpha),
+                    Color.white.opacity(beamAlpha * 0.65),
+                    Color.clear
+                ]),
+                startPoint: CGPoint(x: beamRect.minX, y: 0),
+                endPoint: CGPoint(x: beamRect.maxX, y: size.height * 0.35)
+            )
+        )
+    }
+
+    private func drawFloatingSparks(
+        in ctx: inout GraphicsContext,
+        size: CGSize,
+        time: Double,
+        isDark: Bool
+    ) {
+        let particleCount = 18
+        let primary = palette.accent(isDark: isDark)
+        let ember = palette.emberGlowColor
+
+        for i in 0..<particleCount {
+            let seed = Double(i) * 1.6180339
+            let speed = 0.055 + Double(i % 5) * 0.014
+            let progress = (time * speed + seed).truncatingRemainder(dividingBy: 1.0)
+
+            let baseX = (Double((i * 53 + 17) % 100) / 100.0) * size.width
+            let sway = sin(time * (1.1 + Double(i % 3) * 0.35) + seed * 4.0) * 14.0
+            let x = baseX + sway
+            let y = size.height * (1.04 - 1.08 * progress)
+
+            let fadeEdge = sin(progress * .pi)
+            let alpha = fadeEdge * (isDark ? 0.68 : 0.52)
+            let radius = CGFloat(1.8 + Double(i % 4) * 0.85)
+            let sparkColor = (i % 2 == 0) ? ember : primary
+
+            let glowRadius = radius * 3.0
+            let center = CGPoint(x: x, y: y)
+            ctx.fill(
+                Path(ellipseIn: CGRect(
+                    x: center.x - glowRadius,
+                    y: center.y - glowRadius,
+                    width: glowRadius * 2,
+                    height: glowRadius * 2
+                )),
+                with: .radialGradient(
+                    Gradient(colors: [
+                        sparkColor.opacity(alpha),
+                        Color.clear
+                    ]),
+                    center: center,
+                    startRadius: 0,
+                    endRadius: glowRadius
+                )
+            )
+
+            ctx.fill(
+                Path(ellipseIn: CGRect(
+                    x: center.x - radius,
+                    y: center.y - radius,
+                    width: radius * 2,
+                    height: radius * 2
+                )),
+                with: .color((isDark ? Color.white : sparkColor).opacity(alpha * 0.9))
+            )
+        }
     }
 }
 

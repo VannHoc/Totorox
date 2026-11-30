@@ -96,13 +96,24 @@ struct TotoroxTabBar: View {
         }
         .frame(height: 58)
         .background {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .ignoresSafeArea(edges: .bottom)
+            ZStack {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+
+                if let palette = activeAuroraPalette {
+                    palette.accent(isDark: themeManagerIsDark)
+                        .opacity(themeManagerIsDark ? 0.08 : 0.05)
+                }
+            }
+            .ignoresSafeArea(edges: .bottom)
         }
         .overlay(alignment: .top) {
-            Divider()
-                .overlay(TotoroxTheme.dividerColor)
+            Rectangle()
+                .fill(
+                    activeAuroraPalette?.accent(isDark: themeManagerIsDark).opacity(0.28)
+                        ?? TotoroxTheme.dividerColor
+                )
+                .frame(height: 0.7)
         }
     }
 

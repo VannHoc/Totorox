@@ -94,7 +94,7 @@ struct MergeFileView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(isEmbedded ? TotoroxTheme.tabCanvasBackground : TotoroxTheme.pageBackground)
+        .background(isEmbedded ? Color.clear : TotoroxTheme.pageBackground)
         .onAppear {
             loadPersistedHistory()
             consumePendingMergeModsIfNeeded()
