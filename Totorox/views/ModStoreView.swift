@@ -1515,16 +1515,12 @@ private struct ModStoreItemRow: View {
     }
 
     private var aovActions: some View {
-        HStack(spacing: 10) {
-            aovSecondaryButton(
+        HStack {
+            Spacer()
+            aovPrimaryButton(
                 title: language.text("modstore.action.download_short"),
                 symbol: "arrow.down.to.line",
                 action: onDownload
-            )
-            aovPrimaryButton(
-                title: language.text("modstore.action.overwrite_short"),
-                symbol: "bolt.fill",
-                action: onQuickOverwrite
             )
         }
     }
@@ -1580,7 +1576,7 @@ private struct ModStoreItemRow: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .foregroundStyle(Color.white)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
                 .frame(height: 42)
                 .background(palette.primaryButtonGradient)
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))

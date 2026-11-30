@@ -38,6 +38,8 @@ struct ContentView: View {
                 return .crimsonRed
             case .aovMerge:
                 return .blazingGold
+            case .subFeature(let game, let feature) where game == .aov && feature == .hokSkin:
+                return .royalViolet
             default:
                 return nil
             }

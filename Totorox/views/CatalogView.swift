@@ -454,6 +454,8 @@ struct CatalogView: View {
             return .crimsonRed
         case .aovMerge:
             return .blazingGold
+        case .subFeature(let game, let feature) where game == .aov && feature == .hokSkin:
+            return .royalViolet
         default:
             return nil
         }
@@ -682,7 +684,7 @@ struct CatalogView: View {
         )
 
         return Button(action: action) {
-            HStack(spacing: 9) {
+            HStack(spacing: 7) {
                 ZStack {
                     Circle()
                         .fill(
@@ -690,35 +692,36 @@ struct CatalogView: View {
                                 ? item.accentColor.opacity(isDark ? 0.28 : 0.18)
                                 : item.accentColor.opacity(0.13)
                         )
-                        .frame(width: 30, height: 30)
+                        .frame(width: 26, height: 26)
 
                     Image(systemName: item.iconName)
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 12.5, weight: .bold))
                         .foregroundStyle(item.accentColor)
                 }
 
                 Text(item.title(for: language))
-                    .font(.system(size: 13.5, weight: isHighlighted ? .bold : .semibold))
+                    .font(.system(size: 13, weight: isHighlighted ? .bold : .semibold))
                     .foregroundStyle(
                         isHighlighted
                             ? (isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68))
                             : TotoroxTheme.textPrimary
                     )
                     .lineLimit(1)
-                    .minimumScaleFactor(0.84)
+                    .allowsTightening(true)
+                    .minimumScaleFactor(0.68)
 
                 Spacer(minLength: 2)
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(
                         isHighlighted
                             ? item.accentColor.opacity(0.85)
                             : TotoroxTheme.textSecondary.opacity(0.45)
                     )
             }
-            .padding(.leading, 9)
-            .padding(.trailing, 12)
+            .padding(.leading, 8)
+            .padding(.trailing, 10)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
             .background {
@@ -805,6 +808,8 @@ struct CatalogView: View {
         game: CatalogGameID,
         feature: CatalogSubFeatureID
     ) -> some View {
+        let isDark = (themeManager.mode == .dark)
+        let isHokSkin = (game == .aov && feature == .hokSkin)
         let storeConfig: ModStoreSectionConfig = {
             if game == .aov {
                 switch feature {
@@ -821,7 +826,9 @@ struct CatalogView: View {
         return VStack(spacing: 0) {
             compactSubheader(
                 backTitle: game.title(for: language),
-                trailingGame: game
+                trailingGame: isHokSkin ? nil : game,
+                isOnVibrantBackground: isHokSkin,
+                vibrantLightAccent: isHokSkin ? CatalogScreenPalette.royalViolet.accent(isDark: isDark) : nil
             ) {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     navCoordinator.catalogRoute = .game(game)

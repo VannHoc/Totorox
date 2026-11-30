@@ -27,16 +27,34 @@ struct AOVHeroCatalogCard: View {
         return language.text("modstore.hero.no_mods")
     }
 
+    private var fallbackGradientColors: [Color] {
+        if hasMods {
+            return [
+                Color(red: 0.45, green: 0.05, blue: 0.08),
+                Color(red: 0.85, green: 0.16, blue: 0.14)
+            ]
+        }
+        let palettes: [[Color]] = [
+            [Color(red: 0.36, green: 0.45, blue: 0.62), Color(red: 0.24, green: 0.31, blue: 0.46)],
+            [Color(red: 0.48, green: 0.38, blue: 0.60), Color(red: 0.33, green: 0.25, blue: 0.45)],
+            [Color(red: 0.32, green: 0.52, blue: 0.55), Color(red: 0.21, green: 0.37, blue: 0.40)],
+            [Color(red: 0.58, green: 0.42, blue: 0.36), Color(red: 0.42, green: 0.28, blue: 0.24)],
+            [Color(red: 0.38, green: 0.50, blue: 0.42), Color(red: 0.25, green: 0.36, blue: 0.29)]
+        ]
+        let idx = abs(hero.heroID) % palettes.count
+        return palettes[idx].map { $0.opacity(isDark ? 0.55 : 0.72) }
+    }
+
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 11) {
             avatar
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(hero.name)
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(primaryText)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(hasMods ? primaryText : secondaryText)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.82)
 
                 if hasMods {
                     Text(language == .vietnamese ? "\(hero.modCount) skin" : "\(hero.modCount) mod")
@@ -45,22 +63,13 @@ struct AOVHeroCatalogCard: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2.5)
                         .background(palette.primaryButtonGradient, in: Capsule())
-                } else {
-                    Text(language.text("modstore.hero.no_mods"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(secondaryText.opacity(0.85))
-                        .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(hasMods ? accent : secondaryText.opacity(0.5))
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(palette.glassCardFill(isDark: isDark))
@@ -68,12 +77,16 @@ struct AOVHeroCatalogCard: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
-                    hasMods ? accent.opacity(0.65) : palette.glassCardBorder(isDark: isDark),
-                    lineWidth: hasMods ? 1.2 : 0.85
+                    hasMods ? accent.opacity(0.70) : palette.glassCardBorder(isDark: isDark),
+                    lineWidth: hasMods ? 1.3 : 0.8
                 )
         )
-        .opacity(hasMods ? 1.0 : 0.82)
-        .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.09), radius: 8, y: 4)
+        .opacity(hasMods ? 1.0 : 0.74)
+        .shadow(
+            color: hasMods ? accent.opacity(isDark ? 0.22 : 0.14) : Color.black.opacity(isDark ? 0.20 : 0.06),
+            radius: hasMods ? 8 : 5,
+            y: 3
+        )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(hero.name), \(accessibilityStatus)")
     }
@@ -88,11 +101,14 @@ struct AOVHeroCatalogCard: View {
                     monogram
                 }
             }
-            .frame(width: 44, height: 44)
+            .frame(width: 48, height: 48)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.white.opacity(isDark ? 0.28 : 0.72), lineWidth: 0.8)
+                    .stroke(
+                        hasMods ? accent.opacity(0.55) : Color.white.opacity(isDark ? 0.22 : 0.72),
+                        lineWidth: hasMods ? 1.1 : 0.8
+                    )
             )
         } else {
             monogram
@@ -101,16 +117,14 @@ struct AOVHeroCatalogCard: View {
 
     private var monogram: some View {
         Text(initials)
-            .font(.system(size: 15, weight: .heavy, design: .rounded))
-            .foregroundStyle(hasMods ? .white : secondaryText)
-            .frame(width: 44, height: 44)
+            .font(.system(size: 16, weight: .heavy, design: .rounded))
+            .foregroundStyle(.white.opacity(hasMods ? 0.95 : 0.88))
+            .frame(width: 48, height: 48)
             .background(
                 LinearGradient(
-                    colors: hasMods
-                        ? [Color(red: 0.42, green: 0.04, blue: 0.07), Color(red: 0.82, green: 0.14, blue: 0.13)]
-                        : [Color.gray.opacity(isDark ? 0.25 : 0.16), Color.gray.opacity(isDark ? 0.14 : 0.08)],
-                    startPoint: .bottomLeading,
-                    endPoint: .topTrailing
+                    colors: fallbackGradientColors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
             )
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
