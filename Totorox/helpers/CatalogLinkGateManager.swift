@@ -105,8 +105,8 @@ enum CatalogScreenPalette: Equatable, Sendable {
 
     func glassCardFill(isDark: Bool) -> Color {
         isDark
-            ? Color(red: 0.106, green: 0.122, blue: 0.162).opacity(0.86)
-            : Color(red: 1.000, green: 1.000, blue: 1.000).opacity(0.88)
+            ? Color(red: 0.106, green: 0.122, blue: 0.162).opacity(0.92)
+            : Color(red: 1.000, green: 1.000, blue: 1.000).opacity(0.94)
     }
 
     func glassCardBorder(isDark: Bool) -> Color {
@@ -127,8 +127,8 @@ enum CatalogScreenPalette: Equatable, Sendable {
 
     func cardInnerSurface(isDark: Bool) -> Color {
         isDark
-            ? Color(red: 0.125, green: 0.148, blue: 0.202).opacity(0.88)
-            : Color(red: 0.945, green: 0.953, blue: 0.972).opacity(0.90)
+            ? Color(red: 0.125, green: 0.148, blue: 0.202).opacity(0.92)
+            : Color(red: 0.945, green: 0.953, blue: 0.972).opacity(0.94)
     }
 }
 
