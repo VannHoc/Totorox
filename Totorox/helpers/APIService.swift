@@ -2123,7 +2123,7 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     let resourceVersion: String
     let version: String?
     let category: String
-    let frameEffect: String?
+    var frameEffect: String? = nil
     let skinIconURL: String?
     let heroIconURL: String?
     let fileName: String
