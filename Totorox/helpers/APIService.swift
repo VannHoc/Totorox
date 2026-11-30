@@ -2123,6 +2123,7 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     let resourceVersion: String
     let version: String?
     let category: String
+    let frameEffect: String?
     let skinIconURL: String?
     let heroIconURL: String?
     let fileName: String
@@ -2140,6 +2141,7 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case resourceVersion = "resource_version"
         case version
         case category
+        case frameEffect = "frame_effect"
         case skinIconURL = "skin_icon_url"
         case heroIconURL = "hero_icon_url"
         case fileName = "file_name"

@@ -994,6 +994,23 @@ struct ModStoreView: View {
         downloadFraction = 0.0
     }
 
+    private func resolvedDisplayName(for item: ModCatalogItem) -> String {
+        let hero = item.heroName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !hero.isEmpty, !name.lowercased().contains(hero.lowercased()) else {
+            return name
+        }
+        return "\(hero) - \(name)"
+    }
+
+    private func resolvedDownloadFileName(for item: ModCatalogItem) -> String {
+        guard isAOVCatalog else { return item.fileName }
+        let baseName = resolvedDisplayName(for: item)
+        let ext = URL(fileURLWithPath: item.exportFileName).pathExtension
+        let finalExt = ext.isEmpty ? "zip" : ext
+        return "\(baseName).\(finalExt)"
+    }
+
     private func executeBatch(items: [ModCatalogItem], destination: ModDestinationAction) {
         guard !items.isEmpty, !isDownloading else { return }
 
@@ -1065,7 +1082,7 @@ struct ModStoreView: View {
                 guard !Task.isCancelled else { return }
                 let downloadResult = await APIService.shared.downloadModFile(
                     modId: item.id,
-                    fileName: isAOVCatalog ? item.exportFileName : item.fileName,
+                    fileName: resolvedDownloadFileName(for: item),
                     expectedBytes: item.fileSize,
                     token: license.authToken,
                     hwid: license.deviceIdentifier,
@@ -1163,7 +1180,10 @@ struct ModStoreView: View {
                     if let first = resolvedURLs.first {
                         self.pendingDownloadedFileURL = first
                         self.overwriteDownloadedFile = false
-                        self.downloadedMod = DownloadedCatalogMod(url: first, name: items[0].name)
+                        self.downloadedMod = DownloadedCatalogMod(
+                            url: first,
+                            name: self.resolvedDisplayName(for: items[0])
+                        )
                     }
                 case .overwrite:
                     if let first = resolvedURLs.first {
@@ -1457,21 +1477,33 @@ private struct ModStoreItemRow: View {
                         .lineLimit(1)
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text("v\(item.displayVersion)")
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(accentColor.opacity(0.12), in: Capsule())
                         .foregroundStyle(accentColor)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
 
                     Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(innerSurfaceColor, in: Capsule())
                         .foregroundStyle(secondaryTextColor)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+
+                    Spacer(minLength: 4)
+
+                    aovPrimaryButton(
+                        title: language.text("modstore.action.download_short"),
+                        symbol: "arrow.down.to.line",
+                        action: onDownload
+                    )
                 }
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1480,10 +1512,7 @@ private struct ModStoreItemRow: View {
     var body: some View {
         Group {
             if isAOVCatalog {
-                VStack(alignment: .leading, spacing: 12) {
-                    aovSkinInformation
-                    aovActions
-                }
+                aovSkinInformation
             } else {
                 HStack(spacing: 12) {
                     Button(action: onToggleSelect) {
@@ -1511,18 +1540,14 @@ private struct ModStoreItemRow: View {
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.09), radius: 10, y: 4)
-    }
-
-    private var aovActions: some View {
-        HStack {
-            Spacer()
-            aovPrimaryButton(
-                title: language.text("modstore.action.download_short"),
-                symbol: "arrow.down.to.line",
-                action: onDownload
+        .modifier(
+            AnimatedSkinCardFrame(
+                effect: isAOVCatalog ? SkinFrameEffect.resolve(for: item) : .standard,
+                cornerRadius: 16,
+                isDark: isDark
             )
-        }
+        )
+        .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.09), radius: 10, y: 4)
     }
 
     private var legacyActions: some View {
@@ -1571,21 +1596,25 @@ private struct ModStoreItemRow: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.system(size: 12.5, weight: .bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 20)
-                .frame(height: 42)
-                .background(palette.primaryButtonGradient)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(Color.white.opacity(0.24), lineWidth: 0.8)
-                )
-                .shadow(color: accentColor.opacity(0.26), radius: 6, y: 3)
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11, weight: .bold))
+                Text(title)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(palette.primaryButtonGradient)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(Color.white.opacity(0.24), lineWidth: 0.8)
+            )
+            .shadow(color: accentColor.opacity(0.24), radius: 4, y: 2)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .buttonStyle(AOVActionPressStyle())
         .disabled(isDisabled)
     }
@@ -1622,13 +1651,9 @@ private struct ModStoreItemRow: View {
                 .frame(width: size, height: size)
 
             if let iconString = item.effectiveSkinIconURL,
-               let iconURL = URL(string: iconString) {
-                AsyncImage(url: iconURL) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        fallbackAvatar(info: info)
-                    }
+            let iconURL = URL(string: iconString) {
+                CachedRemoteImage(url: iconURL) {
+                    fallbackAvatar(info: info)
                 }
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -1672,5 +1697,119 @@ private struct AOVActionPressStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.78 : 1.0)
             .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Skin Tier Animated Frame (3S+, 3S, 2S)
+
+enum SkinFrameEffect: String, CaseIterable {
+    case tier3SPlus = "3s+"   // Tím - Xanh
+    case tier3S     = "3s"    // Đỏ - Hồng
+    case tier2S     = "2s"    // Vàng - Cam
+    case standard   = ""      // Không hiệu ứng
+
+    static func resolve(for item: ModCatalogItem) -> SkinFrameEffect {
+        let raw = (item.frameEffect ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+
+        switch raw {
+        case "3s+", "sss+", "3s_plus", "sss_plus":
+            return .tier3SPlus
+        case "3s", "sss":
+            return .tier3S
+        case "2s", "ss":
+            return .tier2S
+        default:
+            return .standard
+        }
+    }
+
+    var rimColors: [Color] {
+        switch self {
+        case .tier3SPlus: // Tím - Xanh cyan
+            return [
+                Color(red: 0.48, green: 0.22, blue: 1.00),
+                Color(red: 0.20, green: 0.82, blue: 1.00),
+                Color(red: 0.62, green: 0.30, blue: 0.98),
+                Color(red: 0.28, green: 0.62, blue: 1.00),
+                Color(red: 0.48, green: 0.22, blue: 1.00)
+            ]
+        case .tier3S: // Đỏ - Hồng
+            return [
+                Color(red: 0.96, green: 0.16, blue: 0.24),
+                Color(red: 1.00, green: 0.46, blue: 0.72),
+                Color(red: 0.78, green: 0.08, blue: 0.22),
+                Color(red: 1.00, green: 0.32, blue: 0.52),
+                Color(red: 0.96, green: 0.16, blue: 0.24)
+            ]
+        case .tier2S: // Vàng - Cam
+            return [
+                Color(red: 1.00, green: 0.78, blue: 0.12),
+                Color(red: 1.00, green: 0.44, blue: 0.08),
+                Color(red: 1.00, green: 0.92, blue: 0.42),
+                Color(red: 0.96, green: 0.56, blue: 0.06),
+                Color(red: 1.00, green: 0.78, blue: 0.12)
+            ]
+        case .standard:
+            return []
+        }
+    }
+
+    var glowColor: Color {
+        switch self {
+        case .tier3SPlus: return Color(red: 0.42, green: 0.48, blue: 1.00)
+        case .tier3S:     return Color(red: 0.98, green: 0.24, blue: 0.46)
+        case .tier2S:     return Color(red: 1.00, green: 0.60, blue: 0.10)
+        case .standard:   return .clear
+        }
+    }
+
+    var spinSpeed: Double {
+        switch self {
+        case .tier3SPlus: return 95
+        case .tier3S:     return 80
+        case .tier2S:     return 65
+        case .standard:   return 0
+        }
+    }
+}
+
+private struct AnimatedSkinCardFrame: ViewModifier {
+    let effect: SkinFrameEffect
+    let cornerRadius: CGFloat
+    let isDark: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if effect == .standard {
+            content
+        } else {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+                let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
+                let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
+                let pulse = 0.5 + 0.5 * sin(t * 2.6)
+
+                content
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(
+                                AngularGradient(
+                                    gradient: Gradient(colors: effect.rimColors),
+                                    center: .center,
+                                    angle: .degrees(angle)
+                                ),
+                                lineWidth: 2.2
+                            )
+                    )
+                    .shadow(
+                        color: effect.glowColor.opacity((isDark ? 0.34 : 0.24) + 0.18 * pulse),
+                        radius: 6 + 5 * pulse,
+                        x: 0,
+                        y: 3
+                    )
+            }
+        }
     }
 }

@@ -94,12 +94,8 @@ struct AOVHeroCatalogCard: View {
     @ViewBuilder
     private var avatar: some View {
         if let raw = hero.iconURL, let url = URL(string: raw) {
-            AsyncImage(url: url) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    monogram
-                }
+            CachedRemoteImage(url: url) {
+                monogram
             }
             .frame(width: 48, height: 48)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

@@ -782,3 +782,91 @@ struct DocumentPickerWrapper: UIViewControllerRepresentable {
         }
     }
 }
+
+// MARK: - Disk + Memory Image Cache (Hiện ảnh tức thì)
+
+final class TotoroxImageCache: @unchecked Sendable {
+    static let shared = TotoroxImageCache()
+
+    private let memoryCache = NSCache<NSString, UIImage>()
+    private let cacheDir: URL
+
+    private init() {
+        memoryCache.countLimit = 250
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        cacheDir = base.appendingPathComponent("TotoroxIconCache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+    }
+
+    private func fileURL(for url: URL) -> URL {
+        let key = url.absoluteString
+        let hash = key.utf8.reduce(UInt64(5381)) { ($0 &<< 5) &+ $0 &+ UInt64($1) }
+        return cacheDir.appendingPathComponent("\(hash).img")
+    }
+
+    func cachedImage(for url: URL) -> UIImage? {
+        let key = url.absoluteString as NSString
+        if let mem = memoryCache.object(forKey: key) {
+            return mem
+        }
+        let diskURL = fileURL(for: url)
+        guard let data = try? Data(contentsOf: diskURL),
+              let img = UIImage(data: data) else {
+            return nil
+        }
+        memoryCache.setObject(img, forKey: key)
+        return img
+    }
+
+    func loadImage(from url: URL) async -> UIImage? {
+        if let cached = cachedImage(for: url) {
+            return cached
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let img = UIImage(data: data) else {
+                return nil
+            }
+            memoryCache.setObject(img, forKey: url.absoluteString as NSString)
+            try? data.write(to: fileURL(for: url), options: .atomic)
+            return img
+        } catch {
+            return nil
+        }
+    }
+}
+
+struct CachedRemoteImage<Placeholder: View>: View {
+    let url: URL
+    @ViewBuilder let placeholder: () -> Placeholder
+
+    @State private var uiImage: UIImage?
+
+    init(url: URL, @ViewBuilder placeholder: @escaping () -> Placeholder) {
+        self.url = url
+        self.placeholder = placeholder
+        // Đọc đồng bộ từ RAM/Disk ngay lúc khởi tạo để không bị nháy khung trắng
+        _uiImage = State(initialValue: TotoroxImageCache.shared.cachedImage(for: url))
+    }
+
+    var body: some View {
+        Group {
+            if let uiImage {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: url) {
+            guard uiImage == nil else { return }
+            if let loaded = await TotoroxImageCache.shared.loadImage(from: url) {
+                uiImage = loaded
+            }
+        }
+    }
+}
