@@ -104,7 +104,9 @@ enum CatalogScreenPalette: Equatable, Sendable {
     }
 
     func glassCardFill(isDark: Bool) -> Color {
-        TotoroxTheme.cardBackground
+        isDark
+            ? Color(red: 0.110, green: 0.125, blue: 0.165)
+            : Color(red: 1.000, green: 1.000, blue: 1.000)
     }
 
     func glassCardBorder(isDark: Bool) -> Color {
