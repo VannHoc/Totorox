@@ -130,7 +130,6 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
     var accentColor: Color {
         switch self {
         case .hokSkin:
-            // Tím Hoàng Gia riêng biệt hoàn toàn với 2 tab chính Đỏ (Mod Skin AOV) & Vàng (Gộp File)
             return Color(red: 0.56, green: 0.30, blue: 0.94)
         case .updateModSkin:
             return Color(red: 0.16, green: 0.56, blue: 0.96)
@@ -288,7 +287,6 @@ private struct FieryHeroCardButton: View {
                     .truncatingRemainder(dividingBy: 1.0))
 
                 ZStack(alignment: .bottomLeading) {
-                    // 1. 100% Opaque Solid Base (never translucent even over custom wallpaper)
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .fill(palette.solidBackingColor)
 
@@ -301,7 +299,6 @@ private struct FieryHeroCardButton: View {
                             )
                         )
 
-                    // 2. Medium-Intensity Animated Molten Ember Core + Rising Sparks
                     GeometryReader { geo in
                         ZStack {
                             Circle()
@@ -322,7 +319,6 @@ private struct FieryHeroCardButton: View {
                                     y: -geo.size.height * (0.08 + 0.16 * wave)
                                 )
 
-                            // Subtle flame crest watermark at top-right
                             Image(systemName: "flame.fill")
                                 .font(.system(size: 62, weight: .black))
                                 .foregroundStyle(Color.white.opacity(0.08 + 0.06 * wave))
@@ -330,7 +326,6 @@ private struct FieryHeroCardButton: View {
                                 .scaleEffect(0.96 + 0.10 * wave)
                                 .position(x: geo.size.width - 26, y: 34)
 
-                            // Gentle drifting ember sparks (medium fiery ambience)
                             Circle()
                                 .fill(palette.emberGlowColor.opacity(0.65 * (1.0 - spark1Progress)))
                                 .frame(width: 5, height: 5)
@@ -349,7 +344,6 @@ private struct FieryHeroCardButton: View {
                                     y: geo.size.height * (0.82 - 0.60 * spark2Progress)
                                 )
 
-                            // Bottom contrast scrim so extra-bold white title stays razor sharp
                             LinearGradient(
                                 colors: [
                                     Color.clear,
@@ -363,7 +357,6 @@ private struct FieryHeroCardButton: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .allowsHitTesting(false)
 
-                    // 3. Crisp Icon Badge + Extra-Bold Title ONLY (zero subtitle)
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .top) {
                             ZStack {
@@ -405,7 +398,6 @@ private struct FieryHeroCardButton: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 120)
                 .overlay(
-                    // 4. Animated Fiery Rim Border
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(
                             AngularGradient(
@@ -437,7 +429,7 @@ private struct CatalogScalePressStyle: ButtonStyle {
     }
 }
 
-// MARK: - CatalogView (Tab 4: Danh mục)
+// MARK: - CatalogView (Tab Danh mục)
 
 struct CatalogView: View {
     @Environment(\.appLanguage) private var language
@@ -454,10 +446,6 @@ struct CatalogView: View {
     private var filteredGames: [CatalogGameID] {
         guard selectedGenre != .all else { return CatalogGameID.allCases }
         return CatalogGameID.allCases.filter { $0.genre == selectedGenre }
-    }
-
-    private var isVibrantRoute: Bool {
-        navCoordinator.catalogRoute == .aovModSkin || navCoordinator.catalogRoute == .aovMerge
     }
 
     var body: some View {
@@ -484,7 +472,7 @@ struct CatalogView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(isVibrantRoute ? Color.clear : TotoroxTheme.tabCanvasBackground)
+        .background(TotoroxTheme.tabCanvasBackground)
         .onAppear {
             if navCoordinator.selectedTab == .merge {
                 navCoordinator.catalogRoute = .aovMerge
@@ -501,7 +489,7 @@ struct CatalogView: View {
         }
     }
 
-    // MARK: - 1. Root Game List (Official Bundled Game Logos)
+    // MARK: - 1. Root Game List
 
     private var catalogRootContent: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -597,7 +585,7 @@ struct CatalogView: View {
         }
     }
 
-    // MARK: - 2. Per-Game Hub (Titles Only — Zero Subtitles, Zero Overwrite Row)
+    // MARK: - 2. Per-Game Hub
 
     private func gameDetailContent(for game: CatalogGameID) -> some View {
         VStack(spacing: 0) {
@@ -613,7 +601,6 @@ struct CatalogView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     if game == .aov {
-                        // Top Primary Section: 2 Largest, Solid Opaque Fiery Hero Cards
                         HStack(spacing: 12) {
                             FieryHeroCardButton(
                                 title: language.text("catalog.aov.hero.mod_skin"),
@@ -637,7 +624,6 @@ struct CatalogView: View {
                         }
                     }
 
-                    // Bottom Secondary Section: 2-Column Capsule Pills (multi-row expandable)
                     LazyVGrid(columns: twoColumnPillGrid, spacing: 10) {
                         ForEach(CatalogSubFeatureID.pills(for: game)) { subItem in
                             secondaryCapsulePill(for: subItem) {
@@ -659,10 +645,6 @@ struct CatalogView: View {
         }
     }
 
-    /// Compact capsule pill ("khung viên thuốc"): title + icon ONLY (no subtitle).
-    /// `Skin Vương Giả` (`isSemiHighlighted == true`) stands out over standard pills
-    /// via a warm royal-gold tint & border, while staying clearly subordinate to the
-    /// two top Fiery Hero Cards.
     private func secondaryCapsulePill(
         for item: CatalogSubFeatureID,
         action: @escaping () -> Void
@@ -751,14 +733,13 @@ struct CatalogView: View {
         .buttonStyle(CatalogScalePressStyle())
     }
 
-    // MARK: - 3. Embedded Feature Screens (Descriptions & Full Controls Appear Here)
+    // MARK: - 3. Embedded Feature Screens
 
     private var aovModSkinContent: some View {
         VStack(spacing: 0) {
             compactSubheader(
                 backTitle: CatalogGameID.aov.title(for: language),
-                trailingGame: nil,
-                isOnVibrantBackground: true
+                trailingGame: nil
             ) {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     navCoordinator.catalogRoute = .game(.aov)
@@ -773,8 +754,7 @@ struct CatalogView: View {
         VStack(spacing: 0) {
             compactSubheader(
                 backTitle: CatalogGameID.aov.title(for: language),
-                trailingGame: nil,
-                isOnVibrantBackground: true
+                trailingGame: nil
             ) {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     navCoordinator.catalogRoute = .game(.aov)
@@ -827,7 +807,6 @@ struct CatalogView: View {
                 }
             }
 
-            // Mọi mục phụ trong Tab Danh mục đều kết nối trực tiếp kho Server + vượt Link4m
             ModStoreView(isEmbedded: true, config: storeConfig)
         }
     }
@@ -853,7 +832,7 @@ struct CatalogView: View {
                 }
                 .foregroundStyle(isOnVibrantBackground ? Color.white : TotoroxTheme.mintAccent)
                 .padding(.horizontal, isOnVibrantBackground ? 12 : 0)
-                .padding(.vertical, isOnVibrantBackground ? 6 : 6)
+                .padding(.vertical, 6)
                 .background {
                     if isOnVibrantBackground {
                         Capsule()

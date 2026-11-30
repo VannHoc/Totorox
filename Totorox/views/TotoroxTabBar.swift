@@ -78,13 +78,13 @@ struct TotoroxTabBar: View {
 
                         Image(systemName: tab.iconName)
                             .font(.system(size: 19, weight: isSelected ? .bold : .medium))
-                            .foregroundColor(isSelected ? selectedColor(for: tab) : inactiveColor)
+                            .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
 
                         Text(tab.title(for: language))
                             .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .foregroundColor(isSelected ? selectedColor(for: tab) : inactiveColor)
+                            .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 2)
@@ -101,24 +101,13 @@ struct TotoroxTabBar: View {
                 .ignoresSafeArea(edges: .bottom)
         }
         .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.white.opacity(themeManagerIsDark ? 0.14 : 0.42))
-                .frame(height: 0.7)
+            Divider()
+                .overlay(TotoroxTheme.dividerColor)
         }
-        .shadow(color: Color.black.opacity(0.16), radius: 12, x: 0, y: -4)
     }
 
     private var themeManagerIsDark: Bool {
         themeManager.mode == .dark
-    }
-
-    private var inactiveColor: Color {
-        if activeAuroraPalette != nil {
-            return themeManagerIsDark
-                ? Color.white.opacity(0.65)
-                : Color(red: 0.12, green: 0.14, blue: 0.19).opacity(0.72)
-        }
-        return TotoroxTheme.textSecondary
     }
 
     private func selectedColor(for tab: TotoroxTab) -> Color {
@@ -126,19 +115,7 @@ struct TotoroxTabBar: View {
         guard let palette = activeAuroraPalette else {
             return TotoroxTheme.mintAccent
         }
-
-        switch (palette, themeManagerIsDark) {
-        case (.crimsonRed, true):
-            return .white
-        case (.crimsonRed, false):
-            return Color(red: 0.56, green: 0.08, blue: 0.10)
-        case (.blazingGold, true):
-            return Color(red: 0.99, green: 0.80, blue: 0.12)
-        case (.blazingGold, false):
-            return Color(red: 0.50, green: 0.22, blue: 0.03)
-        default:
-            return palette.accent(isDark: themeManagerIsDark)
-        }
+        return palette.accent(isDark: themeManagerIsDark)
     }
 
     private var activeAuroraPalette: CatalogScreenPalette? {

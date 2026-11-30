@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 
 /// Bảng màu đồng bộ Light/Dark cho từng màn hình con trong Tab Danh mục:
-/// phủ nền cực quang rực rỡ giống TabButton và card nổi tương phản cao.
+/// giữ banner rực rỡ ở đỉnh và viền card/nút màu nhấn trên nền trung tính dịu mắt.
 enum CatalogScreenPalette: Equatable, Sendable {
-    case crimsonRed    // Mod Skin AOV (Đỏ cam / Đỏ thẫm giống TabButton)
-    case blazingGold   // Gộp File (Vàng hổ phách / Cam cháy giống TabButton)
+    case crimsonRed    // Mod Skin AOV
+    case blazingGold   // Gộp File
     case royalViolet   // Skin Vương Giả
     case oceanBlue     // Cam xa / Update Mod Skin
     case emeraldMint   // Mod map / Fix lag
@@ -86,45 +86,6 @@ enum CatalogScreenPalette: Equatable, Sendable {
         LinearGradient(colors: heroGradientColors, startPoint: .bottomLeading, endPoint: .topTrailing)
     }
 
-    /// Dải màu cực quang đồng bộ 100% sắc lửa của FieryHeroCardButton.
-    var auroraColors: [Color] {
-        switch self {
-        case .crimsonRed:
-            return [
-                Color(red: 0.48, green: 0.05, blue: 0.08), // Đỏ thẫm sâu
-                Color(red: 0.88, green: 0.15, blue: 0.14), // Đỏ rực lửa
-                Color(red: 0.99, green: 0.34, blue: 0.16), // Đỏ cam cháy
-                Color(red: 1.00, green: 0.56, blue: 0.24)  // Ánh cam hổ phách
-            ]
-        case .blazingGold:
-            return [
-                Color(red: 0.50, green: 0.23, blue: 0.02), // Nâu hổ phách đậm
-                Color(red: 0.90, green: 0.52, blue: 0.04), // Vàng cam cháy
-                Color(red: 1.00, green: 0.78, blue: 0.10), // Vàng kim rực
-                Color(red: 1.00, green: 0.90, blue: 0.36)  // Ánh vàng sáng
-            ]
-        default:
-            let colors = heroGradientColors
-            let first = colors.first ?? emberGlowColor
-            let second = colors.dropFirst().first ?? first
-            return [first, second, emberGlowColor, second]
-        }
-    }
-
-    func auroraBase(isDark: Bool) -> Color {
-        if isDark {
-            switch self {
-            case .crimsonRed:
-                return Color(red: 0.09, green: 0.02, blue: 0.03)
-            case .blazingGold:
-                return Color(red: 0.09, green: 0.05, blue: 0.01)
-            default:
-                return Color(red: 0.035, green: 0.043, blue: 0.063)
-            }
-        }
-        return auroraColors.first ?? Color.black
-    }
-
     var emberGlowColor: Color {
         switch self {
         case .crimsonRed:
@@ -143,171 +104,39 @@ enum CatalogScreenPalette: Equatable, Sendable {
     }
 
     func glassCardFill(isDark: Bool) -> Color {
-        switch self {
-        case .crimsonRed, .blazingGold:
-            return isDark
-                ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.90) // #14171F @ 0.90
-                : Color.white.opacity(0.93)
-        default:
-            return isDark
-                ? Color(red: 0.078, green: 0.090, blue: 0.122).opacity(0.92)
-                : Color.white.opacity(0.94)
-        }
+        TotoroxTheme.cardBackground
     }
 
     func glassCardBorder(isDark: Bool) -> Color {
-        isDark
-            ? accent(isDark: true).opacity(0.50)
-            : Color.white.opacity(0.95)
+        accent(isDark: isDark).opacity(isDark ? 0.34 : 0.26)
     }
 
     func cardTextPrimary(isDark: Bool) -> Color {
         isDark
-            ? Color(red: 0.976, green: 0.980, blue: 0.984) // #F9FAFB
-            : Color(red: 0.067, green: 0.094, blue: 0.153) // #111827
+            ? Color(red: 0.976, green: 0.980, blue: 0.984)
+            : Color(red: 0.067, green: 0.094, blue: 0.153)
     }
 
     func cardTextSecondary(isDark: Bool) -> Color {
         isDark
-            ? Color(red: 0.710, green: 0.753, blue: 0.816) // #B5C0D0
-            : Color(red: 0.294, green: 0.333, blue: 0.388) // #4B5563
+            ? Color(red: 0.710, green: 0.753, blue: 0.816)
+            : Color(red: 0.294, green: 0.333, blue: 0.388)
     }
 
     func cardInnerSurface(isDark: Bool) -> Color {
         isDark
-            ? Color(red: 0.118, green: 0.141, blue: 0.192) // #1E2431
-            : Color(red: 0.945, green: 0.953, blue: 0.969) // #F1F3F7
+            ? Color(red: 0.118, green: 0.141, blue: 0.192)
+            : Color(red: 0.945, green: 0.953, blue: 0.969)
     }
 }
 
-/// Nền cực quang chuyển động mượt mà phủ kín toàn bộ màn hình.
 struct CatalogAmbientBackground: View {
     let palette: CatalogScreenPalette
 
-    @ObservedObject private var themeManager = ThemeManager.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        let isDark = (themeManager.mode == .dark)
-        ZStack {
-            palette.auroraBase(isDark: isDark)
-
-            if #available(iOS 18.0, *) {
-                CatalogMeshAurora(palette: palette, isDark: isDark, reduceMotion: reduceMotion)
-            } else {
-                CatalogFallbackAurora(palette: palette, isDark: isDark, reduceMotion: reduceMotion)
-            }
-
-            // Lớp bóng kính chéo nhẹ giống bề mặt TabButton
-            LinearGradient(
-                colors: [
-                    Color.white.opacity(isDark ? 0.03 : 0.14),
-                    Color.clear,
-                    palette.emberGlowColor.opacity(isDark ? 0.06 : 0.12),
-                    Color.clear
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .blendMode(.screen)
-            .allowsHitTesting(false)
-        }
-        .ignoresSafeArea(.all)
-        .allowsHitTesting(false)
-    }
-}
-
-@available(iOS 18.0, *)
-private struct CatalogMeshAurora: View {
-    let palette: CatalogScreenPalette
-    let isDark: Bool
-    let reduceMotion: Bool
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : 1.0 / 60.0, paused: reduceMotion)) { timeline in
-            let time = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
-            let driftX = Float(sin(time * 0.85) * 0.22)
-            let driftY = Float(cos(time * 0.72) * 0.18)
-            let waveMidX = Float(0.5 + sin(time * 0.95) * 0.24)
-            let waveMidY = Float(0.46 + cos(time * 0.80) * 0.20)
-            let aurora = palette.auroraColors
-            let opacityScale = isDark ? 0.58 : 0.96
-
-            let colors = [
-                aurora[1], aurora[2], aurora[3],
-                aurora[0], aurora[3], aurora[2],
-                aurora[0], aurora[1], aurora[2]
-            ].map { $0.opacity(opacityScale) }
-
-            let points: [SIMD2<Float>] = [
-                .init(0.0, 0.0), .init(0.5 + driftX, 0.0), .init(1.0, 0.0),
-                .init(0.0, 0.5 + driftY), .init(waveMidX, waveMidY), .init(1.0, 0.5 - driftY),
-                .init(0.0, 1.0), .init(0.5 - driftX, 1.0), .init(1.0, 1.0)
-            ]
-
-            MeshGradient(
-                width: 3,
-                height: 3,
-                points: points,
-                colors: colors,
-                background: palette.auroraBase(isDark: isDark),
-                smoothsColors: true
-            )
+        TotoroxTheme.tabCanvasBackground
             .ignoresSafeArea(.all)
-        }
-        .allowsHitTesting(false)
-    }
-}
-
-private struct CatalogFallbackAurora: View {
-    let palette: CatalogScreenPalette
-    let isDark: Bool
-    let reduceMotion: Bool
-
-    var body: some View {
-        GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: reduceMotion ? 1.0 : 1.0 / 30.0, paused: reduceMotion)) { timeline in
-                let time = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
-                let w = max(geo.size.width, 1)
-                let h = max(geo.size.height, 1)
-                let size = max(w, h) * 0.82
-                let phase = time * 0.78
-                let colors = palette.auroraColors
-
-                ZStack {
-                    LinearGradient(
-                        colors: isDark
-                            ? [palette.auroraBase(isDark: true), colors[0].opacity(0.65), colors[1].opacity(0.45)]
-                            : [colors[0], colors[1], colors[2]],
-                        startPoint: .bottomLeading,
-                        endPoint: .topTrailing
-                    )
-
-                    ForEach(Array(colors.enumerated()), id: \.offset) { index, color in
-                        let angle = phase + Double(index) * 1.55
-                        let x = w * (0.12 + CGFloat((sin(angle) + 1.0) * 0.38))
-                        let y = h * (0.10 + CGFloat((cos(angle * 0.85) + 1.0) * 0.40))
-
-                        Ellipse()
-                            .fill(
-                                RadialGradient(
-                                    colors: [color.opacity(isDark ? 0.52 : 0.76), color.opacity(0.0)],
-                                    center: .center,
-                                    startRadius: 10,
-                                    endRadius: size * 0.62
-                                )
-                            )
-                            .frame(width: size * (1.28 + CGFloat(index) * 0.08), height: size * 0.68)
-                            .blur(radius: 68)
-                            .rotationEffect(.degrees(Double(index) * 26.0 + sin(angle) * 18.0))
-                            .position(x: x, y: y)
-                            .blendMode(.plusLighter)
-                    }
-                }
-                .ignoresSafeArea(.all)
-            }
-        }
-        .allowsHitTesting(false)
+            .allowsHitTesting(false)
     }
 }
 
@@ -320,13 +149,13 @@ extension View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(palette.glassCardBorder(isDark: isDark), lineWidth: isDark ? 1.15 : 1.0)
+                    .strokeBorder(palette.glassCardBorder(isDark: isDark), lineWidth: isDark ? 1.1 : 0.95)
             )
             .shadow(
-                color: isDark ? Color.black.opacity(0.42) : Color.black.opacity(0.16),
-                radius: 16,
+                color: isDark ? Color.black.opacity(0.32) : Color.black.opacity(0.06),
+                radius: 10,
                 x: 0,
-                y: 8
+                y: 4
             )
     }
 }
@@ -440,10 +269,10 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
                 )
         )
         .shadow(
-            color: Color.black.opacity(isDark ? 0.40 : 0.22),
-            radius: 12,
+            color: Color.black.opacity(isDark ? 0.35 : 0.16),
+            radius: 10,
             x: 0,
-            y: 6
+            y: 5
         )
         .onAppear {
             guard !reduceMotion else {

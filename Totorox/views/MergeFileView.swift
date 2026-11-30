@@ -76,18 +76,13 @@ struct MergeFileView: View {
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 14) {
-                        // MARK: - Card 2: Danh sách gói Mod (.zip) cần gộp
                         modSelectionListCard
-
-                        // MARK: - Card 3: Nút thực thi & Tiến trình
                         mergeActionCard
 
-                        // MARK: - Card 4: Kết quả sau khi gộp
                         if let result = mergeResult {
                             mergeResultCard(result)
                         }
 
-                        // MARK: - Lịch sử gộp file mod
                         if !mergeHistory.isEmpty {
                             mergeHistorySection
                         }
@@ -99,13 +94,7 @@ struct MergeFileView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background {
-            if isEmbedded {
-                Color.clear
-            } else {
-                CatalogAmbientBackground(palette: .blazingGold)
-            }
-        }
+        .background(isEmbedded ? TotoroxTheme.tabCanvasBackground : TotoroxTheme.pageBackground)
         .onAppear {
             loadPersistedHistory()
             consumePendingMergeModsIfNeeded()

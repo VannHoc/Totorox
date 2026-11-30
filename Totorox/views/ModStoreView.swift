@@ -76,7 +76,7 @@ private enum ModDestinationAction {
     case share
 }
 
-// MARK: - ModStoreView (Tab 5: Kho Mod Skin Trực Tuyến)
+// MARK: - ModStoreView (Kho Mod Skin Trực Tuyến)
 
 struct ModStoreView: View {
     var isEmbedded: Bool = false
@@ -214,25 +214,11 @@ struct ModStoreView: View {
         isDownloading || (!isAOVCatalog && !selectedIDs.isEmpty)
     }
 
-    private var usesAmbientMainBackground: Bool {
-        config.palette == .crimsonRed || config.palette == .blazingGold
-    }
-
     var body: some View {
         GeometryReader { proxy in
             catalogContent(width: proxy.size.width)
         }
-        .background {
-            if usesAmbientMainBackground {
-                if isEmbedded {
-                    Color.clear
-                } else {
-                    CatalogAmbientBackground(palette: config.palette)
-                }
-            } else {
-                isEmbedded ? TotoroxTheme.tabCanvasBackground : TotoroxTheme.pageBackground
-            }
-        }
+        .background(isEmbedded ? TotoroxTheme.tabCanvasBackground : TotoroxTheme.pageBackground)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if showBottomDock {
                 bottomActionDock
@@ -504,9 +490,8 @@ struct ModStoreView: View {
                 }
             }
 
-            Rectangle()
-                .fill(Color.white.opacity(isDarkMode ? 0.12 : 0.25))
-                .frame(height: 1)
+            Divider()
+                .overlay(TotoroxTheme.dividerColor)
 
             if isAOVCatalog, let hero = selectedHero {
                 HStack(spacing: 10) {
@@ -526,7 +511,7 @@ struct ModStoreView: View {
                         .background(config.palette.glassCardFill(isDark: isDarkMode), in: Capsule())
                         .overlay(
                             Capsule()
-                                .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.85)
+                                .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 1.0)
                         )
                         .foregroundStyle(accentColor)
                     }
@@ -534,8 +519,7 @@ struct ModStoreView: View {
 
                     Text(hero.name)
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .shadow(color: Color.black.opacity(0.25), radius: 2, y: 1)
+                        .foregroundStyle(cardTextPrimary)
 
                     Spacer()
                 }
@@ -637,11 +621,11 @@ struct ModStoreView: View {
 
             HStack(spacing: 8) {
                 ProgressView()
-                    .tint(.white)
+                    .tint(accentColor)
                     .scaleEffect(0.85)
                 Text(language.text("modstore.loading"))
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.92))
+                    .foregroundStyle(cardTextSecondary)
             }
             .padding(.top, 4)
         }
