@@ -1700,7 +1700,7 @@ private struct AOVActionPressStyle: ButtonStyle {
     }
 }
 
-// MARK: - Skin Tier Animated Frame (3S+, 3S, 2S)
+// MARK: - Skin Tier Animated Holographic Trading Card Effect (3S+, 3S, 2S)
 
 enum SkinFrameEffect: String, CaseIterable {
     case tier3SPlus = "3s+"   // Tím - Xanh
@@ -1730,26 +1730,58 @@ enum SkinFrameEffect: String, CaseIterable {
         case .tier3SPlus: // Tím - Xanh cyan
             return [
                 Color(red: 0.48, green: 0.22, blue: 1.00),
-                Color(red: 0.20, green: 0.82, blue: 1.00),
-                Color(red: 0.62, green: 0.30, blue: 0.98),
-                Color(red: 0.28, green: 0.62, blue: 1.00),
+                Color(red: 0.20, green: 0.86, blue: 1.00),
+                Color(red: 0.72, green: 0.34, blue: 1.00),
+                Color(red: 0.24, green: 0.64, blue: 1.00),
                 Color(red: 0.48, green: 0.22, blue: 1.00)
             ]
         case .tier3S: // Đỏ - Hồng
             return [
-                Color(red: 0.96, green: 0.16, blue: 0.24),
-                Color(red: 1.00, green: 0.46, blue: 0.72),
-                Color(red: 0.78, green: 0.08, blue: 0.22),
-                Color(red: 1.00, green: 0.32, blue: 0.52),
-                Color(red: 0.96, green: 0.16, blue: 0.24)
+                Color(red: 0.98, green: 0.16, blue: 0.26),
+                Color(red: 1.00, green: 0.48, blue: 0.76),
+                Color(red: 0.80, green: 0.08, blue: 0.26),
+                Color(red: 1.00, green: 0.34, blue: 0.56),
+                Color(red: 0.98, green: 0.16, blue: 0.26)
             ]
         case .tier2S: // Vàng - Cam
             return [
-                Color(red: 1.00, green: 0.78, blue: 0.12),
+                Color(red: 1.00, green: 0.80, blue: 0.14),
                 Color(red: 1.00, green: 0.44, blue: 0.08),
-                Color(red: 1.00, green: 0.92, blue: 0.42),
+                Color(red: 1.00, green: 0.94, blue: 0.48),
                 Color(red: 0.96, green: 0.56, blue: 0.06),
-                Color(red: 1.00, green: 0.78, blue: 0.12)
+                Color(red: 1.00, green: 0.80, blue: 0.14)
+            ]
+        case .standard:
+            return []
+        }
+    }
+
+    /// Dải màu màng holographic phủ toàn bộ nền thẻ
+    var foilColors: [Color] {
+        switch self {
+        case .tier3SPlus:
+            return [
+                Color(red: 0.45, green: 0.20, blue: 1.00),
+                Color(red: 0.16, green: 0.85, blue: 1.00),
+                Color(red: 0.82, green: 0.38, blue: 1.00),
+                Color(red: 0.22, green: 0.92, blue: 0.88),
+                Color(red: 0.48, green: 0.26, blue: 1.00)
+            ]
+        case .tier3S:
+            return [
+                Color(red: 0.96, green: 0.14, blue: 0.28),
+                Color(red: 1.00, green: 0.50, blue: 0.76),
+                Color(red: 1.00, green: 0.28, blue: 0.44),
+                Color(red: 0.98, green: 0.62, blue: 0.82),
+                Color(red: 0.92, green: 0.12, blue: 0.32)
+            ]
+        case .tier2S:
+            return [
+                Color(red: 1.00, green: 0.76, blue: 0.10),
+                Color(red: 1.00, green: 0.46, blue: 0.06),
+                Color(red: 1.00, green: 0.92, blue: 0.44),
+                Color(red: 1.00, green: 0.58, blue: 0.12),
+                Color(red: 1.00, green: 0.78, blue: 0.16)
             ]
         case .standard:
             return []
@@ -1758,9 +1790,9 @@ enum SkinFrameEffect: String, CaseIterable {
 
     var glowColor: Color {
         switch self {
-        case .tier3SPlus: return Color(red: 0.42, green: 0.48, blue: 1.00)
-        case .tier3S:     return Color(red: 0.98, green: 0.24, blue: 0.46)
-        case .tier2S:     return Color(red: 1.00, green: 0.60, blue: 0.10)
+        case .tier3SPlus: return Color(red: 0.42, green: 0.52, blue: 1.00)
+        case .tier3S:     return Color(red: 0.98, green: 0.24, blue: 0.48)
+        case .tier2S:     return Color(red: 1.00, green: 0.62, blue: 0.10)
         case .standard:   return .clear
         }
     }
@@ -1768,8 +1800,17 @@ enum SkinFrameEffect: String, CaseIterable {
     var spinSpeed: Double {
         switch self {
         case .tier3SPlus: return 95
-        case .tier3S:     return 80
-        case .tier2S:     return 65
+        case .tier3S:     return 78
+        case .tier2S:     return 62
+        case .standard:   return 0
+        }
+    }
+
+    var sparkleCount: Int {
+        switch self {
+        case .tier3SPlus: return 7
+        case .tier3S:     return 5
+        case .tier2S:     return 3
         case .standard:   return 0
         }
     }
@@ -1789,9 +1830,17 @@ private struct AnimatedSkinCardFrame: ViewModifier {
             TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
                 let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
                 let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
-                let pulse = 0.5 + 0.5 * sin(t * 2.6)
+                let pulse = 0.5 + 0.5 * sin(t * 2.4)
 
                 content
+                    .overlay(
+                        HolographicFoilOverlay(
+                            effect: effect,
+                            time: t,
+                            cornerRadius: cornerRadius,
+                            isDark: isDark
+                        )
+                    )
                     .overlay(
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .strokeBorder(
@@ -1800,16 +1849,126 @@ private struct AnimatedSkinCardFrame: ViewModifier {
                                     center: .center,
                                     angle: .degrees(angle)
                                 ),
-                                lineWidth: 2.2
+                                lineWidth: 2.0
                             )
                     )
                     .shadow(
-                        color: effect.glowColor.opacity((isDark ? 0.34 : 0.24) + 0.18 * pulse),
-                        radius: 6 + 5 * pulse,
+                        color: effect.glowColor.opacity((isDark ? 0.36 : 0.24) + 0.18 * pulse),
+                        radius: 7 + 5 * pulse,
                         x: 0,
                         y: 3
                     )
             }
         }
+    }
+}
+
+private struct HolographicFoilOverlay: View {
+    let effect: SkinFrameEffect
+    let time: Double
+    let cornerRadius: CGFloat
+    let isDark: Bool
+
+    var body: some View {
+        let shift = CGFloat(sin(time * 1.35)) * 0.45
+        let cycle = (time * 0.36).truncatingRemainder(dividingBy: 1.0)
+        // Quét dải sáng từ -0.55 đến 1.55 trên chiều rộng thẻ
+        let sweepProgress = CGFloat(cycle * 2.1 - 0.55)
+
+        ZStack {
+            // 1. Lớp màng phản quang đa sắc toàn bộ mặt thẻ
+            LinearGradient(
+                gradient: Gradient(colors: effect.foilColors),
+                startPoint: UnitPoint(x: -0.2 + shift, y: -0.15 - shift * 0.5),
+                endPoint: UnitPoint(x: 1.2 + shift, y: 1.15 - shift * 0.5)
+            )
+            .opacity(isDark ? 0.22 : 0.17)
+            .blendMode(isDark ? .plusLighter : .overlay)
+
+            // 2. Dải sáng quét chéo như khi nghiêng thẻ Pokémon dưới ánh đèn
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                let bandWidth = max(w * 0.42, 90)
+
+                LinearGradient(
+                    gradient: Gradient(stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: effect.glowColor.opacity(isDark ? 0.34 : 0.26), location: 0.28),
+                        .init(color: Color.white.opacity(isDark ? 0.50 : 0.62), location: 0.50),
+                        .init(color: effect.glowColor.opacity(isDark ? 0.30 : 0.22), location: 0.72),
+                        .init(color: .clear, location: 1.0)
+                    ]),
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: bandWidth, height: h * 2.2)
+                .rotationEffect(.degrees(24))
+                .offset(x: sweepProgress * w - bandWidth * 0.5, y: -h * 0.6)
+                .blendMode(isDark ? .plusLighter : .screen)
+            }
+
+            // 3. Vân lá bài holographic siêu mảnh + hạt kim tuyến 4 cánh lấp lánh
+            Canvas { ctx, size in
+                guard size.width > 0, size.height > 0 else { return }
+
+                // Vân chéo foil
+                let stripeStep: CGFloat = 14
+                let drift = CGFloat((time * 18).truncatingRemainder(dividingBy: Double(stripeStep)))
+                var stripes = Path()
+                var x = -size.height + drift
+                while x < size.width + size.height {
+                    stripes.move(to: CGPoint(x: x, y: 0))
+                    stripes.addLine(to: CGPoint(x: x - size.height * 0.75, y: size.height))
+                    x += stripeStep
+                }
+                ctx.stroke(
+                    stripes,
+                    with: .color(Color.white.opacity(isDark ? 0.055 : 0.09)),
+                    lineWidth: 0.75
+                )
+
+                // Hạt sáng kim tuyến (sparkles)
+                let seeds: [(CGFloat, CGFloat, Double, CGFloat)] = [
+                    (0.16, 0.24, 0.0, 5.5),
+                    (0.42, 0.76, 1.3, 4.5),
+                    (0.68, 0.22, 2.4, 6.0),
+                    (0.84, 0.68, 3.6, 5.0),
+                    (0.28, 0.62, 4.5, 4.2),
+                    (0.56, 0.36, 5.2, 4.8),
+                    (0.91, 0.28, 0.8, 4.0)
+                ]
+
+                for idx in 0..<min(effect.sparkleCount, seeds.count) {
+                    let (rx, ry, phase, baseRadius) = seeds[idx]
+                    let twinkle = pow(max(0.0, sin(time * 2.8 + phase)), 3.0)
+                    guard twinkle > 0.06 else { continue }
+
+                    let cx = rx * size.width
+                    let cy = ry * size.height
+                    let r = baseRadius * CGFloat(0.6 + 0.6 * twinkle)
+                    let inner = r * 0.22
+
+                    var star = Path()
+                    star.move(to: CGPoint(x: cx, y: cy - r))
+                    star.addLine(to: CGPoint(x: cx + inner, y: cy - inner))
+                    star.addLine(to: CGPoint(x: cx + r, y: cy))
+                    star.addLine(to: CGPoint(x: cx + inner, y: cy + inner))
+                    star.addLine(to: CGPoint(x: cx, y: cy + r))
+                    star.addLine(to: CGPoint(x: cx - inner, y: cy + inner))
+                    star.addLine(to: CGPoint(x: cx - r, y: cy))
+                    star.addLine(to: CGPoint(x: cx - inner, y: cy - inner))
+                    star.closeSubpath()
+
+                    ctx.fill(
+                        star,
+                        with: .color(Color.white.opacity(twinkle * (isDark ? 0.88 : 0.95)))
+                    )
+                }
+            }
+            .blendMode(.plusLighter)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .allowsHitTesting(false)
     }
 }

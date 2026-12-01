@@ -2562,24 +2562,43 @@ extension APIService {
             dlComps.queryItems = [URLQueryItem(name: "result_id", value: decoded.resultID)]
             guard let dlURL = dlComps.url else { return .failure(.invalidConfiguration) }
 
-            var dlReq = URLRequest(url: dlURL)
-            dlReq.httpMethod = "GET"
-            applyAuthHeaders(to: &dlReq, token: token, hwid: hwid)
-            dlReq.timeoutInterval = APIService.mergeTimeout
-            signRequest(&dlReq)
-
-            let (tempDLURL, dlResp) = try await session.download(for: dlReq)
-            defer { try? FileManager.default.removeItem(at: tempDLURL) }
-            guard let dlHTTP = dlResp as? HTTPURLResponse, (200..<300).contains(dlHTTP.statusCode) else {
-                return .failure(.invalidResponse)
-            }
-
             let fm = FileManager.default
-            try? fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if fm.fileExists(atPath: destinationURL.path) {
-                try? fm.removeItem(at: destinationURL)
+            var downloaded = false
+            var lastDLError: APIServiceError = .invalidResponse
+            for attempt in 0..<2 {
+                var dlReq = URLRequest(url: dlURL)
+                dlReq.httpMethod = "GET"
+                applyAuthHeaders(to: &dlReq, token: token, hwid: hwid)
+                dlReq.timeoutInterval = APIService.mergeTimeout
+                signRequest(&dlReq)
+                do {
+                    let (tempDLURL, dlResp) = try await session.download(for: dlReq)
+                    defer { try? fm.removeItem(at: tempDLURL) }
+                    guard let dlHTTP = dlResp as? HTTPURLResponse else {
+                        lastDLError = .invalidResponse
+                        continue
+                    }
+                    guard (200..<300).contains(dlHTTP.statusCode) else {
+                        let errData = (try? Data(contentsOf: tempDLURL, options: .mappedIfSafe)) ?? Data()
+                        let msg = errData.count <= 65_536 ? Self.errorMessage(from: errData) : nil
+                        if dlHTTP.statusCode == 401 { notifyUnauthorized(msg) }
+                        return .failure(.serverRejected(status: dlHTTP.statusCode, message: msg))
+                    }
+                    try? fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    if fm.fileExists(atPath: destinationURL.path) {
+                        try? fm.removeItem(at: destinationURL)
+                    }
+                    try fm.moveItem(at: tempDLURL, to: destinationURL)
+                    downloaded = true
+                    break
+                } catch {
+                    lastDLError = Self.failure(from: error)
+                    if attempt == 0 {
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    }
+                }
             }
-            try fm.moveItem(at: tempDLURL, to: destinationURL)
+            guard downloaded else { return .failure(lastDLError) }
 
             // Verify SHA-256 integrity on disk
             let actualSHA = try Self.sha256HexOfFile(at: destinationURL)

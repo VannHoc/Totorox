@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Compression
 
 // MARK: - Domain Models
 
@@ -201,7 +202,9 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         if relLower.hasPrefix("vanhoc_milo/")
             || relLower.hasPrefix("totorox_mod/")
             || relLower.hasPrefix("vannhoc_mod/")
-            || relLower.contains("kpm_mod_") {
+            || relLower.contains("kpm_mod_")
+            || relLower.contains("mod_by_youtube")
+            || relLower.contains("kham-pha-mobile") {
             return false
         }
         return true
@@ -495,18 +498,10 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             if item.rel.lowercased() == "version.txt", e.uncompressedSize <= 4096 {
                 try handle.seek(toOffset: payloadOff)
                 if let rawV = try handle.read(upToCount: Int(e.compressedSize)) {
-                    let fakeHeader = PatchZipConverter.ZipArchiveEntryHeader(
-                        path: e.filename,
-                        compressionMethod: e.compressionMethod,
-                        crc32: e.crc32,
-                        compressedSize: UInt32(e.compressedSize),
-                        uncompressedSize: UInt32(e.uncompressedSize),
-                        localHeaderOffset: 0,
-                        payloadOffset: 0
-                    )
                     if e.compressionMethod == 0 {
                         versionTxtContent = String(data: rawV, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    } else if let dec = try? PatchZipConverter.shared.extractZipEntry(header: fakeHeader, from: zipURL) {
+                    } else if e.compressionMethod == 8,
+                              let dec = Self.inflateRawDeflate(rawV, expectedSize: Int(e.uncompressedSize)) {
                         versionTxtContent = String(data: dec, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     }
                 }
@@ -667,16 +662,19 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         snapshot: (meta: CachedResourcesSnapshot, fileURL: URL),
         token: String,
         hwid: String,
+        forceUpload: Bool = false,
         progress: @escaping @Sendable (String, Double) -> Void
     ) async throws {
-        progress(AppLanguage.current.text("modupdater.progress.checking_server_cache"), 0.18)
-        let statusRes = await APIService.shared.checkModUpdaterResourcesStatus(
-            sha256: snapshot.meta.sha256,
-            token: token,
-            hwid: hwid
-        )
-        if case .success(let st) = statusRes, st.cached {
-            return
+        if !forceUpload {
+            progress(AppLanguage.current.text("modupdater.progress.checking_server_cache"), 0.18)
+            let statusRes = await APIService.shared.checkModUpdaterResourcesStatus(
+                sha256: snapshot.meta.sha256,
+                token: token,
+                hwid: hwid
+            )
+            if case .success(let st) = statusRes, st.cached {
+                return
+            }
         }
 
         progress(AppLanguage.current.text("modupdater.progress.uploading_resources"), 0.24)
@@ -815,7 +813,7 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         }.value
 
         progress(AppLanguage.current.text("modupdater.progress.inspecting_server"), 0.75)
-        let res = await APIService.shared.inspectOldModOnServer(
+        var res = await APIService.shared.inspectOldModOnServer(
             resourcesSHA256: snapshot.meta.sha256,
             fileURL: slice.uploadFileURL,
             fileName: oldModURL.lastPathComponent,
@@ -823,6 +821,23 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             token: token,
             hwid: hwid
         )
+        if case .failure(.serverRejected(let status, _)) = res, status == 409 {
+            try await ensureSnapshotSyncedOnServer(
+                snapshot: snapshot,
+                token: token,
+                hwid: hwid,
+                forceUpload: true,
+                progress: progress
+            )
+            res = await APIService.shared.inspectOldModOnServer(
+                resourcesSHA256: snapshot.meta.sha256,
+                fileURL: slice.uploadFileURL,
+                fileName: oldModURL.lastPathComponent,
+                inputPassword: inputPassword,
+                token: token,
+                hwid: hwid
+            )
+        }
         switch res {
         case .success(let insp):
             progress(AppLanguage.current.text("merge.progress.done"), 1.0)
@@ -871,7 +886,7 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         let serverZipURL = workDir.appendingPathComponent("server_compiled.zip")
         progress(AppLanguage.current.text("modupdater.progress.updating_on_server"), 0.62)
 
-        let updRes = await APIService.shared.updateOldModOnServer(
+        var updRes = await APIService.shared.updateOldModOnServer(
             resourcesSHA256: snapshot.meta.sha256,
             fileURL: slice.uploadFileURL,
             fileName: oldModURL.lastPathComponent,
@@ -883,6 +898,28 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         ) { idx, total in
             let frac = 0.54 + 0.12 * (Double(idx) / Double(max(total, 1)))
             progress(AppLanguage.current.text("merge.progress.uploading_chunk", idx, total), frac)
+        }
+        if case .failure(.serverRejected(let status, _)) = updRes, status == 409 {
+            try await ensureSnapshotSyncedOnServer(
+                snapshot: snapshot,
+                token: token,
+                hwid: hwid,
+                forceUpload: true,
+                progress: progress
+            )
+            updRes = await APIService.shared.updateOldModOnServer(
+                resourcesSHA256: snapshot.meta.sha256,
+                fileURL: slice.uploadFileURL,
+                fileName: oldModURL.lastPathComponent,
+                optionsJSON: optsJSON,
+                destinationURL: serverZipURL,
+                token: token,
+                hwid: hwid,
+                gateID: gateID
+            ) { idx, total in
+                let frac = 0.54 + 0.12 * (Double(idx) / Double(max(total, 1)))
+                progress(AppLanguage.current.text("merge.progress.uploading_chunk", idx, total), frac)
+            }
         }
 
         let response: ModUpdaterUpdateResponse
@@ -1056,5 +1093,23 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
 
     private static func readU64LE(_ data: Data, _ offset: Int) -> UInt64 {
         UInt64(readU32LE(data, offset)) | (UInt64(readU32LE(data, offset + 4)) << 32)
+    }
+
+    private static func inflateRawDeflate(_ compressed: Data, expectedSize: Int) -> Data? {
+        let cap = max(expectedSize, 4096)
+        var dst = Data(count: cap)
+        let decodedCount = compressed.withUnsafeBytes { srcPtr -> Int in
+            guard let srcBase = srcPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+            return dst.withUnsafeMutableBytes { dstPtr -> Int in
+                guard let dstBase = dstPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                return compression_decode_buffer(
+                    dstBase, cap,
+                    srcBase, compressed.count,
+                    nil, COMPRESSION_ZLIB
+                )
+            }
+        }
+        guard decodedCount > 0 else { return nil }
+        return dst.prefix(decodedCount)
     }
 }
