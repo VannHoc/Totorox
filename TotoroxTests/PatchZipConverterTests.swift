@@ -187,6 +187,28 @@ final class PatchZipConverterTests: XCTestCase {
         ))
     }
 
+    func testAovModMerger_RejectsTauntPathsBeforeLocalStreamingRestore() {
+        for path in [
+            "Resources/1.64.1/AssetBundle/Stone/13215_Stone.assetbundle",
+            "assetbundle/effect/13215_Taunt.assetbundle",
+            "Ages\\Prefab_Hero\\STONE\\ordinary.xml",
+            "Databin/Client/Actor/ResTauntEffectCfg.bytes",
+            "Resources/1.64.1/Databin/PUBLIC/hero.bytes",
+            "Ages/Prefab_Hero/chaofenganniu.xml",
+            "Ages/Prefab_Hero/13215_Stone.xml",
+        ] {
+            XCTAssertTrue(AovModMergerEngine.isForbiddenTauntResourcePath(path), path)
+        }
+        for path in [
+            "Resources/1.64.1/Ages/Prefab_Hero/Stone/13215_ACE.xml",
+            "Stone/19908_ACE",
+            "Resources/1.64.1/AssetBundle/hero/13215.assetbundle",
+            "Resources/1.64.1/Databin/Client/Actor/ResFoilCardPosterCfg.bytes",
+        ] {
+            XCTAssertFalse(AovModMergerEngine.isForbiddenTauntResourcePath(path), path)
+        }
+    }
+
     // MARK: - Merge pipeline input validation
 
     func testMergeModArchives_Rejects3105AndNonZipInputs() async throws {

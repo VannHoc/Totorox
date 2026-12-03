@@ -366,6 +366,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
                     to: targetVersion
                 )
                 let normalizedKey = remapped.lowercased()
+                guard !Self.isForbiddenTauntResourcePath(normalizedKey) else { continue }
 
                 // Loại bỏ các file Databin rác/watermark (< 32 byte, ví dụ 9 byte chữ ký tác giả)
                 // gây crash GameDataMgr và đứng game ở 88%
@@ -592,6 +593,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
                     from: srcVer,
                     to: targetVersion
                 )
+                guard !Self.isForbiddenTauntResourcePath(remapped) else { continue }
                 serverMergedEntries[remapped] = rawData
             }
         }
@@ -674,6 +676,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
             )
 
             for normalizedKey in pathGroups.keys.sorted() {
+                guard !Self.isForbiddenTauntResourcePath(normalizedKey) else { continue }
                 guard !serverMergedKeys.contains(normalizedKey) else { continue }
                 if !serverMergedKeys.isEmpty && (normalizedKey.hasSuffix("heroinfolua.pkg.bytes") || sentToServerKeys.contains(normalizedKey)) {
                     // Server đã xử lý tệp này và chủ động loại bỏ (vd: HeroInfoLua cũ, HeroSkin_1 khi gộp RPack, Databin đã gộp vào Vanhoc_Milo/*, hoặc bundle RPack cấm).
@@ -1081,6 +1084,20 @@ public final class AovModMergerEngine: @unchecked Sendable {
             || unified.hasPrefix("totorox_mod/totorox_mod_")
             || unified.contains("/vannhoc_mod/vannhoc_mod_")
             || unified.hasPrefix("vannhoc_mod/vannhoc_mod_")
+    }
+
+    /// Apply before both server selection and the final local streaming copy.
+    /// ACE has a separate runtime validation contract and is not a taunt asset.
+    public static func isForbiddenTauntResourcePath(_ path: String) -> Bool {
+        let lower = path.replacingOccurrences(of: "\\", with: "/").lowercased()
+        if lower.contains("taunt") || lower.contains("tombstone") || lower.contains("chaofeng")
+            || lower.contains("/databin/public/") || lower.hasPrefix("databin/public/") {
+            return true
+        }
+        let isACE = lower.range(of: #"(?:^|/)stone/[0-9]+_ace(?:\.xml)?$"#, options: .regularExpression) != nil
+        let isStone = lower.split(separator: "/").contains("stone")
+            || lower.range(of: #"(?:^|[/_])stone(?:\.xml)?$"#, options: .regularExpression) != nil
+        return isStone && !isACE
     }
 
     public static func isServerConfigPath(_ relativePath: String) -> Bool {

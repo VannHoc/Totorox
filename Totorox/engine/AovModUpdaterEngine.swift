@@ -755,6 +755,7 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             let rel = String(parts[2])
             let relLow = rel.lowercased()
 
+            guard !AovModMergerEngine.isForbiddenTauntResourcePath(relLow) else { continue }
             if Self.isHeavyBinaryAssetInOldMod(relLow) {
                 manifestObjects.append([
                     "rel": rel,
@@ -967,6 +968,7 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
 
                 var writtenLower = Set<String>()
                 for sPath in serverHeaders.keys.sorted() {
+                    guard !AovModMergerEngine.isForbiddenTauntResourcePath(sPath) else { continue }
                     guard let sh = serverHeaders[sPath] else { continue }
                     writtenLower.insert(sPath.lowercased())
                     try writer.copyRawEntry(
@@ -982,6 +984,7 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
 
                 for rel in repackRels {
                     let cleanRel = rel.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                    guard !AovModMergerEngine.isForbiddenTauntResourcePath(cleanRel) else { continue }
                     let destArc = "Resources/\(targetVer)/\(cleanRel)"
                     guard !writtenLower.contains(destArc.lowercased()),
                           let lh = slice.localHeavyHeadersByRelLower[cleanRel.lowercased()] else {

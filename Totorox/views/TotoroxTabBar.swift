@@ -122,11 +122,10 @@ struct TotoroxTabBar: View {
     }
 
     private func selectedColor(for tab: TotoroxTab) -> Color {
-        guard tab == .catalog else { return TotoroxTheme.textPrimary }
-        guard let palette = activeAuroraPalette else {
-            return TotoroxTheme.mintAccent
+        if tab == .catalog, let palette = activeAuroraPalette {
+            return palette.accent(isDark: themeManagerIsDark)
         }
-        return palette.accent(isDark: themeManagerIsDark)
+        return TotoroxTheme.mintAccent
     }
 
     private var activeAuroraPalette: CatalogScreenPalette? {

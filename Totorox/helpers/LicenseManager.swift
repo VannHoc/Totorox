@@ -367,22 +367,59 @@ final class LicenseManager: ObservableObject {
 
             // Hủy refresh nền (ví dụ từ scenePhase == .active) để tránh gửi request cũ thiếu X-HWID.
             cancelRefresh()
-            defaults.removeObject(forKey: Keys.pendingUDIDClaim)
-            deviceIdentifierSaver(cleanUDID)
-            deviceIdentifier = cleanUDID
-
-            if let currentUser {
-                applyUserProfile(currentUser.withVerifiedUDID(cleanUDID))
-            }
 
             if !authToken.isEmpty {
-                await refresh()
-            }
+                let pendingClaim = (defaults.string(forKey: Keys.pendingUDIDClaim) ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !pendingClaim.isEmpty else {
+                    udidVerificationAlert = UDIDVerificationAlert(
+                        title: lang.text("udid.verify.alert.error_title"),
+                        message: lang.text("udid.verify.alert.invalid")
+                    )
+                    return
+                }
 
-            udidVerificationAlert = UDIDVerificationAlert(
-                title: lang.text("udid.verify.alert.success_title"),
-                message: lang.text("udid.verify.alert.success_fmt", cleanUDID)
-            )
+                switch await api.claimDeviceUDID(
+                    claim: pendingClaim,
+                    token: authToken,
+                    hwid: deviceIdentifier
+                ) {
+                case .success(let claimedUDID?) where !claimedUDID.isEmpty:
+                    defaults.removeObject(forKey: Keys.pendingUDIDClaim)
+                    deviceIdentifierSaver(claimedUDID)
+                    deviceIdentifier = claimedUDID
+
+                    if let currentUser {
+                        applyUserProfile(currentUser.withVerifiedUDID(claimedUDID))
+                    }
+
+                    await refresh()
+
+                    udidVerificationAlert = UDIDVerificationAlert(
+                        title: lang.text("udid.verify.alert.success_title"),
+                        message: lang.text("udid.verify.alert.success_fmt", claimedUDID)
+                    )
+                case .success:
+                    udidVerificationAlert = UDIDVerificationAlert(
+                        title: lang.text("udid.verify.alert.error_title"),
+                        message: lang.text("udid.verify.alert.invalid")
+                    )
+                case .failure(let error):
+                    udidVerificationAlert = UDIDVerificationAlert(
+                        title: lang.text("udid.verify.alert.error_title"),
+                        message: error.localizedDescription
+                    )
+                }
+            } else {
+                defaults.removeObject(forKey: Keys.pendingUDIDClaim)
+                deviceIdentifierSaver(cleanUDID)
+                deviceIdentifier = cleanUDID
+
+                udidVerificationAlert = UDIDVerificationAlert(
+                    title: lang.text("udid.verify.alert.success_title"),
+                    message: lang.text("udid.verify.alert.success_fmt", cleanUDID)
+                )
+            }
         case "conflict":
             udidVerificationAlert = UDIDVerificationAlert(
                 title: lang.text("udid.verify.alert.error_title"),

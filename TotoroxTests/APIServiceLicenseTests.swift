@@ -495,11 +495,25 @@ final class APIServiceLicenseTests: XCTestCase {
         XCTAssertFalse(manager.isDeviceVerified)
         XCTAssertNotNil(manager.udidVerificationAlert)
 
-        // Successful OTA verification callback updates savedUDID + currentUser immediately and triggers refresh
-        StubURLProtocol.handler = { _ in
-            StubURLProtocol.Stub(
+        // Successful OTA verification callback claims UDID on server first, then refreshes /auth/me
+        XCTAssertNotNil(manager.prepareDeviceProfileURL())
+        var claimed = false
+        StubURLProtocol.handler = { request in
+            if request.url?.path == "/api/v1/device/claim" {
+                claimed = true
+                return StubURLProtocol.Stub(
+                    statusCode: 200,
+                    body: #"""
+                    {
+                      "ok": true,
+                      "udid": "00008110-001C12345678901E"
+                    }
+                    """#
+                )
+            }
+            return StubURLProtocol.Stub(
                 statusCode: 200,
-                body: #"""
+                body: """
                 {
                   "ok": true,
                   "user": {
@@ -510,14 +524,15 @@ final class APIServiceLicenseTests: XCTestCase {
                     "used_count": 2,
                     "remaining_uses": 3,
                     "has_active_plan": true,
-                    "udid": "00008110-001C12345678901E",
-                    "is_udid_verified": true
+                    "udid": \(claimed ? "\"00008110-001C12345678901E\"" : "null"),
+                    "is_udid_verified": \(claimed ? "true" : "false")
                   }
                 }
-                """#
+                """
             )
         }
         await manager.handleUDIDVerificationCallback(udid: "00008110-001C12345678901E", status: "ok")
+        XCTAssertTrue(claimed, "Phải gọi /api/v1/device/claim trước khi refresh /auth/me")
         XCTAssertEqual(StubURLProtocol.lastRequest?.value(forHTTPHeaderField: "X-HWID"), "00008110-001C12345678901E")
         XCTAssertEqual(savedUDID, "00008110-001C12345678901E")
         XCTAssertEqual(manager.deviceIdentifier, "00008110-001C12345678901E")
