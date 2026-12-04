@@ -29,21 +29,22 @@ struct ContentView: View {
     }
 
     private var activeFullScreenPalette: CatalogScreenPalette? {
-        if navCoordinator.selectedTab == .merge {
-            return .blazingGold
-        }
-        if navCoordinator.selectedTab == .catalog {
-            switch navCoordinator.catalogRoute {
-            case .aovModSkin:
-                return .crimsonRed
-            case .aovMerge:
-                return .blazingGold
-            case .subFeature(let game, let feature) where game == .aov && feature == .hokSkin:
-                return .royalViolet
-            default:
-                return nil
-            }
-        }
+        // Tạm tắt hiệu ứng aurora để giữ giao diện 3.x; mở lại khi lên 4.0:
+        // if navCoordinator.selectedTab == .merge {
+        //     return .blazingGold
+        // }
+        // if navCoordinator.selectedTab == .catalog {
+        //     switch navCoordinator.catalogRoute {
+        //     case .aovModSkin:
+        //         return .crimsonRed
+        //     case .aovMerge:
+        //         return .blazingGold
+        //     case .subFeature(let game, let feature) where game == .aov && feature == .hokSkin:
+        //         return .royalViolet
+        //     default:
+        //         return nil
+        //     }
+        // }
         return nil
     }
 
@@ -88,7 +89,7 @@ struct ContentView: View {
                 case .patch:
                     PatchConverterView()
                 case .catalog, .merge:
-                    CatalogView()
+                    MergeFileView()
                 case .mods:
                     // Kho Mod đang để ở trạng thái nháp trên bản 3.0, fallback về Đè file.
                     OverwriteFileView()

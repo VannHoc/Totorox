@@ -8,7 +8,7 @@ enum TotoroxTab: Int, CaseIterable, Identifiable {
     case mods = 4
     case catalog = 5
 
-    static let visibleTabs: [TotoroxTab] = [.overwrite, .folders, .patch, .catalog]
+    static let visibleTabs: [TotoroxTab] = [.overwrite, .folders, .patch, .merge]
 
     var id: Int { rawValue }
 

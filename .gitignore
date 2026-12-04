@@ -22,9 +22,10 @@ Totorox-Backend/
 Totorox-Mod-Studio/
 MOD_SKIN_ANALYSIS_REPORT.md
 HANDOFF_TO_NEW_AGENT.md
+SGK_Totorox_ProMax.md
 AGENTS.md
 .cursorrules
-TOTOROX_3.0_PROGRESS.md
+TOTOROX_4.0_PROGRESS.md
 WORSE_QUERY_INTEGRATION_PLAN.md
 WORSE_QUERY_PROGRESS.md
 scripts/
@@ -33,6 +34,7 @@ probe_game_global_metadata.py
 *.db
 __pycache__/
 *.pyc
+Rà soát toàn bộ hệ thống.md
 
 # Local debris (not part of the build)
 Totorox-engine-jgdecrypted.txt
