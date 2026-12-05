@@ -60,6 +60,9 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: TotoroxTests
+      - path: toto_v1/testvectors
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Totorox
     settings:

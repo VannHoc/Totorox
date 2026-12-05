@@ -54,3 +54,16 @@ main.py
 # Local-only HOK mod tools, source assets, builds, and analysis
 /HOK/
 /analysis_hok/
+
+# .toto keys, private seeds & Python reference/spec (keep toto_v1/testvectors for XCTest CI)
+TOTO_SPEC_v1.md
+toto_v1/*.py
+toto_v1/*.md
+toto_v1/__pycache__/
+*ed25519_seed*
+*toto_ed25519*
+*.pem
+*.key
+*.hex
+.env
+.env.*

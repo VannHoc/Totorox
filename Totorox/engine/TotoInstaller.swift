@@ -1,0 +1,366 @@
+import Darwin
+import Foundation
+
+public enum TotoRecoverOutcome: String, Equatable, Sendable {
+    case none
+    case cleaned
+    case rolledBack = "rolled_back"
+    case finalized
+}
+
+public typealias TotoContainerAccessGrantor = (_ containerPath: String, _ requireWrite: Bool) -> Int64
+public typealias TotoFileMover = (_ source: URL, _ destination: URL) throws -> Void
+
+/// Bộ cài đặt `.toto` v1 (Phương án B+):
+/// - Toàn bộ logic staging / backup / journal / rollback tuân thủ Mục 10 của `TOTO_SPEC_v1.md`.
+/// - Mọi thao tác chạm tới container của app đích đều đi qua `ContainerStore.grantContainerAccess`.
+public enum TotoInstaller {
+    private static let journalFilename = "install_journal.json"
+    private static let freeSpaceMarginBytes: UInt64 = 16 * 1024 * 1024
+
+    public static let defaultGrantAccess: TotoContainerAccessGrantor = { path, requireWrite in
+        ContainerStore.grantContainerAccess(path, requireWrite: requireWrite)
+    }
+
+    private struct InstallJournal: Codable {
+        let state: String
+        let base: String?
+        let replaceDirs: [String]?
+        let backups: [String]?
+        let createdFiles: [String]?
+        let createdDirs: [String]?
+    }
+
+    public static let defaultMoveFile: TotoFileMover = { source, destination in
+        let fm = FileManager.default
+        try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if Darwin.rename(source.path, destination.path) == 0 {
+            return
+        }
+        let err = errno
+        if err != EXDEV {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(err), userInfo: [
+                NSLocalizedDescriptionKey: "rename failed: \(String(cString: strerror(err)))"
+            ])
+        }
+        let tmp = destination.deletingLastPathComponent().appendingPathComponent(destination.lastPathComponent + ".toto_tmp")
+        try? fm.removeItem(at: tmp)
+        try fm.copyItem(at: source, to: tmp)
+        if Darwin.rename(tmp.path, destination.path) != 0 {
+            let err2 = errno
+            try? fm.removeItem(at: tmp)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(err2), userInfo: [
+                NSLocalizedDescriptionKey: "cross-volume replace failed: \(String(cString: strerror(err2)))"
+            ])
+        }
+        try fm.removeItem(at: source)
+    }
+
+    // MARK: - Journal & Filesystem Helpers
+
+    private static func writeJournal(_ journal: InstallJournal, in workDir: URL) throws {
+        let fm = FileManager.default
+        let tmpURL = workDir.appendingPathComponent(journalFilename + ".tmp")
+        let finalURL = workDir.appendingPathComponent(journalFilename)
+        let data = try JSONEncoder().encode(journal)
+        try? fm.removeItem(at: tmpURL)
+        fm.createFile(atPath: tmpURL.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: tmpURL)
+        do {
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+            try handle.close()
+        } catch {
+            try? handle.close()
+            try? fm.removeItem(at: tmpURL)
+            throw error
+        }
+        if Darwin.rename(tmpURL.path, finalURL.path) != 0 {
+            let err = errno
+            try? fm.removeItem(at: tmpURL)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(err), userInfo: [
+                NSLocalizedDescriptionKey: "journal rename failed: \(String(cString: strerror(err)))"
+            ])
+        }
+    }
+
+    private static func readJournal(in workDir: URL) throws -> InstallJournal? {
+        let url = workDir.appendingPathComponent(journalFilename)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+            return try JSONDecoder().decode(InstallJournal.self, from: data)
+        } catch {
+            throw TotoError(.badJournal, "corrupted install_journal.json: \(error.localizedDescription)")
+        }
+    }
+
+    private static func cleanup(workDir: URL) {
+        let fm = FileManager.default
+        try? fm.removeItem(at: workDir.appendingPathComponent("staging"))
+        try? fm.removeItem(at: workDir.appendingPathComponent("backup"))
+        try? fm.removeItem(at: workDir.appendingPathComponent(journalFilename))
+        try? fm.removeItem(at: workDir.appendingPathComponent(journalFilename + ".tmp"))
+    }
+
+    private static func isInside(_ rel: String, dirs: [String]) -> Bool {
+        dirs.contains { rel == $0 || rel.hasPrefix($0 + "/") }
+    }
+
+    private static func baseURL(for reader: TotoReader, destRoot: URL) -> URL {
+        let anchor = reader.manifest.target.rootAnchor
+        if anchor == .containerRoot {
+            return destRoot
+        }
+        var url = destRoot
+        for seg in anchor.rawValue.split(separator: "/") {
+            url.appendPathComponent(String(seg))
+        }
+        return url
+    }
+
+    private static func availableFreeBytes(at url: URL) -> UInt64? {
+        if let vals = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) {
+            if let important = vals.volumeAvailableCapacityForImportantUsage, important > 0 {
+                return UInt64(important)
+            }
+            if let cap = vals.volumeAvailableCapacity, cap > 0 {
+                return UInt64(cap)
+            }
+        }
+        if let attrs = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
+           let num = attrs[.systemFreeSize] as? NSNumber {
+            return num.uint64Value
+        }
+        return nil
+    }
+
+    private static func copyItemEnsuringParent(from src: URL, to dst: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.removeItem(at: dst)
+        try fm.copyItem(at: src, to: dst)
+    }
+
+    private static func lexists(_ url: URL) -> Bool {
+        var st = stat()
+        return lstat(url.path, &st) == 0
+    }
+
+    // MARK: - Public Install & Recover (Spec Section 10)
+
+    /// Chạy lúc mở app: dọn dẹp hoặc rollback bản cài bị ngắt giữa chừng.
+    @discardableResult
+    public static func recover(
+        workDir: URL,
+        grantAccess: TotoContainerAccessGrantor = defaultGrantAccess
+    ) throws -> TotoRecoverOutcome {
+        let fm = FileManager.default
+        let resolvedWork = workDir.standardizedFileURL
+        guard let journal = try readJournal(in: resolvedWork) else {
+            try? fm.removeItem(at: resolvedWork.appendingPathComponent("staging"))
+            try? fm.removeItem(at: resolvedWork.appendingPathComponent("backup"))
+            return .none
+        }
+
+        switch journal.state {
+        case "staging":
+            cleanup(workDir: resolvedWork)
+            return .cleaned
+        case "committed":
+            cleanup(workDir: resolvedWork)
+            return .finalized
+        case "applying":
+            break
+        default:
+            throw TotoError(.badJournal, "unknown journal state '\(journal.state)'")
+        }
+
+        guard let basePath = journal.base else {
+            throw TotoError(.badJournal, "missing base path in applying journal")
+        }
+        _ = grantAccess(basePath, true)
+
+        let base = URL(fileURLWithPath: basePath)
+        let backup = resolvedWork.appendingPathComponent("backup")
+
+        for rel in (journal.replaceDirs ?? []) {
+            let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+            try? fm.removeItem(at: tgt)
+            let src = try TotoValidator.safeJoin(base: backup.appendingPathComponent("replace"), relativePath: rel)
+            if lexists(src) {
+                try copyItemEnsuringParent(from: src, to: tgt)
+            }
+        }
+
+        for rel in (journal.backups ?? []) {
+            let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+            try? fm.removeItem(at: tgt)
+            let src = try TotoValidator.safeJoin(base: backup.appendingPathComponent("files"), relativePath: rel)
+            if lexists(src) {
+                try copyItemEnsuringParent(from: src, to: tgt)
+            }
+        }
+
+        for rel in (journal.createdFiles ?? []) {
+            let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+            if lexists(tgt) {
+                try? fm.removeItem(at: tgt)
+            }
+        }
+
+        // Xóa các thư mục mới tạo (từ sâu nhất lên nông nhất, chỉ xóa nếu rỗng).
+        for rel in (journal.createdDirs ?? []) {
+            let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+            _ = Darwin.rmdir(tgt.path)
+        }
+
+        cleanup(workDir: resolvedWork)
+        return .rolledBack
+    }
+
+    /// Cài đặt gói `.toto` qua staging -> backup -> applying -> committed.
+    public static func install(
+        reader: TotoReader,
+        destRoot: URL,
+        workDir: URL,
+        grantAccess: TotoContainerAccessGrantor = defaultGrantAccess,
+        moveFile: TotoFileMover = defaultMoveFile
+    ) throws {
+        let fm = FileManager.default
+        let resolvedDest = destRoot.standardizedFileURL
+        let resolvedWork = workDir.standardizedFileURL
+        try fm.createDirectory(at: resolvedWork, withIntermediateDirectories: true)
+
+        if fm.fileExists(atPath: resolvedWork.appendingPathComponent(journalFilename).path) {
+            throw TotoError(.recoverNeeded, "a previous install was not recovered; call recover() first")
+        }
+
+        if let freeBytes = availableFreeBytes(at: resolvedWork),
+           freeBytes < reader.totalRawSize + freeSpaceMarginBytes {
+            throw TotoError(.noSpace, "not enough free disk space")
+        }
+
+        let base = baseURL(for: reader, destRoot: resolvedDest)
+        _ = grantAccess(resolvedDest.path, true)
+
+        let staging = resolvedWork.appendingPathComponent("staging")
+        let backup = resolvedWork.appendingPathComponent("backup")
+        let replaceDirs = reader.manifest.target.replaceDirs
+
+        try writeJournal(
+            InstallJournal(state: "staging", base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
+            in: resolvedWork
+        )
+
+        do {
+            let res = try reader.extract(to: staging)
+
+            let touched = (res.files + res.deletes).filter { !isInside($0, dirs: replaceDirs) }
+            var backups: [String] = []
+            var createdFiles: [String] = []
+            var createdDirsSet: Set<String> = []
+
+            for rel in replaceDirs {
+                let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+                if lexists(tgt) {
+                    let dst = try TotoValidator.safeJoin(base: backup.appendingPathComponent("replace"), relativePath: rel)
+                    try copyItemEnsuringParent(from: tgt, to: dst)
+                }
+            }
+
+            for rel in touched {
+                let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+                if lexists(tgt) {
+                    let dst = try TotoValidator.safeJoin(base: backup.appendingPathComponent("files"), relativePath: rel)
+                    try copyItemEnsuringParent(from: tgt, to: dst)
+                    backups.append(rel)
+                }
+            }
+
+            for rel in res.files where !isInside(rel, dirs: replaceDirs) {
+                let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+                if !lexists(tgt) {
+                    createdFiles.append(rel)
+                }
+            }
+
+            var dirCandidates = Set(res.mkdirs)
+            for fileRel in res.files {
+                if let slashIdx = fileRel.lastIndex(of: "/") {
+                    dirCandidates.insert(String(fileRel[..<slashIdx]))
+                }
+            }
+            for candidate in dirCandidates {
+                var cur = candidate
+                while !cur.isEmpty {
+                    let tgt = try TotoValidator.safeJoin(base: base, relativePath: cur)
+                    if lexists(tgt) || isInside(cur, dirs: replaceDirs) {
+                        break
+                    }
+                    createdDirsSet.insert(cur)
+                    if let slash = cur.lastIndex(of: "/") {
+                        cur = String(cur[..<slash])
+                    } else {
+                        cur = ""
+                    }
+                }
+            }
+
+            let createdDirs = createdDirsSet.sorted { a, b in
+                let da = a.filter { $0 == "/" }.count
+                let db = b.filter { $0 == "/" }.count
+                if da != db { return da > db }
+                return a < b
+            }
+
+            try writeJournal(
+                InstallJournal(
+                    state: "applying",
+                    base: base.path,
+                    replaceDirs: replaceDirs,
+                    backups: backups,
+                    createdFiles: createdFiles,
+                    createdDirs: createdDirs
+                ),
+                in: resolvedWork
+            )
+
+            // Áp dụng từng bước vào app đích
+            for rel in replaceDirs {
+                let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+                try? fm.removeItem(at: tgt)
+            }
+            for rel in res.deletes {
+                let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+                try? fm.removeItem(at: tgt)
+            }
+            for rel in res.mkdirs {
+                let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+                try fm.createDirectory(at: tgt, withIntermediateDirectories: true)
+            }
+            for rel in res.files {
+                let src = try TotoValidator.safeJoin(base: staging, relativePath: rel)
+                let dst = try TotoValidator.safeJoin(base: base, relativePath: rel)
+                try moveFile(src, dst)
+            }
+
+            try writeJournal(
+                InstallJournal(state: "committed", base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
+                in: resolvedWork
+            )
+        } catch {
+            if let j = try? readJournal(in: resolvedWork), j.state == "applying" {
+                _ = try? recover(workDir: resolvedWork, grantAccess: grantAccess)
+            } else {
+                cleanup(workDir: resolvedWork)
+            }
+            throw error
+        }
+
+        cleanup(workDir: resolvedWork)
+    }
+}

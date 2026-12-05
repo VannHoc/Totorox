@@ -1,0 +1,90 @@
+{
+  "neg_bad_header_crc.toto": {
+    "code": "bad_header_crc",
+    "stage": "open"
+  },
+  "neg_bad_magic.toto": {
+    "code": "bad_magic",
+    "stage": "open"
+  },
+  "neg_bad_signature.toto": {
+    "code": "bad_signature",
+    "stage": "open"
+  },
+  "neg_chunk_bitflip.toto": {
+    "code": "auth_failed",
+    "stage": "extract"
+  },
+  "neg_chunk_reordered.toto": {
+    "code": "auth_failed",
+    "stage": "extract"
+  },
+  "neg_dup_case.toto": {
+    "code": "bad_path",
+    "stage": "open"
+  },
+  "neg_future_version.toto": {
+    "code": "unsupported_version",
+    "stage": "open"
+  },
+  "neg_gap_offset.toto": {
+    "code": "bad_toc",
+    "stage": "open"
+  },
+  "neg_hash_mismatch.toto": {
+    "code": "hash_mismatch",
+    "stage": "extract"
+  },
+  "neg_manifest_too_big.toto": {
+    "code": "limit_exceeded",
+    "stage": "open"
+  },
+  "neg_path_absolute.toto": {
+    "code": "bad_path",
+    "stage": "open"
+  },
+  "neg_path_backslash.toto": {
+    "code": "bad_path",
+    "stage": "open"
+  },
+  "neg_path_traversal.toto": {
+    "code": "bad_path",
+    "stage": "open"
+  },
+  "neg_server_key_flag.toto": {
+    "code": "unsupported_feature",
+    "stage": "open"
+  },
+  "neg_sig_stripped.toto": {
+    "code": "policy_denied",
+    "stage": "policy"
+  },
+  "neg_trailing_garbage.toto": {
+    "code": "size_mismatch",
+    "stage": "open"
+  },
+  "neg_truncated.toto": {
+    "code": "size_mismatch",
+    "stage": "open"
+  },
+  "neg_unknown_flag.toto": {
+    "code": "unsupported_feature",
+    "stage": "open"
+  },
+  "neg_wildcard_untrusted.toto": {
+    "code": "policy_denied",
+    "stage": "policy"
+  },
+  "v1_encrypted.toto": {
+    "code": null,
+    "stage": "ok"
+  },
+  "v1_full.toto": {
+    "code": null,
+    "stage": "ok"
+  },
+  "v1_plain.toto": {
+    "code": null,
+    "stage": "ok"
+  }
+}
