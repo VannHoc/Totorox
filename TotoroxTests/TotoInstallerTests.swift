@@ -541,6 +541,19 @@ final class TotoInstallerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: wApply.appendingPathComponent("backup").path))
     }
 
+    func testResolveAccessDecisionTable() {
+        let handles: [Int64] = [0, 5, -1, -2, -6, -13]
+        for h in handles {
+            if h >= 0 {
+                XCTAssertEqual(TotoInstaller.resolveAccess(grantHandle: h, verifiedOK: true), h)
+                XCTAssertEqual(TotoInstaller.resolveAccess(grantHandle: h, verifiedOK: false), h)
+            } else {
+                XCTAssertEqual(TotoInstaller.resolveAccess(grantHandle: h, verifiedOK: true), 0)
+                XCTAssertEqual(TotoInstaller.resolveAccess(grantHandle: h, verifiedOK: false), -1)
+            }
+        }
+    }
+
     // MARK: - (8) Rollback removes newly created files & empty dirs, preserves non-empty dirs
 
     func testRollbackRemovesCreatedFilesAndEmptyDirsWhileKeepingNonEmptyParent() throws {

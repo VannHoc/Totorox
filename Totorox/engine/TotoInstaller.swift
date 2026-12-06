@@ -21,7 +21,20 @@ public enum TotoInstaller {
     private static let freeSpaceMarginBytes: UInt64 = 16 * 1024 * 1024
 
     public static let defaultGrantAccess: TotoContainerAccessGrantor = { path, requireWrite in
-        ContainerStore.grantContainerAccess(path, requireWrite: requireWrite)
+        _ = ContainerStore.ensureContainerAccess(for: path, requireWrite: requireWrite)
+        let h = ContainerStore.grantContainerAccess(path, requireWrite: requireWrite)
+        if h >= 0 {
+            return resolveAccess(grantHandle: h, verifiedOK: true)
+        }
+        let verifiedOK = SandboxGrantRouter.verifyAccess(path: path, requireWrite: requireWrite) == 0
+        return resolveAccess(grantHandle: h, verifiedOK: verifiedOK)
+    }
+
+    public static func resolveAccess(grantHandle: Int64, verifiedOK: Bool) -> Int64 {
+        if grantHandle >= 0 {
+            return grantHandle
+        }
+        return verifiedOK ? 0 : -1
     }
 
     public static let defaultAvailableFreeBytes: TotoAvailableFreeBytesProvider = { url in
