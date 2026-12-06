@@ -161,7 +161,9 @@ public enum TotoInstaller {
     private static func copyItemEnsuringParent(from src: URL, to dst: URL) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? fm.removeItem(at: dst)
+        if lexists(dst) {
+            try fm.removeItem(at: dst)
+        }
         try fm.copyItem(at: src, to: dst)
     }
 
@@ -235,7 +237,9 @@ public enum TotoInstaller {
 
         for rel in (journal.replaceDirs ?? []) {
             let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-            try? fm.removeItem(at: tgt)
+            if lexists(tgt) {
+                try fm.removeItem(at: tgt)
+            }
             let src = try TotoValidator.safeJoin(base: backup.appendingPathComponent("replace"), relativePath: rel)
             if lexists(src) {
                 try copyItemEnsuringParent(from: src, to: tgt)
@@ -244,11 +248,14 @@ public enum TotoInstaller {
 
         for rel in (journal.backups ?? []) {
             let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-            try? fm.removeItem(at: tgt)
-            let src = try TotoValidator.safeJoin(base: backup.appendingPathComponent("files"), relativePath: rel)
-            if lexists(src) {
-                try copyItemEnsuringParent(from: src, to: tgt)
+            if lexists(tgt) {
+                try fm.removeItem(at: tgt)
             }
+            let src = try TotoValidator.safeJoin(base: backup.appendingPathComponent("files"), relativePath: rel)
+            guard lexists(src) else {
+                throw TotoError(.badJournal, "missing backup item for '\(rel)'")
+            }
+            try copyItemEnsuringParent(from: src, to: tgt)
         }
 
         for rel in (journal.createdFiles ?? []) {
