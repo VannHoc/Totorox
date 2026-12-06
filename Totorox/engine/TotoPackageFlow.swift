@@ -1,0 +1,362 @@
+import Foundation
+import UIKit
+
+/// Danh sách Bundle ID trò chơi được app chính thức hỗ trợ cho gói `.toto` chưa ký.
+public enum TotoAppWhitelist {
+    public static let defaultAllowedBundleIDs: Set<String> = [
+        // Liên Quân Mobile / Arena of Valor
+        "com.garena.game.kgvn",
+        "com.garena.game.kgvn.vn",
+        "com.garena.game.kgtw",
+        "com.garena.game.kgth",
+        "com.garena.game.kgid",
+        "com.ngame.allstar.eu",
+        "com.tencent.ngame.ch",
+        "com.tencent.ngjp",
+        // PUBG Mobile
+        "com.vng.pubgmobile",
+        "com.tencent.ig",
+        // Free Fire
+        "com.dts.freefireth",
+        "com.dts.freefiremax"
+    ]
+}
+
+/// Ánh xạ toàn bộ mã lỗi `.toto` sang thông báo đa ngôn ngữ (`vi`, `en`, `zh-Hans`).
+enum TotoLocalizedErrors {
+    static func localizationKey(for code: TotoErrorCode) -> String {
+        "toto.error.\(code.rawValue)"
+    }
+
+    static func localizedMessage(for error: Error, language: AppLanguage = .current) -> String {
+        if let totoError = error as? TotoError {
+            if totoError.errorCode == .policyDenied {
+                if totoError.message.contains("unsigned/untrusted") {
+                    return language.text("toto.error.policy_untrusted_risky")
+                }
+                if totoError.message.contains("whitelist") {
+                    return language.text("toto.error.policy_not_whitelisted")
+                }
+            }
+            return language.text(localizationKey(for: totoError.errorCode))
+        }
+        return error.localizedDescription
+    }
+
+    static func localizedRiskReason(_ rawReason: String, language: AppLanguage = .current) -> String {
+        switch rawReason {
+        case "wildcard bundle_ids ('*')":
+            return language.text("toto.risk.wildcard_bundle")
+        case "ContainerRoot anchor":
+            return language.text("toto.risk.container_root")
+        case "replace_dir install mode":
+            return language.text("toto.risk.replace_dir")
+        case "delete operations":
+            return language.text("toto.risk.delete_ops")
+        default:
+            return rawReason
+        }
+    }
+}
+
+/// Thông tin xem trước an toàn của gói `.toto` (chỉ đọc header + manifest + TOC).
+public struct TotoPackageSummary: Equatable, Sendable {
+    public let packageName: String
+    public let author: String
+    public let createdAt: String
+    public let bundleIDs: [String]
+    public let fileCount: Int
+    public let mkdirCount: Int
+    public let deleteCount: Int
+    public let totalRawSize: UInt64
+    public let trusted: Bool
+    public let signedFlag: Bool
+    public let usesZstd: Bool
+    public let headerEncrypted: Bool
+    public let rootAnchor: TotoRootAnchor
+    public let installMode: TotoInstallMode
+    public let replaceDirs: [String]
+
+    public var isPlainV1Supported: Bool {
+        !headerEncrypted && !usesZstd
+    }
+
+    public var autoTargetBundleID: String? {
+        bundleIDs.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0 != "*" })
+    }
+
+    func unsupportedMessage(language: AppLanguage = .current) -> String? {
+        if headerEncrypted {
+            return language.text("toto.error.unsupported_encrypted")
+        }
+        if usesZstd {
+            return language.text("toto.error.unsupported_zstd")
+        }
+        return nil
+    }
+}
+
+/// Kết quả đánh giá chính sách tin cậy trước khi ghi vào container đích.
+public enum TotoPolicyAssessment: Equatable {
+    case ready(TotoPolicyDecision)
+    case requiresConfirmation(reasons: [String])
+    case denied(message: String)
+    case unsupportedVersionFeature(message: String)
+}
+
+/// Model đọc xem trước `.toto` dạng streaming và đánh giá chính sách cài đặt.
+public enum TotoPreviewModel {
+    public static func summary(from reader: TotoReader) -> TotoPackageSummary {
+        var fileCount = 0
+        var mkdirCount = 0
+        var deleteCount = 0
+        var usesZstd = false
+
+        for entry in reader.entries {
+            switch entry.op {
+            case .put:
+                fileCount += 1
+            case .mkdir:
+                mkdirCount += 1
+            case .delete:
+                deleteCount += 1
+            }
+            if entry.compression == .zstd {
+                usesZstd = true
+            }
+        }
+
+        return TotoPackageSummary(
+            packageName: reader.manifest.meta.name,
+            author: reader.manifest.meta.author,
+            createdAt: reader.manifest.meta.createdAt,
+            bundleIDs: reader.manifest.target.bundleIDs,
+            fileCount: fileCount,
+            mkdirCount: mkdirCount,
+            deleteCount: deleteCount,
+            totalRawSize: reader.totalRawSize,
+            trusted: reader.trusted,
+            signedFlag: reader.header.isSigned,
+            usesZstd: usesZstd,
+            headerEncrypted: reader.header.isEncrypted,
+            rootAnchor: reader.manifest.target.rootAnchor,
+            installMode: reader.manifest.target.installMode,
+            replaceDirs: reader.manifest.target.replaceDirs
+        )
+    }
+
+    public static func inspect(
+        url: URL,
+        trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys
+    ) throws -> TotoPackageSummary {
+        let reader = try TotoReader.open(url: url, key: nil, trustedPublicKeys: trustedPublicKeys)
+        defer { reader.close() }
+        return summary(from: reader)
+    }
+
+    static func evaluatePolicy(
+        reader: TotoReader,
+        targetBundleID: String,
+        allowedBundleIDs: Set<String> = TotoAppWhitelist.defaultAllowedBundleIDs,
+        language: AppLanguage = .current
+    ) -> TotoPolicyAssessment {
+        let pkgSummary = summary(from: reader)
+        if let unsupported = pkgSummary.unsupportedMessage(language: language) {
+            return .unsupportedVersionFeature(message: unsupported)
+        }
+        do {
+            let decision = try TotoPolicy.check(
+                reader: reader,
+                targetBundleID: targetBundleID,
+                allowedBundleIDs: allowedBundleIDs
+            )
+            if decision.needsConfirmation.isEmpty {
+                return .ready(decision)
+            }
+            let localizedReasons = decision.needsConfirmation.map {
+                TotoLocalizedErrors.localizedRiskReason($0, language: language)
+            }
+            return .requiresConfirmation(reasons: localizedReasons)
+        } catch {
+            return .denied(message: TotoLocalizedErrors.localizedMessage(for: error, language: language))
+        }
+    }
+
+    static func evaluatePolicy(
+        summary: TotoPackageSummary,
+        targetBundleID: String,
+        allowedBundleIDs: Set<String> = TotoAppWhitelist.defaultAllowedBundleIDs,
+        language: AppLanguage = .current
+    ) -> TotoPolicyAssessment {
+        if let unsupported = summary.unsupportedMessage(language: language) {
+            return .unsupportedVersionFeature(message: unsupported)
+        }
+
+        let wildcard = summary.bundleIDs.contains("*")
+        if !wildcard && !summary.bundleIDs.contains(targetBundleID) {
+            return .denied(message: language.text("toto.error.policy_denied"))
+        }
+
+        let risky: [(String, Bool)] = [
+            ("wildcard bundle_ids ('*')", wildcard),
+            ("ContainerRoot anchor", summary.rootAnchor == .containerRoot),
+            ("replace_dir install mode", summary.installMode == .replaceDir),
+            ("delete operations", summary.deleteCount > 0)
+        ]
+
+        if !summary.trusted {
+            if risky.contains(where: { $0.1 }) {
+                return .denied(message: language.text("toto.error.policy_untrusted_risky"))
+            }
+            guard allowedBundleIDs.contains(targetBundleID) else {
+                return .denied(message: language.text("toto.error.policy_not_whitelisted"))
+            }
+            return .ready(TotoPolicyDecision(needsConfirmation: []))
+        }
+
+        let activeRawReasons = risky.compactMap { $0.1 ? $0.0 : nil }
+        if activeRawReasons.isEmpty {
+            return .ready(TotoPolicyDecision(needsConfirmation: []))
+        }
+        let localizedReasons = activeRawReasons.map {
+            TotoLocalizedErrors.localizedRiskReason($0, language: language)
+        }
+        return .requiresConfirmation(reasons: localizedReasons)
+    }
+}
+
+/// Quản lý thư mục làm việc ổn định cho staging/backup/journal của `.toto`.
+/// Bắt buộc đặt dưới `Library/Application Support`, không bao giờ dùng `tmp` hay `Caches`.
+public enum TotoInstallWorkDir {
+    public static let rootFolderName = "Totorox"
+    public static let workFolderName = "TotoInstallWork"
+
+    public static func resolveURL(fileManager: FileManager = .default) throws -> URL {
+        guard let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            throw TotoError(.badJournal, "cannot locate Application Support directory")
+        }
+        var workDir = appSupport
+            .appendingPathComponent(rootFolderName, isDirectory: true)
+            .appendingPathComponent(workFolderName, isDirectory: true)
+        try fileManager.createDirectory(at: workDir, withIntermediateDirectories: true)
+
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? workDir.setResourceValues(values)
+
+        return workDir
+    }
+}
+
+/// Điều phối khôi phục lúc khởi động và cài đặt `.toto` an toàn trên nền không khóa UI.
+@MainActor
+final class TotoInstallCoordinator: ObservableObject {
+    static let shared = TotoInstallCoordinator()
+
+    @Published var startupRollbackNotice: String? = nil
+    private var didScheduleStartupRecover = false
+
+    private init() {}
+
+    /// Kiểm tra và khôi phục journal dang dở một lần khi khởi động app (sau lớp cấp quyền).
+    func recoverOnStartupIfNeeded() {
+        guard !didScheduleStartupRecover else { return }
+        didScheduleStartupRecover = true
+
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
+            return
+        }
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let workDir = try TotoInstallWorkDir.resolveURL()
+                let outcome = try TotoInstaller.recover(workDir: workDir)
+                log("toto: startup recover outcome=\(outcome.rawValue)")
+                if outcome == .rolledBack {
+                    let message = AppLanguage.current.text("toto.recover.rolled_back_notice")
+                    Task { @MainActor in
+                        self.startupRollbackNotice = message
+                    }
+                }
+            } catch {
+                let codeDesc = (error as? TotoError)?.code ?? "error"
+                log("toto: startup recover failed code=\(codeDesc)")
+            }
+        }
+    }
+
+    static func installPackage(
+        url: URL,
+        targetRootPath: String,
+        targetBundleID: String,
+        allowedBundleIDs: Set<String> = TotoAppWhitelist.defaultAllowedBundleIDs,
+        trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys,
+        policyConfirmed: Bool,
+        language: AppLanguage = .current
+    ) async throws -> (summary: TotoPackageSummary, installedURLs: [URL]) {
+        let powerState = await MainActor.run { () -> UIBackgroundTaskIdentifier in
+            UIApplication.shared.isIdleTimerDisabled = true
+            return UIApplication.shared.beginBackgroundTask(withName: "TotoPackageInstall") {
+                UIApplication.shared.isIdleTimerDisabled = false
+            }
+        }
+        defer {
+            Task { @MainActor in
+                UIApplication.shared.isIdleTimerDisabled = false
+                if powerState != .invalid {
+                    UIApplication.shared.endBackgroundTask(powerState)
+                }
+            }
+        }
+
+        return try await Task.detached(priority: .userInitiated) {
+            let workDir = try TotoInstallWorkDir.resolveURL()
+            let preRecover = try TotoInstaller.recover(workDir: workDir)
+            if preRecover != .none {
+                log("toto: pre-install recover outcome=\(preRecover.rawValue)")
+            }
+
+            let reader = try TotoReader.open(url: url, key: nil, trustedPublicKeys: trustedPublicKeys)
+            defer { reader.close() }
+
+            let summary = TotoPreviewModel.summary(from: reader)
+            if summary.headerEncrypted {
+                throw TotoError(.unsupportedFeature, "encrypted .toto packages are not supported in v1")
+            }
+            if summary.usesZstd {
+                throw TotoError(.unsupportedFeature, "zstd .toto compression is not supported in v1")
+            }
+
+            let decision = try TotoPolicy.check(
+                reader: reader,
+                targetBundleID: targetBundleID,
+                allowedBundleIDs: allowedBundleIDs
+            )
+            if !decision.needsConfirmation.isEmpty && !policyConfirmed {
+                throw TotoError(.policyDenied, "user confirmation required")
+            }
+
+            let destRoot = URL(fileURLWithPath: targetRootPath, isDirectory: true)
+            try TotoInstaller.install(reader: reader, destRoot: destRoot, workDir: workDir)
+
+            let anchorBase: URL
+            switch reader.manifest.target.rootAnchor {
+            case .documents:
+                anchorBase = destRoot.appendingPathComponent("Documents", isDirectory: true)
+            case .libraryCaches:
+                anchorBase = destRoot.appendingPathComponent("Library/Caches", isDirectory: true)
+            case .libraryApplicationSupport:
+                anchorBase = destRoot.appendingPathComponent("Library/Application Support", isDirectory: true)
+            case .containerRoot:
+                anchorBase = destRoot
+            }
+
+            let installedURLs = reader.entries
+                .filter { $0.op == .put }
+                .map { anchorBase.appendingPathComponent($0.path, isDirectory: false) }
+
+            log("toto: install succeeded files=\(installedURLs.count) trusted=\(summary.trusted)")
+            return (summary: summary, installedURLs: installedURLs)
+        }.value
+    }
+}

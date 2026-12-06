@@ -4,7 +4,7 @@ import Foundation
 
 // MARK: - Error Model (TOTO_SPEC_v1.md Section 8)
 
-public enum TotoErrorCode: String, Equatable, Sendable {
+public enum TotoErrorCode: String, Equatable, CaseIterable, Sendable {
     case badMagic = "bad_magic"
     case badHeaderCRC = "bad_header_crc"
     case badHeader = "bad_header"
