@@ -372,16 +372,16 @@ private struct FieryHeroCardButton: View {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .top) {
                             ZStack {
-                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
                                     .fill(Color.black.opacity(0.26))
-                                    .frame(width: 44, height: 44)
+                                    .frame(width: 36, height: 36)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
                                             .stroke(Color.white.opacity(0.34), lineWidth: 0.9)
                                     )
 
                                 Image(systemName: icon)
-                                    .font(.system(size: 20, weight: .bold))
+                                    .font(.system(size: 16.5, weight: .bold))
                                     .foregroundStyle(.white)
                                     .shadow(color: Color.black.opacity(0.28), radius: 2, x: 0, y: 1)
                             }
@@ -389,26 +389,26 @@ private struct FieryHeroCardButton: View {
                             Spacer(minLength: 4)
 
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .heavy))
+                                .font(.system(size: 11.5, weight: .heavy))
                                 .foregroundStyle(Color.white.opacity(0.90))
-                                .padding(7)
+                                .padding(6)
                                 .background(Color.black.opacity(0.22))
                                 .clipShape(Circle())
                         }
 
-                        Spacer(minLength: 14)
+                        Spacer(minLength: 10)
 
                         Text(title)
-                            .font(.system(size: 17.5, weight: .heavy))
+                            .font(.system(size: 15.5, weight: .heavy))
                             .foregroundStyle(.white)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .minimumScaleFactor(0.80)
                             .shadow(color: Color.black.opacity(0.38), radius: 3, x: 0, y: 1)
                     }
-                    .padding(15)
+                    .padding(12)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 120)
+                .frame(height: 98)
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(
@@ -579,24 +579,27 @@ struct CatalogView: View {
                 navCoordinator.catalogRoute = .game(game)
             }
         } label: {
-            HStack(spacing: 14) {
-                gameIconView(for: game, size: 52)
+            HStack(spacing: 12) {
+                gameIconView(for: game, size: 42)
 
                 Text(game.title(for: language))
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(TotoroxTheme.textPrimary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+                    .layoutPriority(1)
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
 
                 statusPill(for: game)
+                    .fixedSize()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.55))
             }
-            .totoroxCard(cornerRadius: 18, padding: 13)
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .totoroxCard(cornerRadius: 16, padding: 12)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(CatalogScalePressStyle())
     }
@@ -606,21 +609,22 @@ struct CatalogView: View {
         if game.hasDedicatedTools {
             HStack(spacing: 4) {
                 Image(systemName: "flame.fill")
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                 Text(language.text("catalog.badge.aov_hub"))
-                    .font(.system(size: 11.5, weight: .bold))
+                    .font(.system(size: 10.5, weight: .bold))
+                    .lineLimit(1)
             }
             .foregroundStyle(TotoroxTheme.mintAccent)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4.5)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
             .background(TotoroxTheme.mintAccent.opacity(0.14))
             .clipShape(Capsule())
         } else {
             Text(language.text("catalog.badge.soon"))
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(TotoroxTheme.textSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4.5)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
                 .background(TotoroxTheme.searchBackground)
                 .clipShape(Capsule())
         }
@@ -715,7 +719,7 @@ struct CatalogView: View {
         )
 
         return Button(action: action) {
-            HStack(spacing: 7) {
+            HStack(spacing: 5) {
                 ZStack {
                     Circle()
                         .fill(
@@ -723,15 +727,15 @@ struct CatalogView: View {
                                 ? item.accentColor.opacity(isDark ? 0.28 : 0.18)
                                 : item.accentColor.opacity(0.13)
                         )
-                        .frame(width: 26, height: 26)
+                        .frame(width: 22, height: 22)
 
                     Image(systemName: item.iconName)
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: 10.5, weight: .bold))
                         .foregroundStyle(item.accentColor)
                 }
 
                 Text(item.title(for: language))
-                    .font(.system(size: 13, weight: isHighlighted ? .bold : .semibold))
+                    .font(.system(size: 12, weight: isHighlighted ? .bold : .semibold))
                     .foregroundStyle(
                         isHighlighted
                             ? (isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68))
@@ -739,34 +743,39 @@ struct CatalogView: View {
                     )
                     .lineLimit(1)
                     .allowsTightening(true)
-                    .minimumScaleFactor(0.68)
+                    .minimumScaleFactor(0.72)
+                    .layoutPriority(1)
 
                 Spacer(minLength: 2)
 
                 if !isUnlocked {
-                    Text(TotoroxCurrency.formatCompactK(lockedPrice))
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.orange)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.orange.opacity(0.14))
-                        .clipShape(Capsule())
-                }
-
-                Image(systemName: isUnlocked ? "chevron.right" : "lock.fill")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(
-                        !isUnlocked
-                            ? Color.orange
-                            : (isHighlighted
+                    HStack(spacing: 2.5) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 8.5, weight: .bold))
+                        Text(TotoroxCurrency.formatCompactK(lockedPrice))
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    }
+                    .foregroundStyle(Color.orange)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(Color.orange.opacity(0.14))
+                    .clipShape(Capsule())
+                    .fixedSize()
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(
+                            isHighlighted
                                 ? item.accentColor.opacity(0.85)
-                                : TotoroxTheme.textSecondary.opacity(0.45))
-                    )
+                                : TotoroxTheme.textSecondary.opacity(0.45)
+                        )
+                        .fixedSize()
+                }
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
+            .padding(.leading, 7)
+            .padding(.trailing, 8)
             .frame(maxWidth: .infinity)
-            .frame(height: 48)
+            .frame(height: 42)
             .background {
                 if isHighlighted {
                     Capsule().fill(royalFill)
@@ -1014,7 +1023,7 @@ struct CatalogView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
+        .padding(.top, 4)
         .padding(.bottom, 6)
     }
 

@@ -80,24 +80,24 @@ struct TotoroxTabBar: View {
                         .padding(.bottom, 4)
 
                         Image(systemName: tab.iconName)
-                            .font(.system(size: 19, weight: isSelected ? .bold : .medium))
+                            .font(.system(size: 17.5, weight: isSelected ? .bold : .medium))
                             .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
 
                         Text(tab.title(for: language))
-                            .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
+                            .font(.system(size: 10, weight: isSelected ? .bold : .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 2)
-                    .padding(.bottom, 6)
+                    .padding(.bottom, 4)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .frame(height: 58)
+        .frame(height: 54)
         .background {
             ZStack {
                 Rectangle()

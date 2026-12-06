@@ -49,27 +49,27 @@ struct AOVHeroCatalogCard: View {
         HStack(spacing: 11) {
             avatar
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(hero.name)
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 13.5, weight: .bold))
                     .foregroundStyle(hasMods ? primaryText : secondaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
 
                 if hasMods {
                     Text(language == .vietnamese ? "\(hero.modCount) skin" : "\(hero.modCount) mod")
-                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2.5)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
                         .background(palette.primaryButtonGradient, in: Capsule())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(palette.glassCardFill(isDark: isDark))
@@ -97,10 +97,10 @@ struct AOVHeroCatalogCard: View {
             CachedRemoteImage(url: url) {
                 monogram
             }
-            .frame(width: 48, height: 48)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(width: 42, height: 42)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(
                         hasMods ? accent.opacity(0.55) : Color.white.opacity(isDark ? 0.22 : 0.72),
                         lineWidth: hasMods ? 1.1 : 0.8
@@ -113,9 +113,9 @@ struct AOVHeroCatalogCard: View {
 
     private var monogram: some View {
         Text(initials)
-            .font(.system(size: 16, weight: .heavy, design: .rounded))
+            .font(.system(size: 14, weight: .heavy, design: .rounded))
             .foregroundStyle(.white.opacity(hasMods ? 0.95 : 0.88))
-            .frame(width: 48, height: 48)
+            .frame(width: 42, height: 42)
             .background(
                 LinearGradient(
                     colors: fallbackGradientColors,
@@ -123,9 +123,9 @@ struct AOVHeroCatalogCard: View {
                     endPoint: .bottomTrailing
                 )
             )
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(Color.white.opacity(isDark ? 0.22 : 0.65), lineWidth: 0.8)
             )
     }

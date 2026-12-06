@@ -431,24 +431,24 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .allowsHitTesting(false)
 
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: 11) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(Color.white.opacity(0.22))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 38, height: 38)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.1)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.45), lineWidth: 1.0)
                         )
 
                     Image(systemName: iconName)
-                        .font(.system(size: 19, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(Color.white)
                         .shadow(color: Color.black.opacity(0.25), radius: 2, x: 0, y: 1)
                 }
 
                 Text(title)
-                    .font(.system(size: 18, weight: .heavy))
+                    .font(.system(size: 16.5, weight: .heavy))
                     .foregroundStyle(Color.white)
                     .shadow(color: Color.black.opacity(0.28), radius: 3, x: 0, y: 1)
                     .lineLimit(1)
@@ -458,9 +458,9 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
 
                 trailingContent()
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 13)
         }
-        .frame(height: 78)
+        .frame(height: 66)
         .overlay(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .strokeBorder(

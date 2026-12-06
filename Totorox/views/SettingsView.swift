@@ -17,7 +17,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
 
     var iconName: String {
         switch self {
-        case .app: return "app.badge.fill"
+        case .app: return "square.grid.2x2.fill"
         case .account: return "person.crop.circle.fill"
         }
     }
@@ -61,10 +61,6 @@ struct SettingsView: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.1"
     }
 
-    private var appBuildVersion: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "7"
-    }
-
     private var appBundleIdentifier: String {
         Bundle.main.bundleIdentifier ?? "com.apple.mobile.MobileHouseArrest"
     }
@@ -72,16 +68,9 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    // Live-Wallpaper Hero Banner (tự đổi hình nền động theo tab App / Tài khoản)
-                    SettingsHeroLiveBanner(
-                        selectedTab: selectedTab,
-                        appShortVersion: appShortVersion,
-                        appBuildVersion: appBuildVersion,
-                        username: license.username,
-                        hasActivePackage: license.hasActivePackage,
-                        language: language
-                    )
+                VStack(spacing: 14) {
+                    // Live-Wallpaper Hero Banner thuần (16:9, tự đổi theo tab App / Tài khoản)
+                    SettingsHeroLiveBanner(selectedTab: selectedTab)
 
                     // Khung chuyển giữa App và Tài khoản
                     settingsTabSwitcher
@@ -95,7 +84,7 @@ struct SettingsView: View {
                             .transition(.opacity)
                     }
                 }
-                .padding(16)
+                .padding(14)
                 .animation(.easeInOut(duration: 0.22), value: selectedTab)
                 .animation(.easeInOut(duration: 0.25), value: license.hasActivePackage)
                 .animation(.easeInOut(duration: 0.25), value: license.isDeviceVerified)
@@ -193,34 +182,34 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(isSelected ? .white : TotoroxTheme.textSecondary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 40)
+                    .frame(height: 36)
                     .background {
                         if isSelected {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
                                 .fill(tab.accentColor)
-                                .shadow(color: tab.accentColor.opacity(0.32), radius: 6, x: 0, y: 2)
+                                .shadow(color: tab.accentColor.opacity(0.28), radius: 5, x: 0, y: 2)
                                 .matchedGeometryEffect(id: "settingsTabPill", in: tabSwitchNamespace)
                         }
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(5)
+        .padding(4)
         .background(TotoroxTheme.cardBackground)
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(TotoroxTheme.cardBorderColor, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: TotoroxTheme.shadowColor, radius: 8, x: 0, y: 3)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: TotoroxTheme.shadowColor, radius: 6, x: 0, y: 2)
     }
 
     private var appTabContent: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             // Thông số ứng dụng (Phiên bản, Bundle ID, Hệ điều hành, Thiết bị...)
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text(language.text("settings.section_project"))
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(TotoroxTheme.textSecondary)
@@ -228,12 +217,12 @@ struct SettingsView: View {
                 settingsRow(
                     label: language.text("settings.app_name_label"),
                     value: "Totorox",
-                    icon: "app.badge.fill"
+                    icon: "app.fill"
                 )
                 Divider()
                 settingsRow(
                     label: language.text("settings.app_version_label"),
-                    value: "\(appShortVersion) (Build \(appBuildVersion))",
+                    value: appShortVersion,
                     icon: "tag.fill",
                     isAccent: true
                 )
@@ -971,11 +960,6 @@ private enum SettingsBannerVideoResolver {
 
 private struct SettingsHeroLiveBanner: View {
     let selectedTab: SettingsTab
-    let appShortVersion: String
-    let appBuildVersion: String
-    let username: String
-    let hasActivePackage: Bool
-    let language: AppLanguage
 
     var body: some View {
         let videoURL = SettingsBannerVideoResolver.url(for: selectedTab)
@@ -983,68 +967,35 @@ private struct SettingsHeroLiveBanner: View {
         Color.clear
             .frame(maxWidth: .infinity)
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
-            .background {
+            .overlay {
                 ZStack {
                     fallbackBackdrop(for: selectedTab)
 
                     if let videoURL {
                         LoopingBannerVideoView(url: videoURL)
-                            .id(videoURL)
-                            .transition(.opacity)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .allowsHitTesting(false)
                     }
-
-                    // Lớp phủ tối nhẹ giữ chữ & badge sắc nét trên mọi video
-                    LinearGradient(
-                        colors: [
-                            Color.black.opacity(0.16),
-                            Color.black.opacity(0.32)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.32),
+                                selectedTab.accentColor.opacity(0.45),
+                                Color.white.opacity(0.14)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.1
                     )
-                    .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                VStack(spacing: 8) {
-                    AppLogo(size: 66)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 66 * 0.22, style: .continuous)
-                                .stroke(Color.white.opacity(0.45), lineWidth: 1.5)
-                        )
-                        .shadow(color: Color.black.opacity(0.30), radius: 10, x: 0, y: 5)
-
-                    VStack(spacing: 5) {
-                        Text("Totorox")
-                            .font(.system(size: 23, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .shadow(color: Color.black.opacity(0.35), radius: 4, x: 0, y: 2)
-
-                        bannerBadge
-                    }
-                }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 18)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.34),
-                            selectedTab.accentColor.opacity(0.45),
-                            Color.white.opacity(0.14)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.2
-                )
-        )
-        .shadow(color: selectedTab.accentColor.opacity(0.26), radius: 14, x: 0, y: 6)
-        .animation(.easeInOut(duration: 0.28), value: selectedTab)
+            )
+            .shadow(color: selectedTab.accentColor.opacity(0.24), radius: 12, x: 0, y: 5)
+            .animation(.easeInOut(duration: 0.25), value: selectedTab)
     }
 
     private func fallbackBackdrop(for tab: SettingsTab) -> some View {
@@ -1063,44 +1014,6 @@ private struct SettingsHeroLiveBanner: View {
         )
         .allowsHitTesting(false)
     }
-
-    @ViewBuilder
-    private var bannerBadge: some View {
-        if selectedTab == .app {
-            HStack(spacing: 6) {
-                Image(systemName: "app.badge.fill")
-                    .font(.system(size: 11.5, weight: .bold))
-                Text(language.text("settings.banner_app_badge", appShortVersion, appBuildVersion))
-                    .font(.system(size: 12.5, weight: .semibold))
-            }
-            .foregroundStyle(.white.opacity(0.95))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Color.white.opacity(0.18))
-            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
-            .clipShape(Capsule())
-        } else {
-            let displayName = username.isEmpty ? "totorox" : username
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(hasActivePackage ? Color(red: 0.32, green: 0.94, blue: 0.68) : Color.orange)
-                    .frame(width: 7, height: 7)
-                Text("@\(displayName)")
-                    .font(.system(size: 12.5, weight: .bold))
-                Text("•")
-                    .font(.system(size: 11, weight: .bold))
-                    .opacity(0.75)
-                Text(hasActivePackage ? language.text("account.status_active_plan") : language.text("account.status_no_plan"))
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .foregroundStyle(.white.opacity(0.96))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Color.white.opacity(0.18))
-            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
-            .clipShape(Capsule())
-        }
-    }
 }
 
 private final class BannerPlayerContainerView: UIView {
@@ -1116,6 +1029,11 @@ private final class BannerPlayerContainerView: UIView {
         isUserInteractionEnabled = false
         backgroundColor = .clear
         playerLayer.videoGravity = .resizeAspectFill
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        playerLayer.frame = bounds
     }
 
     @available(*, unavailable)

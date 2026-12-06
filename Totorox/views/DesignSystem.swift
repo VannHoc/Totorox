@@ -256,7 +256,7 @@ enum TotoroxHaptics {
 }
 
 struct AuroraCommunityPillButton: View {
-    let title: String
+    var title: String = ""
     let action: () -> Void
 
     @State private var phase: CGFloat = 0
@@ -273,74 +273,69 @@ struct AuroraCommunityPillButton: View {
             TotoroxHaptics.lightTap()
             action()
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(.system(size: 12.5, weight: .bold))
-                Text(title)
-                    .font(.system(size: 12.5, weight: .bold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(.white)
-            .shadow(color: Color.black.opacity(0.25), radius: 1.5, x: 0, y: 1)
-            .padding(.horizontal, 13)
-            .frame(height: 34)
-            .background {
-                ZStack {
-                    LinearGradient(
-                        colors: [deepForest, emeraldMid, deepForest],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-
-                    // Dải cực quang xanh lá dịch chuyển mượt
-                    LinearGradient(
-                        colors: [
-                            .clear,
-                            auroraGlow.opacity(0.55),
-                            auroraPale.opacity(0.45),
-                            emeraldMid.opacity(0.35),
-                            .clear
-                        ],
-                        startPoint: UnitPoint(x: -0.6 + phase * 1.4, y: 0.0),
-                        endPoint: UnitPoint(x: 0.4 + phase * 1.4, y: 1.0)
-                    )
-                    .blur(radius: 4)
-
-                    // Lớp ánh sáng phản chiếu nhẹ phía trên viên thuốc
-                    Capsule()
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.24), Color.clear],
-                                startPoint: .top,
-                                endPoint: .center
-                            )
+            Image(systemName: "bubble.left.and.bubble.right.fill")
+                .font(.system(size: 14.5, weight: .bold))
+                .foregroundStyle(.white)
+                .shadow(color: Color.black.opacity(0.25), radius: 1.5, x: 0, y: 1)
+                .frame(width: 36, height: 36)
+                .background {
+                    ZStack {
+                        LinearGradient(
+                            colors: [deepForest, emeraldMid, deepForest],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
-                }
-            }
-            .clipShape(Capsule())
-            .overlay(
-                Capsule()
-                    .strokeBorder(
+
+                        // Dải cực quang xanh lá dịch chuyển mượt
                         LinearGradient(
                             colors: [
-                                auroraPale.opacity(pulse ? 0.85 : 0.45),
-                                auroraGlow.opacity(pulse ? 0.45 : 0.75),
-                                auroraPale.opacity(pulse ? 0.85 : 0.45)
+                                .clear,
+                                auroraGlow.opacity(0.55),
+                                auroraPale.opacity(0.45),
+                                emeraldMid.opacity(0.35),
+                                .clear
                             ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
-                        lineWidth: 1.15
-                    )
-            )
-            .shadow(
-                color: emeraldMid.opacity(pulse ? 0.45 : 0.25),
-                radius: pulse ? 9 : 5,
-                x: 0,
-                y: 2
-            )
+                            startPoint: UnitPoint(x: -0.6 + phase * 1.4, y: 0.0),
+                            endPoint: UnitPoint(x: 0.4 + phase * 1.4, y: 1.0)
+                        )
+                        .blur(radius: 4)
+
+                        // Lớp ánh sáng phản chiếu nhẹ phía trên nút tròn
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.24), Color.clear],
+                                    startPoint: .top,
+                                    endPoint: .center
+                                )
+                            )
+                    }
+                }
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    auroraPale.opacity(pulse ? 0.85 : 0.45),
+                                    auroraGlow.opacity(pulse ? 0.45 : 0.75),
+                                    auroraPale.opacity(pulse ? 0.85 : 0.45)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ),
+                            lineWidth: 1.1
+                        )
+                )
+                .shadow(
+                    color: emeraldMid.opacity(pulse ? 0.42 : 0.22),
+                    radius: pulse ? 7 : 4,
+                    x: 0,
+                    y: 2
+                )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title.isEmpty ? "Community" : title)
         .onAppear {
             withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
                 phase = 1
@@ -377,11 +372,11 @@ struct TotoroxTopHeader: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 10) {
             // Official App Logo with standard iOS squircle corner radius
-            AppLogo(size: 42)
+            AppLogo(size: 36)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 42 * 0.22, style: .continuous)
+                    RoundedRectangle(cornerRadius: 36 * 0.22, style: .continuous)
                         .stroke(
                             useWhiteVibrantInk
                                 ? Color.white.opacity(0.42)
@@ -396,30 +391,30 @@ struct TotoroxTopHeader: View {
                     y: 2
                 )
 
-            // App Title
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Totorox")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
-                    .shadow(
-                        color: useWhiteVibrantInk ? Color.black.opacity(0.28) : Color.clear,
-                        radius: 2,
-                        x: 0,
-                        y: 1
-                    )
-            }
-
-            Spacer()
-
-            if let onCommunityTapped {
-                AuroraCommunityPillButton(
-                    title: language.text("community.button_title"),
-                    action: onCommunityTapped
+            // App Title — khóa 1 dòng, tuyệt đối không gãy "Totoro\nx"
+            Text("Totorox")
+                .font(.system(size: 19.5, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
+                .shadow(
+                    color: useWhiteVibrantInk ? Color.black.opacity(0.28) : Color.clear,
+                    radius: 2,
+                    x: 0,
+                    y: 1
                 )
-                Spacer()
-            }
+
+            Spacer(minLength: 8)
 
             HStack(spacing: 8) {
+                if let onCommunityTapped {
+                    AuroraCommunityPillButton(
+                        title: language.text("community.button_title"),
+                        action: onCommunityTapped
+                    )
+                }
+
                 if let onToggleTheme {
                     Button {
                         TotoroxHaptics.lightTap()
@@ -427,7 +422,7 @@ struct TotoroxTopHeader: View {
                     } label: {
                         headerCircleButton(
                             systemName: themeManager.mode.iconName,
-                            size: 16
+                            size: 15
                         )
                     }
                     .buttonStyle(.plain)
@@ -438,13 +433,13 @@ struct TotoroxTopHeader: View {
                 Button(action: onSettingsTapped) {
                     headerCircleButton(
                         systemName: "gearshape",
-                        size: 18
+                        size: 16
                     )
                     .overlay(alignment: .topTrailing) {
                         if showsSettingsBadge {
                             Circle()
                                 .fill(Color.orange)
-                                .frame(width: 9, height: 9)
+                                .frame(width: 8, height: 8)
                                 .overlay(
                                     Circle()
                                         .stroke(TotoroxTheme.pageBackground, lineWidth: 1.5)
@@ -457,8 +452,8 @@ struct TotoroxTopHeader: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder
@@ -470,7 +465,7 @@ struct TotoroxTopHeader: View {
                         ? Color.white.opacity(0.20)
                         : (useLightVibrantGlass ? Color.white.opacity(0.84) : TotoroxTheme.searchBackground)
                 )
-                .frame(width: 40, height: 40)
+                .frame(width: 36, height: 36)
                 .overlay(
                     Circle()
                         .strokeBorder(
