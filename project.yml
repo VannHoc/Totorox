@@ -17,6 +17,89 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: Totorox
+    info:
+      path: Totorox/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: en
+        CFBundleDisplayName: Totorox
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: com.apple.mobile.MobileHouseArrest
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundleName: Totorox
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppReleaseDisplayVersion: $(MARKETING_VERSION)
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: "Totorox Package (.toto)"
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - com.apple.mobile.MobileHouseArrest.toto
+          - CFBundleTypeName: "Totorox Patch Package (.3105)"
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - com.totorox.patch-package
+          - CFBundleTypeName: "ZIP Archive (.zip)"
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.pkware.zip-archive
+              - public.zip-archive
+        CFBundleURLTypes:
+          - CFBundleURLName: com.vannhoc.totorox.patch-import
+            CFBundleURLSchemes:
+              - totorox
+        UTExportedTypeDeclarations:
+          - UTTypeConformsTo:
+              - public.data
+            UTTypeDescription: "Totorox Package (.toto)"
+            UTTypeIdentifier: com.apple.mobile.MobileHouseArrest.toto
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - toto
+              public.mime-type: application/x-totorox-package
+          - UTTypeConformsTo:
+              - public.data
+            UTTypeDescription: "Totorox Patch Package (.3105)"
+            UTTypeIdentifier: com.totorox.patch-package
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - "3105"
+              public.mime-type: application/x-totorox-patch
+        UTImportedTypeDeclarations:
+          - UTTypeConformsTo:
+              - public.data
+              - public.archive
+            UTTypeDescription: "ZIP Archive"
+            UTTypeIdentifier: com.pkware.zip-archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - zip
+              public.mime-type: application/zip
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
+        LSRequiresIPhoneOS: true
+        NSPhotoLibraryUsageDescription: "Totorox cần quyền truy cập ảnh để xử lý tài nguyên."
+        NSDocumentsFolderUsageDescription: "Totorox needs access to documents."
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UIDeviceFamily:
+          - 1
+          - 2
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities:
+          - arm64
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     settings:
       base:
         PRODUCT_NAME: Totorox

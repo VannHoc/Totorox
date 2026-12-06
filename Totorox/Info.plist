@@ -26,6 +26,18 @@
     <array>
         <dict>
             <key>CFBundleTypeName</key>
+            <string>Totorox Package (.toto)</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.apple.mobile.MobileHouseArrest.toto</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
             <string>Totorox Patch Package (.3105)</string>
             <key>CFBundleTypeRole</key>
             <string>Editor</string>
@@ -63,6 +75,25 @@
     </array>
     <key>UTExportedTypeDeclarations</key>
     <array>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>Totorox Package (.toto)</string>
+            <key>UTTypeIdentifier</key>
+            <string>com.apple.mobile.MobileHouseArrest.toto</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>toto</string>
+                </array>
+                <key>public.mime-type</key>
+                <string>application/x-totorox-package</string>
+            </dict>
+        </dict>
         <dict>
             <key>UTTypeConformsTo</key>
             <array>
