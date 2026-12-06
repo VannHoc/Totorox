@@ -1279,7 +1279,7 @@ struct TotoroxErrorModalView: View {
     let onDismiss: () -> Void
 
     @Environment(\.appLanguage) private var language
-    @EnvironmentObject private var licenseManager: LicenseManager
+    @ObservedObject private var licenseManager = LicenseManager.shared
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var isReporting: Bool = false
