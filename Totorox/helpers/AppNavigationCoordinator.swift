@@ -48,7 +48,7 @@ final class AppNavigationCoordinator: ObservableObject {
     }
 
     /// Chỉ tự động đánh dấu xóa bản sao tạm trong `InboxImports` cho gói `.toto` vừa được sao chép.
-    static func shouldDeleteImportedCopy(pathExtension: String, didCopy: Bool) -> Bool {
+    nonisolated static func shouldDeleteImportedCopy(pathExtension: String, didCopy: Bool) -> Bool {
         pathExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "toto" && didCopy
     }
 
