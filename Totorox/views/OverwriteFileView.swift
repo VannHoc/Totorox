@@ -12,10 +12,11 @@ private final class OverwriteExecutionProgress: ObservableObject {
     @Published var currentFileBytesCopied: Int64 = 0
     @Published var currentFileTotalBytes: Int64 = 0
     @Published var isCancelling: Bool = false
+    @Published var allowCancel: Bool = true
 
     private var activeTask: Task<Void, Never>? = nil
 
-    func begin(stage: String, detail: String = "") {
+    func begin(stage: String, detail: String = "", allowCancel: Bool = true) {
         stageText = stage
         detailText = detail
         completedCount = 0
@@ -23,6 +24,7 @@ private final class OverwriteExecutionProgress: ObservableObject {
         currentFileBytesCopied = 0
         currentFileTotalBytes = 0
         isCancelling = false
+        self.allowCancel = allowCancel
     }
 
     func attach(_ task: Task<Void, Never>) {
@@ -68,6 +70,7 @@ private final class OverwriteExecutionProgress: ObservableObject {
         currentFileBytesCopied = 0
         currentFileTotalBytes = 0
         isCancelling = false
+        allowCancel = true
     }
 }
 
@@ -96,7 +99,7 @@ private struct OverwriteProgressCard: View {
             detailText: progress.detailText,
             fraction: fraction,
             isCancelling: progress.isCancelling,
-            onCancel: { progress.cancel() }
+            onCancel: progress.allowCancel ? { progress.cancel() } : nil
         )
     }
 }
@@ -1868,7 +1871,8 @@ struct OverwriteFileView: View {
         isExecuting = true
         progressModel.begin(
             stage: activeLanguage.text("toto.progress.installing"),
-            detail: patchDisplayName
+            detail: patchDisplayName,
+            allowCancel: false
         )
 
         let worker = Task.detached(priority: .userInitiated) {
