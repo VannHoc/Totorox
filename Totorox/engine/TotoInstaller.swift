@@ -10,6 +10,8 @@ public enum TotoRecoverOutcome: String, Equatable, Sendable {
 
 public typealias TotoContainerAccessGrantor = (_ containerPath: String, _ requireWrite: Bool) -> Int64
 public typealias TotoFileMover = (_ source: URL, _ destination: URL) throws -> Void
+public typealias TotoAvailableFreeBytesProvider = (_ url: URL) -> UInt64?
+public typealias TotoSameVolumeChecker = (_ workDir: URL, _ destRoot: URL) -> Bool
 
 /// Bộ cài đặt `.toto` v1 (Phương án B+):
 /// - Toàn bộ logic staging / backup / journal / rollback tuân thủ Mục 10 của `TOTO_SPEC_v1.md`.
@@ -20,6 +22,24 @@ public enum TotoInstaller {
 
     public static let defaultGrantAccess: TotoContainerAccessGrantor = { path, requireWrite in
         ContainerStore.grantContainerAccess(path, requireWrite: requireWrite)
+    }
+
+    public static let defaultAvailableFreeBytes: TotoAvailableFreeBytesProvider = { url in
+        availableFreeBytes(at: url)
+    }
+
+    public static let defaultSameVolume: TotoSameVolumeChecker = { a, b in
+        var stA = stat()
+        var stB = stat()
+        if stat(a.path, &stA) == 0, stat(b.path, &stB) == 0 {
+            return stA.st_dev == stB.st_dev
+        }
+        let idA = try? a.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? NSObject
+        let idB = try? b.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier as? NSObject
+        if let idA, let idB {
+            return idA.isEqual(idB)
+        }
+        return true
     }
 
     private struct InstallJournal: Codable {
@@ -150,6 +170,32 @@ public enum TotoInstaller {
         return lstat(url.path, &st) == 0
     }
 
+    private static func checkedAdd(_ a: UInt64, _ b: UInt64) throws -> UInt64 {
+        let (sum, overflow) = a.addingReportingOverflow(b)
+        guard !overflow else {
+            throw TotoError(.noSpace, "required disk space overflows UInt64")
+        }
+        return sum
+    }
+
+    private static func treeSize(at url: URL) -> UInt64 {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return 0 }
+        if (st.st_mode & S_IFMT) != S_IFDIR {
+            return st.st_size > 0 ? UInt64(st.st_size) : 0
+        }
+        var total: UInt64 = 0
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: url.path) else {
+            return 0
+        }
+        for name in entries {
+            let childSz = treeSize(at: url.appendingPathComponent(name))
+            let (next, overflow) = total.addingReportingOverflow(childSz)
+            total = overflow ? UInt64.max : next
+        }
+        return total
+    }
+
     // MARK: - Public Install & Recover (Spec Section 10)
 
     /// Chạy lúc mở app: dọn dẹp hoặc rollback bản cài bị ngắt giữa chừng.
@@ -228,7 +274,9 @@ public enum TotoInstaller {
         destRoot: URL,
         workDir: URL,
         grantAccess: TotoContainerAccessGrantor = defaultGrantAccess,
-        moveFile: TotoFileMover = defaultMoveFile
+        moveFile: TotoFileMover = defaultMoveFile,
+        freeBytesProvider: TotoAvailableFreeBytesProvider = defaultAvailableFreeBytes,
+        sameVolumeChecker: TotoSameVolumeChecker = defaultSameVolume
     ) throws {
         let fm = FileManager.default
         let resolvedDest = destRoot.standardizedFileURL
@@ -239,17 +287,33 @@ public enum TotoInstaller {
             throw TotoError(.recoverNeeded, "a previous install was not recovered; call recover() first")
         }
 
-        if let freeBytes = availableFreeBytes(at: resolvedWork),
-           freeBytes < reader.totalRawSize + freeSpaceMarginBytes {
-            throw TotoError(.noSpace, "not enough free disk space")
+        let base = baseURL(for: reader, destRoot: resolvedDest)
+        let replaceDirs = reader.manifest.target.replaceDirs
+        _ = grantAccess(resolvedDest.path, true)
+
+        var backupEstimate: UInt64 = 0
+        for rel in replaceDirs {
+            let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+            backupEstimate = try checkedAdd(backupEstimate, treeSize(at: tgt))
+        }
+        for entry in reader.entries where (entry.op == .put || entry.op == .delete) && !isInside(entry.path, dirs: replaceDirs) {
+            let tgt = try TotoValidator.safeJoin(base: base, relativePath: entry.path)
+            backupEstimate = try checkedAdd(backupEstimate, treeSize(at: tgt))
         }
 
-        let base = baseURL(for: reader, destRoot: resolvedDest)
-        _ = grantAccess(resolvedDest.path, true)
+        let neededWork = try checkedAdd(try checkedAdd(reader.totalRawSize, backupEstimate), freeSpaceMarginBytes)
+        if let freeBytes = freeBytesProvider(resolvedWork), freeBytes < neededWork {
+            throw TotoError(.noSpace, "not enough free disk space")
+        }
+        if !sameVolumeChecker(resolvedWork, resolvedDest) {
+            let neededDest = try checkedAdd(reader.totalRawSize, freeSpaceMarginBytes)
+            if let destFree = freeBytesProvider(resolvedDest), destFree < neededDest {
+                throw TotoError(.noSpace, "not enough free disk space on destination volume")
+            }
+        }
 
         let staging = resolvedWork.appendingPathComponent("staging")
         let backup = resolvedWork.appendingPathComponent("backup")
-        let replaceDirs = reader.manifest.target.replaceDirs
 
         try writeJournal(
             InstallJournal(state: "staging", base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
