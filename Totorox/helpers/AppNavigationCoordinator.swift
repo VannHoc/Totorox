@@ -49,15 +49,20 @@ final class AppNavigationCoordinator: ObservableObject {
 
     /// Xử lý mở file hoặc URL Scheme từ ứng dụng khác (AirDrop, Tệp, Safari, Chia sẻ...)
     func handleIncomingURL(_ incomingURL: URL) {
-        log("app: incoming open URL: \(incomingURL)")
+        log("app: incoming open URL scheme=\(incomingURL.scheme ?? "-") file=\(incomingURL.lastPathComponent)")
 
         // 1. Nếu là File cục bộ được app khác chia sẻ (AirDrop, Document Picker, Files app...)
         if incomingURL.isFileURL {
             // The copy runs on a background task: a large patch would otherwise block the main
             // thread, and the security-scoped access has to stay open until the copy finishes.
+            let targetBundle = incomingURL.pathExtension.lowercased() == "toto" ? "" : "com.garena.game.kgvn"
             Task {
-                let importedURL = await self.importSharedFile(incomingURL)
-                self.navigateToOverwrite(patchURL: importedURL)
+                let imported = await self.importSharedFile(incomingURL)
+                self.navigateToOverwrite(
+                    patchURL: imported.url,
+                    bundleID: targetBundle,
+                    deletePatchAfterUse: imported.didCopy
+                )
             }
             return
         }
@@ -121,8 +126,8 @@ final class AppNavigationCoordinator: ObservableObject {
     }
 
     /// Copies a file shared by another app into the app inbox without blocking the main thread.
-    private func importSharedFile(_ incomingURL: URL) async -> URL {
-        await Task.detached(priority: .userInitiated) { () -> URL in
+    private func importSharedFile(_ incomingURL: URL) async -> (url: URL, didCopy: Bool) {
+        await Task.detached(priority: .userInitiated) { () -> (URL, Bool) in
             let accessing = incomingURL.startAccessingSecurityScopedResource()
             defer {
                 if accessing {
@@ -138,10 +143,10 @@ final class AppNavigationCoordinator: ObservableObject {
             try? FileManager.default.removeItem(at: destinationURL)
             do {
                 try FileManager.default.copyItem(at: incomingURL, to: destinationURL)
-                return destinationURL
+                return (destinationURL, true)
             } catch {
                 log("app: failed to copy incoming file to inbox: \(error.localizedDescription)")
-                return incomingURL
+                return (incomingURL, false)
             }
         }.value
     }

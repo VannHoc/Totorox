@@ -1,0 +1,200 @@
+import XCTest
+@testable import Totorox
+
+final class TotoFlowTests: XCTestCase {
+
+    private var repoTestVectorsDir: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("toto_v1/testvectors", isDirectory: true)
+    }
+
+    private func testVectorURL(_ filename: String) throws -> URL {
+        let candidate = repoTestVectorsDir.appendingPathComponent(filename)
+        if FileManager.default.fileExists(atPath: candidate.path) {
+            return candidate
+        }
+        throw XCTSkip("Test vector not found at runtime: \(filename)")
+    }
+
+    func testAllErrorCodesHaveLocalizedStringsInAllLanguages() {
+        for language in AppLanguage.allCases {
+            for code in TotoErrorCode.allCases {
+                let key = TotoLocalizedErrors.localizationKey(for: code)
+                let localized = TotoLocalizedErrors.localizedMessage(
+                    for: TotoError(code, "fallback"),
+                    language: language
+                )
+                XCTAssertFalse(localized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty message for \(code.rawValue) in \(language.rawValue)")
+                XCTAssertNotEqual(localized, key, "Missing localization key \(key) in \(language.rawValue)")
+            }
+        }
+    }
+
+    func testPreviewInspectReadsPlainFullAndEncryptedMetadataWithoutFullExtract() throws {
+        let plainURL = try testVectorURL("v1_plain.toto")
+        let plainSummary = try TotoPreviewModel.inspect(url: plainURL)
+        XCTAssertTrue(plainSummary.isPlainV1Supported)
+        XCTAssertFalse(plainSummary.headerEncrypted)
+        XCTAssertFalse(plainSummary.usesZstd)
+        XCTAssertFalse(plainSummary.trusted)
+        XCTAssertGreaterThan(plainSummary.fileCount, 0)
+
+        let fullURL = try testVectorURL("v1_full.toto")
+        let fullSummary = try TotoPreviewModel.inspect(url: fullURL)
+        XCTAssertTrue(fullSummary.isPlainV1Supported)
+        XCTAssertTrue(fullSummary.trusted)
+        XCTAssertTrue(fullSummary.signedFlag)
+        XCTAssertGreaterThan(fullSummary.fileCount, 0)
+
+        let encURL = try testVectorURL("v1_encrypted.toto")
+        let encSummary = try TotoPreviewModel.inspect(url: encURL)
+        XCTAssertTrue(encSummary.headerEncrypted)
+        XCTAssertFalse(encSummary.isPlainV1Supported)
+        XCTAssertNotNil(encSummary.unsupportedMessage(language: .english))
+        XCTAssertNotNil(encSummary.unsupportedMessage(language: .vietnamese))
+    }
+
+    func testPolicyEvaluationRefusesEncryptedZstdAndEvaluatesRiskyOperations() throws {
+        let baseSummary = TotoPackageSummary(
+            packageName: "TestMod",
+            author: "Tester",
+            createdAt: "2026-12-06T00:00:00Z",
+            bundleIDs: ["com.garena.game.kgvn"],
+            fileCount: 1,
+            mkdirCount: 0,
+            deleteCount: 0,
+            totalRawSize: 128,
+            trusted: false,
+            signedFlag: false,
+            usesZstd: false,
+            headerEncrypted: false,
+            rootAnchor: .documents,
+            installMode: .mergeOverwrite,
+            replaceDirs: []
+        )
+
+        // Unsupported encrypted v1
+        let encryptedSummary = TotoPackageSummary(
+            packageName: baseSummary.packageName,
+            author: baseSummary.author,
+            createdAt: baseSummary.createdAt,
+            bundleIDs: baseSummary.bundleIDs,
+            fileCount: 1,
+            mkdirCount: 0,
+            deleteCount: 0,
+            totalRawSize: 128,
+            trusted: true,
+            signedFlag: true,
+            usesZstd: false,
+            headerEncrypted: true,
+            rootAnchor: .documents,
+            installMode: .mergeOverwrite,
+            replaceDirs: []
+        )
+        if case .unsupportedVersionFeature = TotoPreviewModel.evaluatePolicy(summary: encryptedSummary, targetBundleID: "com.garena.game.kgvn") {
+        } else {
+            XCTFail("Expected encrypted package to be refused cleanly")
+        }
+
+        // Unsupported zstd v1
+        let zstdSummary = TotoPackageSummary(
+            packageName: baseSummary.packageName,
+            author: baseSummary.author,
+            createdAt: baseSummary.createdAt,
+            bundleIDs: baseSummary.bundleIDs,
+            fileCount: 1,
+            mkdirCount: 0,
+            deleteCount: 0,
+            totalRawSize: 128,
+            trusted: true,
+            signedFlag: true,
+            usesZstd: true,
+            headerEncrypted: false,
+            rootAnchor: .documents,
+            installMode: .mergeOverwrite,
+            replaceDirs: []
+        )
+        if case .unsupportedVersionFeature = TotoPreviewModel.evaluatePolicy(summary: zstdSummary, targetBundleID: "com.garena.game.kgvn") {
+        } else {
+            XCTFail("Expected zstd package to be refused cleanly")
+        }
+
+        // Untrusted + whitelisted AOV + safe operations -> ready
+        if case .ready = TotoPreviewModel.evaluatePolicy(summary: baseSummary, targetBundleID: "com.garena.game.kgvn") {
+        } else {
+            XCTFail("Expected unsigned whitelisted package with safe options to be ready")
+        }
+
+        // Untrusted + non-whitelisted app -> denied
+        let customSummary = TotoPackageSummary(
+            packageName: "Other",
+            author: "Tester",
+            createdAt: "2026-12-06T00:00:00Z",
+            bundleIDs: ["com.example.other"],
+            fileCount: 1,
+            mkdirCount: 0,
+            deleteCount: 0,
+            totalRawSize: 128,
+            trusted: false,
+            signedFlag: false,
+            usesZstd: false,
+            headerEncrypted: false,
+            rootAnchor: .documents,
+            installMode: .mergeOverwrite,
+            replaceDirs: []
+        )
+        if case .denied = TotoPreviewModel.evaluatePolicy(summary: customSummary, targetBundleID: "com.example.other") {
+        } else {
+            XCTFail("Expected unsigned package targeting non-whitelisted app to be denied")
+        }
+
+        // Signed + ContainerRoot + delete ops -> requiresConfirmation with localized reasons
+        let riskySigned = TotoPackageSummary(
+            packageName: "RiskySigned",
+            author: "Official",
+            createdAt: "2026-12-06T00:00:00Z",
+            bundleIDs: ["*"],
+            fileCount: 1,
+            mkdirCount: 0,
+            deleteCount: 2,
+            totalRawSize: 128,
+            trusted: true,
+            signedFlag: true,
+            usesZstd: false,
+            headerEncrypted: false,
+            rootAnchor: .containerRoot,
+            installMode: .replaceDir,
+            replaceDirs: ["Resources"]
+        )
+        switch TotoPreviewModel.evaluatePolicy(summary: riskySigned, targetBundleID: "com.garena.game.kgvn", language: .vietnamese) {
+        case .requiresConfirmation(let reasons):
+            XCTAssertEqual(reasons.count, 4)
+        default:
+            XCTFail("Expected signed risky package to require user confirmation")
+        }
+    }
+
+    func testWorkDirUsesApplicationSupportAndExcludesFromBackup() throws {
+        let workDir = try TotoInstallWorkDir.resolveURL()
+        XCTAssertTrue(workDir.path.contains("Application Support"))
+        XCTAssertFalse(workDir.path.contains("/Caches"))
+        XCTAssertFalse(workDir.path.contains("/tmp"))
+        let values = try workDir.resourceValues(forKeys: [.isExcludedFromBackupKey, .isDirectoryKey])
+        XCTAssertEqual(values.isDirectory, true)
+        XCTAssertEqual(values.isExcludedFromBackup, true)
+    }
+
+    func testEncryptedTestVectorRefusalWithReaderPolicyEvaluation() throws {
+        let encURL = try testVectorURL("v1_encrypted.toto")
+        let reader = try TotoReader.open(url: encURL)
+        defer { reader.close() }
+        switch TotoPreviewModel.evaluatePolicy(reader: reader, targetBundleID: "com.garena.game.kgvn") {
+        case .unsupportedVersionFeature(let message):
+            XCTAssertFalse(message.isEmpty)
+        default:
+            XCTFail("Expected v1_encrypted.toto to be refused cleanly without key")
+        }
+    }
+}

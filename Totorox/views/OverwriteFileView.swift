@@ -118,6 +118,10 @@ struct OverwriteFileView: View {
     @State private var isShowPassword: Bool = false
     @State private var showPasswordPromptDialog: Bool = false
     @State private var passwordDetectTask: Task<Void, Never>? = nil
+    @State private var totoPreview: TotoPackageSummary? = nil
+    @State private var totoInspectError: String? = nil
+    @State private var totoPendingRiskReasons: [String] = []
+    @State private var showTotoConfirmDialog: Bool = false
     
     // Custom folder dialog
     @State private var showCustomFolderSheet: Bool = false
@@ -155,8 +159,18 @@ struct OverwriteFileView: View {
         selectedApp != nil
     }
 
+    private var isSelectedPatchToto: Bool {
+        selectedPatchURL?.pathExtension.lowercased() == "toto"
+    }
+
     private var isReadyToExecute: Bool {
         guard selectedPatchURL != nil && !isExecuting else { return false }
+        if isSelectedPatchToto {
+            guard let preview = totoPreview, totoInspectError == nil, preview.isPlainV1Supported else {
+                return false
+            }
+            return selectedApp != nil
+        }
         return selectedApp != nil && !selectedTargetFolder.isEmpty
     }
     
@@ -217,6 +231,7 @@ struct OverwriteFileView: View {
         .sheet(isPresented: $showDocumentPicker) {
             DocumentPickerWrapper(
                 allowedContentTypes: [
+                    UTType(filenameExtension: "toto") ?? .data,
                     UTType.zip,
                     UTType(filenameExtension: "3105") ?? .data,
                     UTType.data,
@@ -226,6 +241,16 @@ struct OverwriteFileView: View {
                 handleSelectedPatch(url: url)
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
+        }
+        .alert(language.text("toto.confirm.title"), isPresented: $showTotoConfirmDialog) {
+            Button(language.text("toto.confirm.continue"), role: .destructive) {
+                executeTotoInstall(policyConfirmed: true)
+            }
+            Button(language.text("common.cancel"), role: .cancel) {
+                totoPendingRiskReasons = []
+            }
+        } message: {
+            Text(language.text("toto.confirm.message_fmt", totoPendingRiskReasons.map { "• \($0)" }.joined(separator: "\n")))
         }
         .sheet(item: $outcomeResult) { wrapper in
             OverwriteOutcomeView(result: wrapper.result) {
@@ -442,7 +467,7 @@ struct OverwriteFileView: View {
                 
                 Spacer()
                 
-                Text(selectedTargetFolder)
+                Text(isSelectedPatchToto ? (totoPreview?.rootAnchor.rawValue ?? "Documents") : selectedTargetFolder)
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(TotoroxTheme.mintAccent)
                     .padding(.horizontal, 8)
@@ -450,7 +475,18 @@ struct OverwriteFileView: View {
                     .background(TotoroxTheme.mintAccent.opacity(0.12))
                     .clipShape(Capsule())
             }
-            
+
+            if isSelectedPatchToto {
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                    Text(language.text("toto.preview.anchor_note_fmt", totoPreview?.rootAnchor.rawValue ?? "Documents"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                }
+                .padding(.vertical, 4)
+            } else {
             // Selector Pills (Documents / Library / Đổi...)
             HStack(spacing: 10) {
                 // Button 1: Documents
@@ -512,20 +548,22 @@ struct OverwriteFileView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
+            }
             
             // Path preview
+            let previewFolder = isSelectedPatchToto ? (totoPreview?.rootAnchor.rawValue ?? "Documents") : selectedTargetFolder
             HStack(spacing: 6) {
                 Image(systemName: "arrow.turn.down.right")
                     .font(.system(size: 11))
                     .foregroundStyle(TotoroxTheme.textSecondary)
                 
                 if let app = selectedApp {
-                    Text("\(app.bundleID)/\(selectedTargetFolder)/")
+                    Text("\(app.bundleID)/\(previewFolder)/")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                         .lineLimit(1)
                 } else {
-                    Text(language.text("overwrite.dest_folder.app_container_placeholder", selectedTargetFolder))
+                    Text(language.text("overwrite.dest_folder.app_container_placeholder", previewFolder))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                         .lineLimit(1)
@@ -615,6 +653,24 @@ struct OverwriteFileView: View {
                 .background(TotoroxTheme.searchBackground.opacity(0.6))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 
+                if isSelectedPatchToto {
+                    if let preview = totoPreview {
+                        totoPreviewSection(preview)
+                    } else if let inspectErr = totoInspectError {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color.red)
+                            Text(inspectErr)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Color.red)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                } else {
                 // MARK: Ô nhập mật khẩu gói (Hỗ trợ giải mã gói .3105 / zip mã hóa)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
@@ -700,6 +756,7 @@ struct OverwriteFileView: View {
                         .padding(.leading, 4)
                     }
                 }
+                }
                 
                 HStack(spacing: 10) {
                     Button {
@@ -725,6 +782,10 @@ struct OverwriteFileView: View {
                         patchPassword = ""
                         isPatchPasswordProtected = false
                         isShowPassword = false
+                        totoPreview = nil
+                        totoInspectError = nil
+                        totoPendingRiskReasons = []
+                        showTotoConfirmDialog = false
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 13, weight: .bold))
@@ -754,6 +815,79 @@ struct OverwriteFileView: View {
             }
         }
         .modifier(TotoroxCardModifier(cornerRadius: 16, padding: 16))
+    }
+
+    @ViewBuilder
+    private func totoPreviewSection(_ summary: TotoPackageSummary) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Image(systemName: summary.trusted ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 11, weight: .bold))
+                    Text(language.text(summary.trusted ? "toto.preview.badge_verified" : "toto.preview.badge_unverified"))
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .foregroundStyle(summary.trusted ? TotoroxTheme.mintAccent : Color.orange)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background((summary.trusted ? TotoroxTheme.mintAccent : Color.orange).opacity(0.14))
+                .clipShape(Capsule())
+
+                Spacer()
+
+                let rawSizeText = ByteCountFormatter.string(
+                    fromByteCount: Int64(min(summary.totalRawSize, UInt64(Int64.max))),
+                    countStyle: .file
+                )
+                Text(language.text("toto.preview.files_count_fmt", Int64(summary.fileCount), rawSizeText))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+            }
+
+            if !summary.packageName.isEmpty {
+                Text(summary.packageName)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineLimit(2)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                if !summary.author.isEmpty {
+                    Text("\(language.text("toto.preview.author_label")): \(summary.author)")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                }
+                if !summary.createdAt.isEmpty {
+                    Text("\(language.text("toto.preview.created_label")): \(summary.createdAt)")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                }
+                if !summary.bundleIDs.isEmpty {
+                    Text("\(language.text("toto.preview.target_label")): \(summary.bundleIDs.joined(separator: ", "))")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .lineLimit(2)
+                }
+            }
+
+            if let unsupported = summary.unsupportedMessage(language: language) {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "xmark.octagon.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.red)
+                    Text(unsupported)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.red)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.red.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        }
+        .padding(10)
+        .background(TotoroxTheme.searchBackground.opacity(0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
     
     // MARK: - Nút Thực thi Đè File
@@ -1588,7 +1722,12 @@ struct OverwriteFileView: View {
         patchPassword = ""
         isPatchPasswordProtected = false
         isShowPassword = false
+        totoPreview = nil
+        totoInspectError = nil
+        totoPendingRiskReasons = []
+        showTotoConfirmDialog = false
         let hasSecurityAccess = url.startAccessingSecurityScopedResource()
+        let activeLanguage = language
         Task.detached(priority: .userInitiated) {
             defer {
                 if hasSecurityAccess { url.stopAccessingSecurityScopedResource() }
@@ -1597,8 +1736,19 @@ struct OverwriteFileView: View {
             let sizeText = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
             var autoBundleID: String? = nil
             var isProtected = false
+            var inspectedToto: TotoPackageSummary? = nil
+            var inspectedTotoError: String? = nil
             let ext = url.pathExtension.lowercased()
-            if ext == "3105",
+            if ext == "toto" {
+                do {
+                    let pkgSummary = try TotoPreviewModel.inspect(url: url)
+                    inspectedToto = pkgSummary
+                    isProtected = pkgSummary.headerEncrypted
+                    autoBundleID = pkgSummary.autoTargetBundleID
+                } catch {
+                    inspectedTotoError = TotoLocalizedErrors.localizedMessage(for: error, language: activeLanguage)
+                }
+            } else if ext == "3105",
                !PatchPackageLimits.exceedsExpandedLimit(Int64(size)) {
                 let converter = PatchZipConverter.shared
                 if let summary = try? await converter.inspect(patchURL: url) {
@@ -1616,6 +1766,8 @@ struct OverwriteFileView: View {
             await MainActor.run {
                 self.patchFileSizeText = sizeText
                 self.isPatchPasswordProtected = isProtected
+                self.totoPreview = inspectedToto
+                self.totoInspectError = inspectedTotoError
                 log("overwrite: selected patch \(url.lastPathComponent) (\(sizeText)) isProtected=\(isProtected)")
             }
             if let bid = autoBundleID {
@@ -1695,11 +1847,101 @@ struct OverwriteFileView: View {
         return try? PatchPathValidator.canonicalRelativePath(candidate)
     }
 
+    private func executeTotoInstall(policyConfirmed: Bool) {
+        guard let patchURL = selectedPatchURL, !isExecuting, let targetApp = selectedApp else {
+            return
+        }
+
+        let hasSecurityAccess = patchURL.startAccessingSecurityScopedResource()
+        let activeLanguage = language
+        let progressModel = executionProgress
+        let patchDisplayName = patchURL.lastPathComponent
+        let deleteTransientPatch = transientPatchURL == patchURL
+        let cacheInvalidationPath = targetApp.dataPath
+
+        isExecuting = true
+        progressModel.begin(
+            stage: activeLanguage.text("toto.progress.installing"),
+            detail: patchDisplayName
+        )
+
+        let worker = Task.detached(priority: .userInitiated) {
+            defer {
+                if hasSecurityAccess { patchURL.stopAccessingSecurityScopedResource() }
+                if deleteTransientPatch {
+                    try? FileManager.default.removeItem(at: patchURL)
+                    Task { @MainActor in
+                        if self.transientPatchURL == patchURL {
+                            self.transientPatchURL = nil
+                        }
+                    }
+                }
+            }
+
+            var actError: NSString? = nil
+            let knownClass = MCMContainerClassForPath(targetApp.dataPath)
+            let actClass = knownClass != 0 ? knownClass : 2
+            let activatedPath = (UUID(uuidString: targetApp.udid) != nil ? MCMActivateContainerPath(actClass, targetApp.udid, false, &actError) : nil)
+                ?? MCMActivateContainerPath(2, targetApp.bundleID, false, &actError)
+            let rootPath = (activatedPath != nil && !activatedPath!.isEmpty) ? activatedPath! : targetApp.dataPath
+            _ = ContainerStore.ensureContainerAccess(for: rootPath, requireWrite: true)
+
+            do {
+                let outcome = try await TotoInstallCoordinator.installPackage(
+                    url: patchURL,
+                    targetRootPath: rootPath,
+                    targetBundleID: targetApp.bundleID,
+                    policyConfirmed: policyConfirmed,
+                    language: activeLanguage
+                )
+                await MainActor.run {
+                    progressModel.finish()
+                    self.isExecuting = false
+                    ContainerMetadataCache.shared.invalidate(path: cacheInvalidationPath)
+                    let result = FileIOResult(succeeded: outcome.installedURLs, failed: [], skipped: [])
+                    self.outcomeResult = FileIOResultWrapper(result: result)
+                    TotoroxHaptics.success()
+                }
+            } catch {
+                let message = TotoLocalizedErrors.localizedMessage(for: error, language: activeLanguage)
+                await MainActor.run {
+                    progressModel.finish()
+                    self.isExecuting = false
+                    self.alertMessage = message
+                    TotoroxHaptics.error()
+                }
+            }
+        }
+        progressModel.attach(worker)
+    }
+
     // MARK: - Thực thi Ghi đè Tệp
     private func executePatch() {
         guard let patchURL = selectedPatchURL else { return }
         guard !isExecuting else { return }
         guard let targetApp = selectedApp else { return }
+
+        if patchURL.pathExtension.lowercased() == "toto" {
+            if let inspectErr = totoInspectError {
+                alertMessage = inspectErr
+                return
+            }
+            guard let summary = totoPreview else { return }
+            switch TotoPreviewModel.evaluatePolicy(
+                summary: summary,
+                targetBundleID: targetApp.bundleID,
+                language: language
+            ) {
+            case .ready:
+                executeTotoInstall(policyConfirmed: false)
+            case .requiresConfirmation(let reasons):
+                totoPendingRiskReasons = reasons
+                showTotoConfirmDialog = true
+            case .denied(let msg), .unsupportedVersionFeature(let msg):
+                alertMessage = msg
+            }
+            return
+        }
 
         guard let targetSubfolder = validatedTargetSubfolder(selectedTargetFolder) else {
             alertMessage = language.text("overwrite.error.invalid_target_subfolder")

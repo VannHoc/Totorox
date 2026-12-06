@@ -5,6 +5,7 @@ struct ContentView: View {
     @ObservedObject private var navCoordinator = AppNavigationCoordinator.shared
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
+    @ObservedObject private var totoCoordinator = TotoInstallCoordinator.shared
     @State private var showSettings: Bool = false
     @State private var showCommunity: Bool = false
     @State private var showLogs: Bool = false
@@ -179,6 +180,19 @@ struct ContentView: View {
                 message: Text(alertItem.message),
                 dismissButton: .default(Text(language.text("common.ok")))
             )
+        }
+        .alert(
+            language.text("toto.recover.rolled_back_title"),
+            isPresented: Binding(
+                get: { totoCoordinator.startupRollbackNotice != nil },
+                set: { if !$0 { totoCoordinator.startupRollbackNotice = nil } }
+            )
+        ) {
+            Button(language.text("common.ok"), role: .cancel) {
+                totoCoordinator.startupRollbackNotice = nil
+            }
+        } message: {
+            Text(totoCoordinator.startupRollbackNotice ?? "")
         }
         .onAppear {
             Self.purgeLegacyCustomWallpaperIfNeeded()

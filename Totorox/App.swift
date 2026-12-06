@@ -163,6 +163,9 @@ class AppState: ObservableObject {
             )
             if !exploitApplicable || AppState.kernelExploitFinished {
                 AppContainerScanner.shared.prewarmOnLaunch()
+                Task { @MainActor in
+                    TotoInstallCoordinator.shared.recoverOnStartupIfNeeded()
+                }
             } else {
                 log("app: postpone container scan until kernel exploit finishes")
             }
@@ -273,6 +276,7 @@ class AppState: ObservableObject {
                 }
                 // Giờ kernel R/W đã sẵn sàng — mới quét container (đã hoãn ở early init).
                 AppContainerScanner.shared.prewarmOnLaunch()
+                TotoInstallCoordinator.shared.recoverOnStartupIfNeeded()
             }
         }
     }
