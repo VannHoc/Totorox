@@ -640,9 +640,36 @@ public enum TotoValidator {
         return path
     }
 
+    /// Chuẩn hóa URL qua `realpath(3)` trên tổ tiên sâu nhất đã tồn tại, rồi nối lại phần đường dẫn chưa tạo.
+    private static func realpathNormalizedURL(for url: URL) -> URL {
+        let std = url.standardizedFileURL
+        var cur = std
+        var missingTail: [String] = []
+        while true {
+            var st = stat()
+            if lstat(cur.path, &st) == 0, let rp = Darwin.realpath(cur.path, nil) {
+                defer { free(rp) }
+                var out = URL(fileURLWithPath: String(cString: rp)).standardizedFileURL
+                for seg in missingTail.reversed() {
+                    out.appendPathComponent(seg)
+                }
+                return out.standardizedFileURL
+            }
+            if cur.path == "/" || cur.path.isEmpty {
+                return std
+            }
+            let name = cur.lastPathComponent
+            if name.isEmpty || name == "/" {
+                return std
+            }
+            missingTail.append(name)
+            cur = cur.deletingLastPathComponent().standardizedFileURL
+        }
+    }
+
     public static func safeJoin(base: URL, relativePath: String) throws -> URL {
         _ = try validateRelativePath(relativePath)
-        let resolvedBase = base.standardizedFileURL.resolvingSymlinksInPath()
+        let resolvedBase = realpathNormalizedURL(for: base)
         var target = resolvedBase
         for seg in relativePath.split(separator: "/") {
             target.appendPathComponent(String(seg))
@@ -651,12 +678,12 @@ public enum TotoValidator {
                 throw TotoError(.badPath, "symlink not allowed in path: '\(relativePath)'")
             }
         }
-        let resolvedTarget = target.standardizedFileURL.resolvingSymlinksInPath()
+        let resolvedTarget = realpathNormalizedURL(for: target)
         let baseStr = resolvedBase.path.hasSuffix("/") ? resolvedBase.path : resolvedBase.path + "/"
         guard resolvedTarget.path == resolvedBase.path || resolvedTarget.path.hasPrefix(baseStr) else {
             throw TotoError(.badPath, "path escapes target folder: '\(relativePath)'")
         }
-        return target
+        return resolvedTarget
     }
 
     private static func isValidBundleID(_ id: String) -> Bool {

@@ -105,10 +105,24 @@ final class TotoSafetyTests: XCTestCase {
             _ = try TotoValidator.safeJoin(base: base, relativePath: "Normal/leaf_link.txt")
         }
 
-        // 3. Normal existing & non-existing paths still succeed
+        // 3. Normal existing & non-existing nested paths still succeed
         let normalExisting = try TotoValidator.safeJoin(base: base, relativePath: "Normal/sub")
         XCTAssertEqual(normalExisting.lastPathComponent, "sub")
         let normalNew = try TotoValidator.safeJoin(base: base, relativePath: "Normal/sub/new_mod.bin")
         XCTAssertEqual(normalNew.lastPathComponent, "new_mod.bin")
+        let deepNonExistent = try TotoValidator.safeJoin(base: base, relativePath: "UncreatedDir/NestedDir/new_mod.bin")
+        XCTAssertTrue(deepNonExistent.path.hasSuffix("/UncreatedDir/NestedDir/new_mod.bin"))
+    }
+
+    func testSafeJoinNormalizesEquivalentAliasBasesConsistently() throws {
+        let fm = FileManager.default
+        let realBase = tempDir.appendingPathComponent("real_base", isDirectory: true)
+        let aliasBase = tempDir.appendingPathComponent("alias_base", isDirectory: true)
+        try fm.createDirectory(at: realBase, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: aliasBase, withDestinationURL: realBase)
+
+        let joinedFromReal = try TotoValidator.safeJoin(base: realBase, relativePath: "FutureDir/mod_asset.bin")
+        let joinedFromAlias = try TotoValidator.safeJoin(base: aliasBase, relativePath: "FutureDir/mod_asset.bin")
+        XCTAssertEqual(joinedFromReal.path, joinedFromAlias.path)
     }
 }
