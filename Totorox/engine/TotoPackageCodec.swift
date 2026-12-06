@@ -510,7 +510,7 @@ private extension Data {
 
     mutating func appendUInt64LE(_ value: UInt64) {
         var le = value.littleEndian
-        withUnsafeBytes(of: &le) { append(contentsOf: $0) }
+        Swift.withUnsafeBytes(of: &le) { append(contentsOf: $0) }
     }
 }
 
