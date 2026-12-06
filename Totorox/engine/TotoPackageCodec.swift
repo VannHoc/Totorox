@@ -23,6 +23,7 @@ public enum TotoErrorCode: String, Equatable, Sendable {
     case noSpace = "no_space"
     case recoverNeeded = "recover_needed"
     case badJournal = "bad_journal"
+    case accessDenied = "access_denied"
 }
 
 public struct TotoError: Error, LocalizedError, Equatable, Sendable {

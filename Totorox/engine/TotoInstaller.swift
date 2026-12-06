@@ -44,6 +44,7 @@ public enum TotoInstaller {
 
     private struct InstallJournal: Codable {
         let state: String
+        let destRoot: String?
         let base: String?
         let replaceDirs: [String]?
         let backups: [String]?
@@ -230,7 +231,10 @@ public enum TotoInstaller {
         guard let basePath = journal.base else {
             throw TotoError(.badJournal, "missing base path in applying journal")
         }
-        _ = grantAccess(basePath, true)
+        let grantTarget = journal.destRoot ?? basePath
+        guard grantAccess(grantTarget, true) >= 0 else {
+            throw TotoError(.accessDenied, "cannot obtain write access to restore destination container")
+        }
 
         let base = URL(fileURLWithPath: basePath)
         let backup = resolvedWork.appendingPathComponent("backup")
@@ -296,7 +300,9 @@ public enum TotoInstaller {
 
         let base = baseURL(for: reader, destRoot: resolvedDest)
         let replaceDirs = reader.manifest.target.replaceDirs
-        _ = grantAccess(resolvedDest.path, true)
+        guard grantAccess(resolvedDest.path, true) >= 0 else {
+            throw TotoError(.accessDenied, "cannot obtain write access to destination container")
+        }
 
         var backupEstimate: UInt64 = 0
         for rel in replaceDirs {
@@ -323,7 +329,7 @@ public enum TotoInstaller {
         let backup = resolvedWork.appendingPathComponent("backup")
 
         try writeJournal(
-            InstallJournal(state: "staging", base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
+            InstallJournal(state: "staging", destRoot: nil, base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
             in: resolvedWork
         )
 
@@ -391,6 +397,7 @@ public enum TotoInstaller {
             try writeJournal(
                 InstallJournal(
                     state: "applying",
+                    destRoot: resolvedDest.path,
                     base: base.path,
                     replaceDirs: replaceDirs,
                     backups: backups,
@@ -420,7 +427,7 @@ public enum TotoInstaller {
             }
 
             try writeJournal(
-                InstallJournal(state: "committed", base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
+                InstallJournal(state: "committed", destRoot: nil, base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
                 in: resolvedWork
             )
         } catch {
