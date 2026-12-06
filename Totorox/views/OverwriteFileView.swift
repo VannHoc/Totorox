@@ -1886,7 +1886,6 @@ struct OverwriteFileView: View {
             let activatedPath = (UUID(uuidString: targetApp.udid) != nil ? MCMActivateContainerPath(actClass, targetApp.udid, false, &actError) : nil)
                 ?? MCMActivateContainerPath(2, targetApp.bundleID, false, &actError)
             let rootPath = (activatedPath != nil && !activatedPath!.isEmpty) ? activatedPath! : targetApp.dataPath
-            _ = ContainerStore.ensureContainerAccess(for: rootPath, requireWrite: true)
 
             do {
                 let outcome = try await TotoInstallCoordinator.installPackage(
@@ -1911,6 +1910,8 @@ struct OverwriteFileView: View {
                     TotoroxHaptics.success()
                 }
             } catch {
+                let codeDesc = (error as? TotoError)?.code ?? "error"
+                log("toto: install failed code=\(codeDesc)")
                 let message = TotoLocalizedErrors.localizedMessage(for: error, language: activeLanguage)
                 await MainActor.run {
                     progressModel.finish()

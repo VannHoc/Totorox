@@ -410,7 +410,14 @@ final class TotoInstallCoordinator: ObservableObject {
 
         return try await Task.detached(priority: .userInitiated) {
             let workDir = try TotoInstallWorkDir.resolveURL()
-            let preRecover = try TotoInstaller.recover(workDir: workDir)
+            let preRecover: TotoRecoverOutcome
+            do {
+                preRecover = try TotoInstaller.recover(workDir: workDir)
+            } catch {
+                let codeDesc = (error as? TotoError)?.code ?? "error"
+                log("toto: pre-install recover failed code=\(codeDesc)")
+                throw error
+            }
             if preRecover != .none {
                 log("toto: pre-install recover outcome=\(preRecover.rawValue)")
             }
