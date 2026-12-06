@@ -8,7 +8,7 @@ enum TotoroxTab: Int, CaseIterable, Identifiable {
     case mods = 4
     case catalog = 5
 
-    static let visibleTabs: [TotoroxTab] = [.overwrite, .folders, .patch, .merge]
+    static let visibleTabs: [TotoroxTab] = [.overwrite, .folders, .patch, .catalog]
 
     var id: Int { rawValue }
 
@@ -44,6 +44,7 @@ struct TotoroxTabBar: View {
     @Environment(\.appLanguage) private var language
     @ObservedObject private var themeManager = ThemeManager.shared
     @ObservedObject private var navCoordinator = AppNavigationCoordinator.shared
+    @Namespace private var tabIndicatorNamespace
 
     var body: some View {
         HStack(spacing: 0) {
@@ -51,14 +52,15 @@ struct TotoroxTabBar: View {
                 let isSelected = (selectedTab == tab) || (tab == .catalog && selectedTab == .merge)
 
                 Button {
-                    if tab == .folders {
+                    TotoroxHaptics.lightTap()
+                    if tab == .folders && selectedTab == .folders {
                         AppNavigationCoordinator.shared.folderExplorerTargetURL = URL(fileURLWithPath: ContainerStore.appDataRoot)
                     } else if tab == .catalog && (selectedTab == .catalog || selectedTab == .merge) {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             AppNavigationCoordinator.shared.catalogRoute = .root
                         }
                     }
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                         selectedTab = tab
                     }
                 } label: {
@@ -68,6 +70,7 @@ struct TotoroxTabBar: View {
                                 RoundedRectangle(cornerRadius: 2)
                                     .fill(selectedColor(for: tab))
                                     .frame(width: 28, height: 3)
+                                    .matchedGeometryEffect(id: "totoroxTabIndicator", in: tabIndicatorNamespace)
                             } else {
                                 Color.clear
                                     .frame(width: 28, height: 3)

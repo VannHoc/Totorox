@@ -6,9 +6,11 @@ struct ContentView: View {
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @State private var showSettings: Bool = false
+    @State private var showCommunity: Bool = false
     @State private var showLogs: Bool = false
     @State private var showRedeemSheet: Bool = false
     @State private var showLogoutConfirm: Bool = false
+    @State private var showDeviceVerifySheet: Bool = false
     @Environment(\.appLanguage) private var language
 
     var body: some View {
@@ -29,23 +31,35 @@ struct ContentView: View {
     }
 
     private var activeFullScreenPalette: CatalogScreenPalette? {
-        // Tạm tắt hiệu ứng aurora để giữ giao diện 3.x; mở lại khi lên 4.0:
-        // if navCoordinator.selectedTab == .merge {
-        //     return .blazingGold
-        // }
-        // if navCoordinator.selectedTab == .catalog {
-        //     switch navCoordinator.catalogRoute {
-        //     case .aovModSkin:
-        //         return .crimsonRed
-        //     case .aovMerge:
-        //         return .blazingGold
-        //     case .subFeature(let game, let feature) where game == .aov && feature == .hokSkin:
-        //         return .royalViolet
-        //     default:
-        //         return nil
-        //     }
-        // }
+        if navCoordinator.selectedTab == .merge {
+            return .blazingGold
+        }
+        if navCoordinator.selectedTab == .catalog {
+            switch navCoordinator.catalogRoute {
+            case .aovModSkin:
+                return .crimsonRed
+            case .aovMerge:
+                return .blazingGold
+            case .subFeature(let game, let feature) where game == .aov && feature == .hokSkin:
+                return .royalViolet
+            default:
+                return nil
+            }
+        }
         return nil
+    }
+
+    private var effectiveTab: TotoroxTab {
+        switch navCoordinator.selectedTab {
+        case .overwrite, .mods:
+            return .overwrite
+        case .folders:
+            return .folders
+        case .patch:
+            return .patch
+        case .catalog, .merge:
+            return .catalog
+        }
     }
 
     private var mainAppBody: some View {
@@ -55,15 +69,20 @@ struct ContentView: View {
         return ZStack {
             if let vibrantPalette {
                 CatalogAmbientBackground(palette: vibrantPalette)
+                    .transition(.opacity)
             } else {
                 TotoroxTheme.pageBackground
                     .ignoresSafeArea(.all)
             }
 
             VStack(spacing: 0) {
-                TotoroxTopHeader(isOnVibrantBackground: isVibrant) {
-                    showSettings = true
-                }
+                TotoroxTopHeader(
+                    isOnVibrantBackground: isVibrant,
+                    showsSettingsBadge: !license.isDeviceVerified,
+                    onCommunityTapped: { showCommunity = true },
+                    onToggleTheme: { themeManager.toggle() },
+                    onSettingsTapped: { showSettings = true }
+                )
 
             if !license.hasActivePackage {
                 AccountStatusBar(
@@ -74,25 +93,26 @@ struct ContentView: View {
             }
 
             if !license.isDeviceVerified {
-                DeviceVerificationCard(compact: true)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                DeviceVerificationCompactStrip {
+                    showDeviceVerifySheet = true
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             ZStack {
-                switch navCoordinator.selectedTab {
-                case .overwrite:
+                tabSlot(.overwrite) {
                     OverwriteFileView()
-                case .folders:
+                }
+                tabSlot(.folders) {
                     FolderExplorerView()
-                case .patch:
+                }
+                tabSlot(.patch) {
                     PatchConverterView()
-                case .catalog, .merge:
-                    MergeFileView()
-                case .mods:
-                    // Kho Mod đang để ở trạng thái nháp trên bản 3.0, fallback về Đè file.
-                    OverwriteFileView()
+                }
+                tabSlot(.catalog) {
+                    CatalogView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -100,10 +120,20 @@ struct ContentView: View {
             TotoroxTabBar(selectedTab: $navCoordinator.selectedTab)
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: vibrantPalette)
         .animation(.easeInOut(duration: 0.25), value: license.hasActivePackage)
         .animation(.easeInOut(duration: 0.25), value: license.isDeviceVerified)
+        .onChange(of: license.isDeviceVerified) { verified in
+            if verified {
+                showDeviceVerifySheet = false
+            }
+        }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+                .preferredColorScheme(themeManager.mode.colorScheme)
+        }
+        .fullScreenCover(isPresented: $showCommunity) {
+            CommunityView()
                 .preferredColorScheme(themeManager.mode.colorScheme)
         }
         .sheet(isPresented: $showLogs) {
@@ -113,6 +143,27 @@ struct ContentView: View {
         .sheet(isPresented: $showRedeemSheet) {
             RedeemCodeSheet()
                 .preferredColorScheme(themeManager.mode.colorScheme)
+        }
+        .sheet(isPresented: $showDeviceVerifySheet) {
+            NavigationStack {
+                ScrollView {
+                    DeviceVerificationCard(compact: false)
+                        .padding(16)
+                }
+                .background(TotoroxTheme.pageBackground)
+                .navigationTitle(language.text("udid.verify.title"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(language.text("common.close")) {
+                            showDeviceVerifySheet = false
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .preferredColorScheme(themeManager.mode.colorScheme)
         }
         .alert(language.text("account.logout_confirm_title"), isPresented: $showLogoutConfirm) {
             Button(language.text("account.logout_button"), role: .destructive) {
@@ -145,9 +196,19 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
+    private func tabSlot<Content: View>(_ tab: TotoroxTab, @ViewBuilder content: () -> Content) -> some View {
+        let isActive = (effectiveTab == tab)
+        content()
+            .opacity(isActive ? 1 : 0)
+            .allowsHitTesting(isActive)
+            .accessibilityHidden(!isActive)
+            .zIndex(isActive ? 1 : 0)
+    }
+
     private var rootUDIDAlertBinding: Binding<LicenseManager.UDIDVerificationAlert?> {
         Binding(
-            get: { (!showSettings && !showRedeemSheet) ? license.udidVerificationAlert : nil },
+            get: { (!showSettings && !showRedeemSheet && !showDeviceVerifySheet) ? license.udidVerificationAlert : nil },
             set: { newValue in
                 if newValue == nil {
                     license.udidVerificationAlert = nil

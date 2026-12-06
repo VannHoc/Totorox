@@ -20,6 +20,7 @@ struct UpdateModSkinView: View {
     var isEmbedded: Bool = false
 
     @Environment(\.appLanguage) private var language
+    @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var navCoordinator = AppNavigationCoordinator.shared
     @ObservedObject private var themeManager = ThemeManager.shared
 
@@ -72,14 +73,23 @@ struct UpdateModSkinView: View {
                 VStack(spacing: 14) {
                     headerTitleCard
 
-                    step1ResourcesCard
+                    if !license.isFeatureUnlocked("mod_updater") {
+                        FeatureUnlockGateView(
+                            featureKey: "mod_updater",
+                            fallbackTitle: language.text("catalog.sub.update_mod"),
+                            fallbackDescription: language.text("catalog.sub.update_mod.desc"),
+                            accentColor: updaterAccent
+                        )
+                    } else {
+                        step1ResourcesCard
 
-                    step2OldModCard
+                        step2OldModCard
 
-                    step3UpdateActionCard
+                        step3UpdateActionCard
 
-                    if let output = updatedOutput {
-                        resultCard(output)
+                        if let output = updatedOutput {
+                            resultCard(output)
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -89,7 +99,7 @@ struct UpdateModSkinView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(TotoroxTheme.tabCanvasBackground)
+        .background(isEmbedded ? Color.clear : TotoroxTheme.tabCanvasBackground)
         .onAppear {
             cachedSnapshot = AovModUpdaterEngine.shared.loadCachedSnapshot()
         }
@@ -119,14 +129,11 @@ struct UpdateModSkinView: View {
                     .preferredColorScheme(themeManager.mode.colorScheme)
             }
         }
-        .alert(language.text("common.notice"), isPresented: Binding(
-            get: { alertMessage != nil },
-            set: { if !$0 { alertMessage = nil } }
-        )) {
-            Button(language.text("common.ok"), role: .cancel) { alertMessage = nil }
-        } message: {
-            Text(alertMessage ?? "")
-        }
+        .totoroxErrorPopup(
+            message: $alertMessage,
+            action: "mod_update",
+            endpoint: "/api/v1/mod-updater/update"
+        )
     }
 
     // MARK: - Compact Title Header (No Subtitles or Descriptions)
@@ -316,6 +323,7 @@ struct UpdateModSkinView: View {
                     Spacer(minLength: 4)
 
                     Button {
+                        TotoroxHaptics.lightTap()
                         activeSheet = .oldModFile
                     } label: {
                         Text(language.text("modupdater.step2.change"))
@@ -334,6 +342,7 @@ struct UpdateModSkinView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             } else {
                 Button {
+                    TotoroxHaptics.lightTap()
                     activeSheet = .oldModFile
                 } label: {
                     HStack(spacing: 8) {
@@ -446,37 +455,19 @@ struct UpdateModSkinView: View {
             )
 
             if isWorking || isPreparingResources {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        ProgressView()
-                            .scaleEffect(0.85)
-                        Text(statusMessage)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .lineLimit(1)
-                        Spacer()
-                        Text("\(Int((progressValue * 100).rounded()))%")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(TotoroxTheme.mintAccent)
-                    }
-
-                    ProgressView(value: min(max(progressValue, 0.02), 1.0))
-                        .tint(TotoroxTheme.mintAccent)
-
-                    Button(role: .destructive) {
+                TotoroxProgressCard(
+                    title: statusMessage.isEmpty ? language.text("common.loading") : statusMessage,
+                    fraction: progressValue,
+                    accentColor: updaterAccent,
+                    backgroundColor: TotoroxTheme.searchBackground,
+                    borderColor: updaterAccent.opacity(0.28),
+                    cornerRadius: 13,
+                    onCancel: {
                         activeTask?.cancel()
                         isWorking = false
                         isPreparingResources = false
-                    } label: {
-                        Text(language.text("common.cancel"))
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                            .background(Color.red.opacity(0.11))
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .buttonStyle(.plain)
-                }
+                )
             } else {
                 Button {
                     runUpdateMod()
@@ -847,6 +838,7 @@ struct UpdateModSkinView: View {
                         self.inspectionPreview = insp
                     }
                     self.isWorking = false
+                    TotoroxHaptics.success()
                 }
             } catch is CancellationError {
                 await MainActor.run { self.isWorking = false }

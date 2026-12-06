@@ -45,6 +45,8 @@ final class LicenseManager: ObservableObject {
     @Published private(set) var currentUser: UserProfile?
     @Published private(set) var deviceIdentifier: String
     @Published private(set) var isRefreshing: Bool = false
+    @Published private(set) var featuresCatalog: [FeaturePricingItem] = []
+    @Published private(set) var isLoadingFeatures: Bool = false
     @Published var udidVerificationAlert: UDIDVerificationAlert?
 
     private let api: APIService
@@ -208,6 +210,56 @@ final class LicenseManager: ObservableObject {
         return user.isUdidVerified != true
     }
 
+    /// `true` khi server đã ghi nhận tài khoản xác minh UDID nhưng máy hiện tại chưa lưu UDID trong Keychain
+    /// (ví dụ mới ký/cài lại app hoặc đổi Team ID), cần đồng bộ lại nhanh qua Safari OTA.
+    var isServerUDIDVerifiedMissingLocalDevice: Bool {
+        deviceIdentifier.isEmpty && currentUser?.isUdidVerified == true
+    }
+
+    var balanceVnd: Int {
+        currentUser?.balanceVnd ?? 0
+    }
+
+    func featurePricing(for key: String) -> FeaturePricingItem? {
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return featuresCatalog.first(where: { $0.featureKey == clean })
+    }
+
+    func isFeatureUnlocked(_ key: String) -> Bool {
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let item = featurePricing(for: clean) {
+            return item.isActive && (item.isFree || item.isUnlocked)
+        }
+        if clean == "merge_plan" || clean == "aov_skin" || clean == "patch_converter" {
+            return true
+        }
+        return currentUser?.unlockedFeatures?.contains(clean) == true
+    }
+
+    func refreshFeatures() async {
+        guard !authToken.isEmpty else { return }
+        isLoadingFeatures = true
+        defer { isLoadingFeatures = false }
+        if case .success(let resp) = await api.fetchFeaturesCatalog(token: authToken, hwid: deviceIdentifier) {
+            featuresCatalog = resp.features
+        }
+    }
+
+    func unlockFeature(_ key: String) async -> Result<UnlockFeatureResponse, APIServiceError> {
+        guard !authToken.isEmpty else {
+            return .failure(.serverRejected(status: 401, message: AppLanguage.current.text("api.error.unauthorized")))
+        }
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let result = await api.unlockFeature(featureKey: clean, token: authToken, hwid: deviceIdentifier)
+        if case .success(let resp) = result {
+            applyUserProfile(resp.user)
+            featuresCatalog = resp.features
+        } else if case .failure(let err) = result, Self.isUnauthorized(err) {
+            handleSessionEvicted(message: err.localizedDescription)
+        }
+        return result
+    }
+
     func deviceProfileURL() -> URL? {
         api.deviceProfileURL(username: username)
     }
@@ -300,6 +352,28 @@ final class LicenseManager: ObservableObject {
         return result
     }
 
+    func changePassword(oldPassword: String, newPassword: String) async -> Result<ChangePasswordResponse, APIServiceError> {
+        guard !authToken.isEmpty else {
+            return .failure(.serverRejected(status: 401, message: AppLanguage.current.text("api.error.unauthorized")))
+        }
+        let result = await api.changePassword(
+            oldPassword: oldPassword,
+            newPassword: newPassword,
+            token: authToken,
+            hwid: deviceIdentifier
+        )
+        if case .success(let resp) = result {
+            if let newToken = resp.token, !newToken.isEmpty {
+                storeAuthenticatedSession(token: newToken, user: resp.user)
+            } else {
+                applyUserProfile(resp.user)
+            }
+        } else if case .failure(let err) = result, Self.isUnauthorized(err) {
+            handleSessionEvicted(message: err.localizedDescription)
+        }
+        return result
+    }
+
     func refresh() async {
         if let existing = inFlightRefreshTask {
             await existing.value
@@ -333,10 +407,11 @@ final class LicenseManager: ObservableObject {
 
     func applyUserProfile(_ user: UserProfile) {
         guard !authToken.isEmpty else { return }
-        if user.isUdidVerified == false && !deviceIdentifier.isEmpty {
-            deviceIdentifierClearer()
-            deviceIdentifier = ""
-        }
+        // Không xóa deviceIdentifier khỏi Keychain khi user.isUdidVerified == false:
+        // UDID phần cứng thuộc về máy vật lý, không thuộc riêng một tài khoản nào.
+        // Nếu đăng nhập tạm tài khoản chưa xác minh rồi quay lại tài khoản chính đã xác minh,
+        // giữ nguyên UDID máy giúp gửi đúng X-HWID để không báo nhầm là chưa xác minh
+        // (trong khi isDeviceVerified vẫn trả false cho tài khoản chưa xác minh hoặc vừa bị Reset UDID).
         currentUser = user
         saveSnapshot(
             CachedSessionSnapshot(
@@ -478,6 +553,7 @@ final class LicenseManager: ObservableObject {
         case .success(let me):
             guard !Task.isCancelled, authToken == tokenAtStart else { return }
             applyUserProfile(me.user)
+            await refreshFeatures()
         case .failure(let error):
             guard !Task.isCancelled, authToken == tokenAtStart else { return }
             if Self.isSessionInvalidation(error) {
@@ -498,6 +574,7 @@ final class LicenseManager: ObservableObject {
         cancelRefresh()
         authToken = ""
         currentUser = nil
+        featuresCatalog = []
         tokenRemover()
         clearSnapshot()
         status = nextStatus

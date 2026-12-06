@@ -158,20 +158,18 @@
 
 /* --- Settings (Cài đặt) --- */
 "settings.title" = "Cài đặt";
-"settings.engine_status" = "Engine: Totorox Ready";
+"settings.tab_app" = "Ứng dụng";
+"settings.tab_account" = "Tài khoản";
+"settings.banner_app_badge" = "Phiên bản %@ (%@)";
 "settings.section_language" = "NGÔN NGỮ";
-"settings.section_project" = "THÔNG TIN DỰ ÁN";
+"settings.section_project" = "THÔNG SỐ ỨNG DỤNG";
 "settings.founder_label" = "Người sáng lập";
 "settings.app_name_label" = "Tên ứng dụng";
+"settings.app_version_label" = "Phiên bản";
 "settings.bundle_id_label" = "Bundle Identifier";
-"settings.supported_system" = "Hệ thống hỗ trợ";
-"settings.section_engine" = "ENGINE & QUYỀN TRUY CẬP";
-"settings.container_access" = "MCM Container Access";
-"settings.file_io_rule" = "Quy tắc File I/O";
-"settings.file_io_rule_value" = "Chuẩn Windows";
-"settings.theme_mode" = "Chế độ Giao diện";
-"settings.theme_mode_value" = "Light Mode";
-"settings.section_maintenance" = "BẢO TRÌ & CHẨN ĐOÁN";
+"settings.supported_system" = "Hệ điều hành";
+"settings.device_model_label" = "Thiết bị";
+"settings.section_maintenance" = "BẢO TRÌ & NHẬT KÝ";
 "settings.clear_cache_btn" = "Dọn dẹp bộ nhớ tạm & Cache";
 "settings.clear_cache_confirm_title" = "Xác nhận dọn dẹp cache?";
 "settings.clear_cache_confirm_msg" = "Xóa toàn bộ các tệp giải nén tạm, bộ nhớ đệm chuyển đổi patch để giải phóng dung lượng.";
@@ -184,9 +182,10 @@
 /* --- Logs --- */
 "logs.title" = "Nhật ký hệ thống";
 "logs.empty_title" = "Không có nhật ký";
-"logs.empty_message" = "Các sự kiện và chẩn đoán hệ thống sẽ hiển thị tại đây.";
+"logs.empty_message" = "Các sự kiện chính và lỗi hệ thống (nếu có) sẽ hiển thị ngắn gọn tại đây.";
 "logs.copy_all" = "Sao chép tất cả";
 "logs.copied" = "Đã sao chép vào bộ nhớ tạm";
+"logs.count_fmt" = "%lld sự kiện gần nhất";
 
 /* --- Updates & Onboarding --- */
 "update.title" = "Có bản cập nhật";
@@ -253,6 +252,10 @@
 "udid.verify.step3" = "Nhấn \"Mở lại ứng dụng Totorox\" trên trình duyệt để hoàn tất tự động.";
 "udid.verify.button" = "Xác minh thiết bị (Lấy UDID thật)";
 "udid.verify.not_verified_short" = "Thiết bị chưa xác minh UDID thật";
+"udid.resync.title" = "Cần đồng bộ lại UDID thiết bị";
+"udid.resync.subtitle" = "Tài khoản này đã xác minh UDID trên hệ thống, nhưng bản cài đặt mới chưa lưu UDID máy. Nhấn nút bên dưới để đồng bộ lại nhanh qua Safari trên cùng thiết bị.";
+"udid.resync.button" = "Đồng bộ lại UDID qua Safari";
+"udid.resync.not_verified_short" = "Bản cài mới cần đồng bộ lại UDID qua Safari";
 "udid.verify.alert.success_title" = "Xác minh thiết bị thành công";
 "udid.verify.alert.success_fmt" = "Đã gắn UDID phần cứng thật:\n%@";
 "udid.verify.alert.error_title" = "Xác minh UDID thất bại";
@@ -274,6 +277,19 @@
 "account.redeem_button" = "Nhập mã kích hoạt";
 "account.redeem_more_button" = "Nhập mã kích hoạt thêm";
 "account.status_redeem" = "Nạp mã";
+"account.change_password_button" = "Đổi mật khẩu";
+"change_password.nav_title" = "Đổi mật khẩu";
+"change_password.title" = "Đổi mật khẩu tài khoản";
+"change_password.subtitle" = "Mật khẩu mới sẽ được áp dụng cho cả app Totorox và Web Store.";
+"change_password.old_label" = "Mật khẩu hiện tại";
+"change_password.old_placeholder" = "Nhập mật khẩu hiện tại";
+"change_password.new_label" = "Mật khẩu mới";
+"change_password.new_placeholder" = "Nhập mật khẩu mới (tối thiểu 6 ký tự)";
+"change_password.confirm_label" = "Xác nhận mật khẩu mới";
+"change_password.confirm_placeholder" = "Nhập lại mật khẩu mới";
+"change_password.submit_button" = "Cập nhật mật khẩu";
+"change_password.error_same" = "Mật khẩu mới không được trùng mật khẩu hiện tại.";
+"change_password.success" = "Đổi mật khẩu thành công.";
 "account.logout_button" = "Đăng xuất";
 "account.logout_confirm_title" = "Đăng xuất tài khoản?";
 "account.logout_confirm_msg" = "Phiên đăng nhập hiện tại sẽ bị xóa khỏi thiết bị này.";
@@ -323,6 +339,16 @@
 "api.error.transport" = "Lỗi kết nối mạng: %@";
 "api.error.io_failure" = "Lỗi đọc/ghi dữ liệu: %@";
 "api.error.server_not_configured" = "Chưa cấu hình địa chỉ máy chủ. Nhấn 3 lần vào logo Totoro để nhập URL máy chủ.";
+"api.error.timeout" = "Quá thời gian chờ phản hồi từ máy chủ. Vui lòng kiểm tra mạng và thử lại.";
+"api.error.offline" = "Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc 4G/5G.";
+"api.error.overloaded" = "Máy chủ đang quá tải. Vui lòng thử lại sau ít phút.";
+"api.error.server_busy" = "Máy chủ đang tạm bận hoặc bảo trì. Vui lòng thử lại sau ít phút.";
+"api.error.server_internal" = "Máy chủ gặp sự cố khi xử lý yêu cầu này. Bạn có thể bấm Báo lỗi để gửi thông tin cho kỹ thuật viên.";
+"api.error.transport_friendly" = "Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.";
+"api.error.io_friendly" = "Không thể đọc hoặc ghi tệp dữ liệu trên thiết bị. Vui lòng thử lại.";
+"error.popup.report" = "Báo lỗi";
+"error.popup.reported" = "Đã gửi";
+"error.popup.ok" = "OK";
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
 "converter.header.title" = "Chuyển đổi .3105 ⇄ .zip";
@@ -824,3 +850,35 @@
 "gate.error.cancelled" = "Bạn đã hủy bước xác minh vượt link.";
 "gate.error.create_failed" = "Không thể khởi tạo phiên vượt link. Vui lòng thử lại.";
 "gate.error.expired" = "Phiên vượt link đã hết hạn. Vui lòng thực hiện lại.";
+
+/* --- Cộng đồng, BXH Nạp & Khung Danh Hiệu --- */
+"community.button_title" = "Cộng đồng";
+"community.title" = "Cộng đồng";
+"community.tab.chat" = "Phòng Chat";
+"community.tab.leaderboard" = "BXH Nạp";
+"community.tab.frames" = "Danh hiệu";
+"community.chat.search_placeholder" = "Tìm tin nhắn hoặc tên...";
+"community.chat.empty" = "Chưa có tin nhắn nào. Hãy bắt đầu trò chuyện!";
+"community.chat.input_placeholder" = "Nhập tin nhắn...";
+"community.leaderboard.my_rank_fmt" = "Hạng #%lld · Tổng nạp %@";
+"community.leaderboard.unranked_fmt" = "Chưa lên hạng · Tổng nạp %@";
+"community.leaderboard.hide_name_title" = "Ẩn tên trên Bảng xếp hạng";
+"community.leaderboard.hide_name_preview" = "Hiển thị khi ẩn: %@";
+"community.leaderboard.empty" = "Chưa có dữ liệu bảng xếp hạng nạp.";
+"community.leaderboard.you_tag" = "Bạn";
+"community.frames.your_progress" = "Tiến độ mở khóa của bạn";
+"community.frames.uses_unit" = "lượt";
+"community.frames.equip" = "Trang bị";
+"community.frames.equipped" = "Đang dùng";
+"community.frames.unequip" = "Gỡ khung";
+
+/* --- Mở khóa tính năng & Ví tiền --- */
+"account.wallet_balance_label" = "Số dư ví";
+"feature.unlock.price_label" = "Phí mở khóa 1 lần";
+"feature.unlock.free" = "Miễn phí";
+"feature.unlock.cta_fmt" = "Mở khóa ngay (%@)";
+"feature.unlock.activate_free" = "Kích hoạt miễn phí";
+"feature.unlock.insufficient_fmt" = "Số dư ví hiện chưa đủ (còn thiếu %@). Vui lòng nạp thêm hoặc liên hệ Admin.";
+"feature.unlock.refresh_balance" = "Cập nhật số dư";
+"feature.unlock.open_store" = "Nạp ví (Store)";
+"feature.unlock.disabled_notice" = "Tính năng này hiện đang tạm bảo trì từ hệ thống.";

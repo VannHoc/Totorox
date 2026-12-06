@@ -70,28 +70,35 @@ struct LogView: View {
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(appLog.entries.indices, id: \.self) { index in
-                                    let entry = appLog.entries[index]
-                                    VStack(spacing: 0) {
-                                        Text(entry)
-                                            .font(.system(.caption, design: .monospaced))
-                                            .foregroundStyle(TotoroxTheme.textPrimary)
-                                            .textSelection(.enabled)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.vertical, 11)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(language.text("logs.count_fmt", Int64(appLog.entries.count)))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .padding(.horizontal, 4)
 
-                                        if index < appLog.entries.count - 1 {
-                                            Divider()
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(appLog.entries.indices, id: \.self) { index in
+                                        let entry = appLog.entries[index]
+                                        VStack(spacing: 0) {
+                                            Text(entry)
+                                                .font(.system(.caption, design: .monospaced))
+                                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                                .textSelection(.enabled)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.vertical, 7)
+
+                                            if index < appLog.entries.count - 1 {
+                                                Divider()
+                                            }
                                         }
+                                        .id(index)
+                                        .accessibilityLabel(language.text("accessibility.log_entry", Int64(index + 1), entry))
                                     }
-                                    .id(index)
-                                    .accessibilityLabel(language.text("accessibility.log_entry", Int64(index + 1), entry))
                                 }
+                                .padding(AppTheme.pageInset)
+                                .background(TotoroxTheme.cardBackground)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
-                            .padding(AppTheme.pageInset)
-                            .background(TotoroxTheme.cardBackground)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .padding(12)
                         }
                         .onChange(of: appLog.entries.count) { count in
@@ -109,7 +116,7 @@ struct LogView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button(language.text("logs.clear"), role: .destructive) { appLog.entries.removeAll() }
+                    Button(language.text("logs.clear"), role: .destructive) { appLog.clear() }
                         .disabled(appLog.entries.isEmpty)
                 }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {

@@ -236,13 +236,133 @@ extension View {
     }
 }
 
+// MARK: - Haptic Feedback Helper
+
+enum TotoroxHaptics {
+    @MainActor
+    static func lightTap() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    @MainActor
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    @MainActor
+    static func error() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+    }
+}
+
+struct AuroraCommunityPillButton: View {
+    let title: String
+    let action: () -> Void
+
+    @State private var phase: CGFloat = 0
+    @State private var pulse: Bool = false
+
+    // Xanh lá cực quang: đậm vừa phải hơn mint (#5BB9A8) nhưng rực và trong như ánh cực quang
+    private let deepForest = Color(red: 0.075, green: 0.392, blue: 0.255)   // #136441
+    private let emeraldMid = Color(red: 0.114, green: 0.596, blue: 0.388)   // #1D9863
+    private let auroraGlow = Color(red: 0.302, green: 0.878, blue: 0.569)   // #4DE091
+    private let auroraPale = Color(red: 0.650, green: 0.965, blue: 0.773)   // #A6F6C5
+
+    var body: some View {
+        Button {
+            TotoroxHaptics.lightTap()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                    .font(.system(size: 12.5, weight: .bold))
+                Text(title)
+                    .font(.system(size: 12.5, weight: .bold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.white)
+            .shadow(color: Color.black.opacity(0.25), radius: 1.5, x: 0, y: 1)
+            .padding(.horizontal, 13)
+            .frame(height: 34)
+            .background {
+                ZStack {
+                    LinearGradient(
+                        colors: [deepForest, emeraldMid, deepForest],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+
+                    // Dải cực quang xanh lá dịch chuyển mượt
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            auroraGlow.opacity(0.55),
+                            auroraPale.opacity(0.45),
+                            emeraldMid.opacity(0.35),
+                            .clear
+                        ],
+                        startPoint: UnitPoint(x: -0.6 + phase * 1.4, y: 0.0),
+                        endPoint: UnitPoint(x: 0.4 + phase * 1.4, y: 1.0)
+                    )
+                    .blur(radius: 4)
+
+                    // Lớp ánh sáng phản chiếu nhẹ phía trên viên thuốc
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.24), Color.clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                }
+            }
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                auroraPale.opacity(pulse ? 0.85 : 0.45),
+                                auroraGlow.opacity(pulse ? 0.45 : 0.75),
+                                auroraPale.opacity(pulse ? 0.85 : 0.45)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ),
+                        lineWidth: 1.15
+                    )
+            )
+            .shadow(
+                color: emeraldMid.opacity(pulse ? 0.45 : 0.25),
+                radius: pulse ? 9 : 5,
+                x: 0,
+                y: 2
+            )
+        }
+        .buttonStyle(.plain)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
+                phase = 1
+            }
+            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                pulse = true
+            }
+        }
+    }
+}
+
 // MARK: - Reusable Header Component
 
 struct TotoroxTopHeader: View {
     var isOnVibrantBackground: Bool = false
+    var showsSettingsBadge: Bool = false
+    var onCommunityTapped: (() -> Void)? = nil
+    var onToggleTheme: (() -> Void)? = nil
     var onSettingsTapped: () -> Void
 
     @ObservedObject private var themeManager = ThemeManager.shared
+    @Environment(\.appLanguage) private var language
 
     private var isDark: Bool {
         themeManager.mode == .dark
@@ -291,41 +411,86 @@ struct TotoroxTopHeader: View {
 
             Spacer()
 
-            // Settings Gear Button
-            Button(action: onSettingsTapped) {
-                ZStack {
-                    Circle()
-                        .fill(
-                            useWhiteVibrantInk
-                                ? Color.white.opacity(0.20)
-                                : (useLightVibrantGlass ? Color.white.opacity(0.84) : TotoroxTheme.searchBackground)
-                        )
-                        .frame(width: 40, height: 40)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(
-                                    useWhiteVibrantInk
-                                        ? Color.white.opacity(0.36)
-                                        : (useLightVibrantGlass ? Color.black.opacity(0.10) : Color.clear),
-                                    lineWidth: 0.9
-                                )
-                        )
-                        .shadow(
-                            color: useLightVibrantGlass ? Color.black.opacity(0.06) : Color.clear,
-                            radius: 4,
-                            x: 0,
-                            y: 2
-                        )
-
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
-                }
+            if let onCommunityTapped {
+                AuroraCommunityPillButton(
+                    title: language.text("community.button_title"),
+                    action: onCommunityTapped
+                )
+                Spacer()
             }
-            .buttonStyle(.plain)
+
+            HStack(spacing: 8) {
+                if let onToggleTheme {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        onToggleTheme()
+                    } label: {
+                        headerCircleButton(
+                            systemName: themeManager.mode.iconName,
+                            size: 16
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(themeManager.mode.displayTitle(for: language))
+                }
+
+                // Settings Gear Button
+                Button(action: onSettingsTapped) {
+                    headerCircleButton(
+                        systemName: "gearshape",
+                        size: 18
+                    )
+                    .overlay(alignment: .topTrailing) {
+                        if showsSettingsBadge {
+                            Circle()
+                                .fill(Color.orange)
+                                .frame(width: 9, height: 9)
+                                .overlay(
+                                    Circle()
+                                        .stroke(TotoroxTheme.pageBackground, lineWidth: 1.5)
+                                )
+                                .offset(x: -1, y: 1)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder
+    private func headerCircleButton(systemName: String, size: CGFloat) -> some View {
+        ZStack {
+            Circle()
+                .fill(
+                    useWhiteVibrantInk
+                        ? Color.white.opacity(0.20)
+                        : (useLightVibrantGlass ? Color.white.opacity(0.84) : TotoroxTheme.searchBackground)
+                )
+                .frame(width: 40, height: 40)
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            useWhiteVibrantInk
+                                ? Color.white.opacity(0.36)
+                                : (useLightVibrantGlass ? Color.black.opacity(0.10) : Color.clear),
+                            lineWidth: 0.9
+                        )
+                )
+                .shadow(
+                    color: useLightVibrantGlass ? Color.black.opacity(0.06) : Color.clear,
+                    radius: 4,
+                    x: 0,
+                    y: 2
+                )
+
+            Image(systemName: systemName)
+                .font(.system(size: size, weight: .medium))
+                .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
+        }
     }
 }
 
@@ -422,9 +587,10 @@ struct DeviceVerificationCard: View {
     var compact: Bool = false
 
     var body: some View {
+        let needsLocalResync = license.isServerUDIDVerifiedMissingLocalDevice
         VStack(alignment: .leading, spacing: compact ? 10 : 12) {
             HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "exclamationmark.shield.fill")
+                Image(systemName: needsLocalResync ? "arrow.triangle.2.circlepath.circle.fill" : "exclamationmark.shield.fill")
                     .font(.system(size: compact ? 18 : 20, weight: .semibold))
                     .foregroundStyle(Color.orange)
                     .frame(width: compact ? 34 : 38, height: compact ? 34 : 38)
@@ -432,10 +598,10 @@ struct DeviceVerificationCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(language.text("udid.verify.title"))
+                    Text(language.text(needsLocalResync ? "udid.resync.title" : "udid.verify.title"))
                         .font(.system(size: compact ? 13 : 14, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
-                    Text(language.text("udid.verify.subtitle"))
+                    Text(language.text(needsLocalResync ? "udid.resync.subtitle" : "udid.verify.subtitle"))
                         .font(.system(size: compact ? 11 : 12))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -460,7 +626,7 @@ struct DeviceVerificationCard: View {
                 HStack(spacing: 8) {
                     Image(systemName: "safari.fill")
                         .font(.system(size: 14, weight: .semibold))
-                    Text(language.text("udid.verify.button"))
+                    Text(language.text(needsLocalResync ? "udid.resync.button" : "udid.verify.button"))
                         .font(.system(size: compact ? 13 : 14, weight: .bold))
                 }
                 .foregroundStyle(.white)
@@ -501,6 +667,135 @@ struct DeviceVerificationCard: View {
                 .foregroundStyle(TotoroxTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+struct DeviceVerificationCompactStrip: View {
+    @Environment(\.appLanguage) private var language
+    var onTap: () -> Void
+
+    var body: some View {
+        Button {
+            TotoroxHaptics.lightTap()
+            onTap()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.shield.fill")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Color.orange)
+
+                Text(language.text("udid.verify.not_verified_short"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Text(language.text("udid.verify.button"))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.orange)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.orange.opacity(0.8))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(TotoroxTheme.activeCardBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Unified Progress Card
+
+struct TotoroxProgressCard: View {
+    let title: String
+    var detailText: String = ""
+    var fraction: Double? = nil
+    var accentColor: Color = TotoroxTheme.mintAccent
+    var titleColor: Color? = nil
+    var detailColor: Color? = nil
+    var backgroundColor: Color? = nil
+    var borderColor: Color? = nil
+    var cornerRadius: CGFloat = 14
+    var isCancelling: Bool = false
+    var onCancel: (() -> Void)? = nil
+
+    @Environment(\.appLanguage) private var language
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .scaleEffect(0.85)
+                    .tint(accentColor)
+
+                Text(title)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(titleColor ?? TotoroxTheme.textPrimary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 6)
+
+                if let frac = fraction {
+                    Text("\(Int((min(max(frac, 0), 1) * 100).rounded()))%")
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(accentColor)
+                }
+
+                if let onCancel {
+                    Button(action: onCancel) {
+                        Text(
+                            isCancelling
+                                ? language.text("folders.task.cancelling")
+                                : language.text("common.cancel")
+                        )
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(Color.red)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.red.opacity(0.12))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isCancelling)
+                }
+            }
+
+            if let frac = fraction {
+                ProgressView(value: min(max(frac, 0.02), 1.0), total: 1.0)
+                    .tint(accentColor)
+            } else {
+                ProgressView()
+                    .progressViewStyle(.linear)
+                    .tint(accentColor)
+            }
+
+            if !detailText.isEmpty {
+                Text(detailText)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(detailColor ?? TotoroxTheme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .padding(14)
+        .background(backgroundColor ?? TotoroxTheme.activeCardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(borderColor ?? TotoroxTheme.cardBorderColor, lineWidth: 0.8)
+        )
+        .shadow(color: backgroundColor == nil ? TotoroxTheme.shadowColor : .clear, radius: 8, x: 0, y: 3)
     }
 }
 
@@ -866,6 +1161,532 @@ struct CachedRemoteImage<Placeholder: View>: View {
             guard uiImage == nil else { return }
             if let loaded = await TotoroxImageCache.shared.loadImage(from: url) {
                 uiImage = loaded
+            }
+        }
+    }
+}
+
+// MARK: - Unified Friendly Error Popup & Report Flow
+
+struct AppErrorPresentation: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+    let rawError: String
+    let action: String
+    let endpoint: String
+    let httpStatus: Int
+    let errorCode: String
+    let context: [String: String]
+
+    static func == (lhs: AppErrorPresentation, rhs: AppErrorPresentation) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    static func message(
+        _ text: String,
+        action: String = "ui_error",
+        endpoint: String = "",
+        rawError: String? = nil,
+        context: [String: String] = [:]
+    ) -> AppErrorPresentation {
+        let cleaned = sanitizeForDisplay(text)
+        return AppErrorPresentation(
+            message: cleaned,
+            rawError: rawError ?? text,
+            action: action,
+            endpoint: endpoint,
+            httpStatus: 0,
+            errorCode: "client_message",
+            context: context
+        )
+    }
+
+    static func from(
+        _ error: Error,
+        action: String,
+        endpoint: String = "",
+        context: [String: String] = [:]
+    ) -> AppErrorPresentation {
+        let lang = AppLanguage.current
+
+        if let apiError = error as? APIServiceError {
+            return AppErrorPresentation(
+                message: apiError.errorDescription ?? lang.text("api.error.server_internal"),
+                rawError: apiError.rawTechnicalDetail,
+                action: action,
+                endpoint: endpoint,
+                httpStatus: apiError.httpStatusCode,
+                errorCode: "api_error",
+                context: context
+            )
+        }
+
+        if let urlError = error as? URLError {
+            let friendly: String
+            switch urlError.code {
+            case .timedOut:
+                friendly = lang.text("api.error.timeout")
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
+                friendly = lang.text("api.error.offline")
+            default:
+                friendly = lang.text("api.error.transport_friendly")
+            }
+            return AppErrorPresentation(
+                message: friendly,
+                rawError: "URLError(\(urlError.code.rawValue)): \(urlError.localizedDescription)",
+                action: action,
+                endpoint: endpoint,
+                httpStatus: 0,
+                errorCode: "url_error_\(urlError.code.rawValue)",
+                context: context
+            )
+        }
+
+        let raw = error.localizedDescription
+        let friendly = sanitizeForDisplay(raw)
+        return AppErrorPresentation(
+            message: friendly,
+            rawError: "\(type(of: error)): \(raw)",
+            action: action,
+            endpoint: endpoint,
+            httpStatus: 0,
+            errorCode: String(describing: type(of: error)),
+            context: context
+        )
+    }
+
+    static func sanitizeForDisplay(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return AppLanguage.current.text("api.error.server_internal")
+        }
+        let low = trimmed.lowercased()
+        if low.contains("timed out") || low.contains("timeout") {
+            return AppLanguage.current.text("api.error.timeout")
+        }
+        if low.contains("offline") || low.contains("not connected to the internet") {
+            return AppLanguage.current.text("api.error.offline")
+        }
+        if APIServiceError.containsTechnicalJargon(trimmed) {
+            return AppLanguage.current.text("api.error.server_internal")
+        }
+        return trimmed
+    }
+}
+
+struct TotoroxErrorModalView: View {
+    let presentation: AppErrorPresentation
+    let onDismiss: () -> Void
+
+    @EnvironmentObject private var language: AppLanguage
+    @EnvironmentObject private var licenseManager: LicenseManager
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var isReporting: Bool = false
+    @State private var didReport: Bool = false
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(isDark ? 0.65 : 0.45)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    if !isReporting {
+                        onDismiss()
+                    }
+                }
+
+            VStack(spacing: 18) {
+                ZStack {
+                    Circle()
+                        .fill(Color(red: 0.94, green: 0.27, blue: 0.27).opacity(isDark ? 0.22 : 0.12))
+                        .frame(width: 54, height: 54)
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Color(red: 0.94, green: 0.27, blue: 0.27))
+                }
+                .padding(.top, 4)
+
+                Text(presentation.message)
+                    .font(.system(size: 15.5, weight: .medium))
+                    .foregroundStyle(TotoroxTheme.primaryText)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6)
+
+                HStack(spacing: 12) {
+                    Button {
+                        submitReport()
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isReporting {
+                                ProgressView()
+                                    .progressViewStyle(.circular)
+                                    .tint(.white)
+                                    .scaleEffect(0.8)
+                            } else {
+                                Image(systemName: didReport ? "checkmark.circle.fill" : "exclamationmark.bubble.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                            }
+                            Text(didReport ? language.text("error.popup.reported") : language.text("error.popup.report"))
+                                .font(.system(size: 14.5, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.93, green: 0.24, blue: 0.24),
+                                    Color(red: 0.80, green: 0.14, blue: 0.18)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isReporting || didReport)
+
+                    Button {
+                        onDismiss()
+                    } label: {
+                        Text(language.text("error.popup.ok"))
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.13, green: 0.77, blue: 0.45),
+                                        Color(red: 0.06, green: 0.63, blue: 0.36)
+                                    ],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                ),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isReporting)
+                }
+            }
+            .padding(22)
+            .frame(maxWidth: 340)
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(TotoroxTheme.cardBackground)
+                    .shadow(color: .black.opacity(isDark ? 0.55 : 0.18), radius: 28, x: 0, y: 12)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(
+                        isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.06),
+                        lineWidth: 1
+                    )
+            )
+            .padding(.horizontal, 24)
+            .transition(.scale(scale: 0.92).combined(with: .opacity))
+        }
+        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: presentation.id)
+        .onAppear {
+            TotoroxHaptics.error()
+        }
+    }
+
+    private func submitReport() {
+        guard !isReporting, !didReport else { return }
+        isReporting = true
+        let token = licenseManager.authToken
+        let hwid = licenseManager.deviceIdentifier
+        Task {
+            _ = await APIService.shared.reportError(
+                action: presentation.action,
+                endpoint: presentation.endpoint,
+                httpStatus: presentation.httpStatus,
+                errorCode: presentation.errorCode,
+                userMessage: presentation.message,
+                rawError: presentation.rawError,
+                token: token,
+                hwid: hwid,
+                context: presentation.context
+            )
+            await MainActor.run {
+                isReporting = false
+                didReport = true
+            }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            await MainActor.run {
+                onDismiss()
+            }
+        }
+    }
+}
+
+private struct TotoroxErrorPopupModifier: ViewModifier {
+    @Binding var error: AppErrorPresentation?
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if let presentation = error {
+                TotoroxErrorModalView(presentation: presentation) {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        error = nil
+                    }
+                }
+                .zIndex(999)
+            }
+        }
+    }
+}
+
+extension View {
+    func totoroxErrorPopup(error: Binding<AppErrorPresentation?>) -> some View {
+        modifier(TotoroxErrorPopupModifier(error: error))
+    }
+
+    func totoroxErrorPopup(
+        message: Binding<String?>,
+        action: String,
+        endpoint: String = ""
+    ) -> some View {
+        let binding = Binding<AppErrorPresentation?>(
+            get: {
+                guard let msg = message.wrappedValue, !msg.isEmpty else { return nil }
+                return AppErrorPresentation.message(msg, action: action, endpoint: endpoint)
+            },
+            set: { next in
+                if next == nil {
+                    message.wrappedValue = nil
+                }
+            }
+        )
+        return modifier(TotoroxErrorPopupModifier(error: binding))
+    }
+}
+
+// MARK: - Paid Feature Unlock Gate & Wallet Formatter
+
+enum TotoroxCurrency {
+    static func formatVND(_ amount: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.groupingSeparator = "."
+        let num = formatter.string(from: NSNumber(value: max(0, amount))) ?? "\(max(0, amount))"
+        return "\(num)đ"
+    }
+
+    static func formatCompactK(_ amount: Int) -> String {
+        if amount <= 0 { return "0đ" }
+        if amount % 1000 == 0 { return "\(amount / 1000)k" }
+        return formatVND(amount)
+    }
+}
+
+struct FeatureUnlockGateView: View {
+    let featureKey: String
+    let fallbackTitle: String
+    let fallbackDescription: String
+    var accentColor: Color = TotoroxTheme.mintAccent
+    var isOnVibrantBackground: Bool = false
+
+    @ObservedObject private var license = LicenseManager.shared
+    @Environment(\.appLanguage) private var language
+    @Environment(\.openURL) private var openURL
+    @State private var isUnlocking: Bool = false
+    @State private var feedbackMessage: String? = nil
+    @State private var isErrorFeedback: Bool = false
+
+    private var featureInfo: FeaturePricingItem? {
+        license.featurePricing(for: featureKey)
+    }
+
+    private var displayTitle: String {
+        if let name = featureInfo?.name, !name.isEmpty { return name }
+        return fallbackTitle
+    }
+
+    private var displayDescription: String {
+        if let desc = featureInfo?.description, !desc.isEmpty { return desc }
+        return fallbackDescription
+    }
+
+    private var priceVnd: Int {
+        featureInfo?.priceVnd ?? 10000
+    }
+
+    private var balanceVnd: Int {
+        license.balanceVnd
+    }
+
+    private var isActiveFeature: Bool {
+        featureInfo?.isActive ?? true
+    }
+
+    private var hasEnoughBalance: Bool {
+        balanceVnd >= priceVnd
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(accentColor.opacity(0.15))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: isActiveFeature ? "lock.fill" : "wrench.and.screwdriver.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(accentColor)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(displayTitle)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                    Text(displayDescription)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(language.text("feature.unlock.price_label"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                    Text(priceVnd == 0 ? language.text("feature.unlock.free") : TotoroxCurrency.formatVND(priceVnd))
+                        .font(.system(size: 16, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(accentColor)
+                }
+
+                Spacer()
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(language.text("account.wallet_balance_label"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                    Text(TotoroxCurrency.formatVND(balanceVnd))
+                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                        .foregroundStyle(hasEnoughBalance ? TotoroxTheme.mintAccent : Color.orange)
+                }
+            }
+            .padding(12)
+            .background(TotoroxTheme.searchBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            if !license.isDeviceVerified {
+                DeviceVerificationCard(compact: true)
+            } else if !isActiveFeature {
+                Text(language.text("feature.unlock.disabled_notice"))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Color.orange)
+            } else {
+                if !hasEnoughBalance {
+                    let shortage = priceVnd - balanceVnd
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundStyle(Color.orange)
+                        Text(language.text("feature.unlock.insufficient_fmt", TotoroxCurrency.formatVND(shortage)))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                if let feedbackMessage {
+                    Text(feedbackMessage)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(isErrorFeedback ? Color.red : TotoroxTheme.mintAccent)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if hasEnoughBalance {
+                    TotoroxPrimaryButton(
+                        title: priceVnd == 0
+                            ? language.text("feature.unlock.activate_free")
+                            : language.text("feature.unlock.cta_fmt", TotoroxCurrency.formatVND(priceVnd)),
+                        icon: "lock.open.fill",
+                        isLoading: isUnlocking,
+                        isEnabled: !isUnlocking
+                    ) {
+                        performUnlock()
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        Button {
+                            Task {
+                                await license.refresh()
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text(language.text("feature.unlock.refresh_balance"))
+                                    .font(.system(size: 13.5, weight: .bold))
+                            }
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(TotoroxTheme.searchBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+
+                        if let storeURL = URL(string: "https://totorox.io.vn") {
+                            Button {
+                                openURL(storeURL)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "creditcard.fill")
+                                        .font(.system(size: 13, weight: .semibold))
+                                    Text(language.text("feature.unlock.open_store"))
+                                        .font(.system(size: 13.5, weight: .bold))
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(accentColor)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .totoroxCard(cornerRadius: 18, padding: 16)
+        .task {
+            if license.featuresCatalog.isEmpty {
+                await license.refreshFeatures()
+            }
+        }
+    }
+
+    private func performUnlock() {
+        guard !isUnlocking else { return }
+        isUnlocking = true
+        feedbackMessage = nil
+        isErrorFeedback = false
+        Task {
+            let result = await license.unlockFeature(featureKey)
+            await MainActor.run {
+                isUnlocking = false
+                switch result {
+                case .success(let resp):
+                    TotoroxHaptics.success()
+                    feedbackMessage = resp.message
+                    isErrorFeedback = false
+                case .failure(let err):
+                    feedbackMessage = err.localizedDescription
+                    isErrorFeedback = true
+                }
             }
         }
     }

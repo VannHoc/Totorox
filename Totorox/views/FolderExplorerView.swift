@@ -826,14 +826,6 @@ struct FolderExplorerView: View {
                 navigateTo(url)
             }
         }
-        .onReceive(AppNavigationCoordinator.shared.$selectedTab) { newTab in
-            if newTab == .folders && AppNavigationCoordinator.shared.folderExplorerTargetURL == nil {
-                let appDataURL = URL(fileURLWithPath: ContainerStore.appDataRoot)
-                if currentURL.path != appDataURL.path {
-                    navigateTo(appDataURL)
-                }
-            }
-        }
         .alert(language.text("folders.new_folder.title"), isPresented: $showNewFolderDialog) {
             TextField(language.text("folders.new_folder.placeholder"), text: $newFolderName)
             Button(language.text("folders.new_folder.create_btn")) {
@@ -856,11 +848,14 @@ struct FolderExplorerView: View {
         } message: {
             Text(language.text("folders.delete_confirm_message", itemToDelete?.name ?? ""))
         }
-        .alert(language.text("folders.error.cannot_perform"), isPresented: $showOperationError) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(operationErrorMessage)
-        }
+        .totoroxErrorPopup(
+            message: Binding(
+                get: { showOperationError ? operationErrorMessage : nil },
+                set: { if $0 == nil { showOperationError = false } }
+            ),
+            action: "folder_explorer",
+            endpoint: "local/filesystem"
+        )
         .sheet(isPresented: $showShareSheet) {
             if let share = shareURL {
                 ActivityViewControllerWrapper(activityItems: [share])

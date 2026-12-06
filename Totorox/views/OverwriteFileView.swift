@@ -91,60 +91,13 @@ private struct OverwriteProgressCard: View {
             return nil
         }()
 
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                ProgressView()
-                    .scaleEffect(0.85)
-                    .tint(TotoroxTheme.mintAccent)
-
-                Text(progress.stageText.isEmpty ? language.text("overwrite.execute.running") : progress.stageText)
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .lineLimit(1)
-
-                Spacer()
-
-                if let frac = fraction {
-                    Text("\(Int(frac * 100))%")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                }
-
-                Button {
-                    progress.cancel()
-                } label: {
-                    Text(progress.isCancelling
-                         ? language.text("folders.task.cancelling")
-                         : language.text("common.cancel"))
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(Color.red)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Color.red.opacity(0.12))
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(progress.isCancelling)
-            }
-
-            if let frac = fraction {
-                ProgressView(value: frac, total: 1.0)
-                    .tint(TotoroxTheme.mintAccent)
-            } else {
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .tint(TotoroxTheme.mintAccent)
-            }
-
-            if !progress.detailText.isEmpty {
-                Text(progress.detailText)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        }
-        .modifier(TotoroxCardModifier(cornerRadius: 14, padding: 14))
+        TotoroxProgressCard(
+            title: progress.stageText.isEmpty ? language.text("overwrite.execute.running") : progress.stageText,
+            detailText: progress.detailText,
+            fraction: fraction,
+            isCancelling: progress.isCancelling,
+            onCancel: { progress.cancel() }
+        )
     }
 }
 
@@ -297,14 +250,11 @@ struct OverwriteFileView: View {
         } message: {
             Text(language.text("overwrite.backup.clear_all_message"))
         }
-        .alert(language.text("common.notice"), isPresented: Binding(
-            get: { alertMessage != nil },
-            set: { if !$0 { alertMessage = nil } }
-        )) {
-            Button(language.text("common.ok"), role: .cancel) { alertMessage = nil }
-        } message: {
-            Text(alertMessage ?? "")
-        }
+        .totoroxErrorPopup(
+            message: $alertMessage,
+            action: "overwrite_file",
+            endpoint: "/api/v1/overwrite-plan"
+        )
         .alert(language.text("overwrite.alert.password_title"), isPresented: $showPasswordPromptDialog) {
             SecureField(language.text("overwrite.alert.password_placeholder"), text: $patchPassword)
             Button(language.text("overwrite.alert.password_confirm")) {
@@ -2200,6 +2150,13 @@ struct OverwriteFileView: View {
                 }
                 ContainerMetadataCache.shared.invalidate(path: cacheInvalidationPath)
                 self.outcomeResult = FileIOResultWrapper(result: result)
+                if !result.isCancelled {
+                    if result.failed.isEmpty {
+                        TotoroxHaptics.success()
+                    } else {
+                        TotoroxHaptics.error()
+                    }
+                }
                 log("overwrite: completed succeeded=\(result.succeeded.count) skipped=\(result.skipped.count) failed=\(result.failed.count) cancelled=\(result.isCancelled)")
             }
         }

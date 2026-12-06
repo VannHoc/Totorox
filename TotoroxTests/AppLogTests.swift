@@ -1,0 +1,51 @@
+import XCTest
+@testable import Totorox
+
+final class AppLogTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        AppLog.shared.clear()
+    }
+
+    override func tearDown() {
+        AppLog.shared.clear()
+        super.tearDown()
+    }
+
+    func testNoisyProbeMessagesAreSuppressedUnlessError() {
+        XCTAssertFalse(AppLog.shouldRecord("kexploit: probing offsets"))
+        XCTAssertFalse(AppLog.shouldRecord("worse_query: probed group container"))
+        XCTAssertFalse(AppLog.shouldRecord("health: iOS 26.0: App Group=ok"))
+        XCTAssertFalse(AppLog.shouldRecord("browser: inventory progress 12/40"))
+        XCTAssertFalse(AppLog.shouldRecord("mcm[0]: com.example -> /var/mobile"))
+
+        // Errors and warnings must still pass through even on suppressed prefixes.
+        XCTAssertTrue(AppLog.shouldRecord("kexploit: failed with errno=1"))
+        XCTAssertTrue(AppLog.shouldRecord("worse_query: access denied for group"))
+        XCTAssertTrue(AppLog.shouldRecord("health: Sandbox access — warning"))
+    }
+
+    func testHighSignalEventsAreRecordedAndDeduplicated() {
+        XCTAssertTrue(AppLog.shouldRecord("app: Totorox launching — iOS 18.3"))
+        XCTAssertTrue(AppLog.shouldRecord("overwrite: selected app LienQuan"))
+
+        AppLog.shared.append("[Totorox] overwrite: selected app LienQuan")
+        AppLog.shared.append("[Totorox] overwrite: selected app LienQuan")
+        AppLog.shared.append("[Totorox] overwrite: completed 12 files")
+        AppLog.shared.flushToPublished()
+
+        XCTAssertEqual(AppLog.shared.entries.count, 2)
+        XCTAssertTrue(AppLog.shared.entries[0].hasSuffix("] overwrite: selected app LienQuan"))
+        XCTAssertTrue(AppLog.shared.entries[1].hasSuffix("] overwrite: completed 12 files"))
+    }
+
+    func testEntriesAreCappedAtMaximumEntries() {
+        for index in 0..<(AppLog.maximumEntries + 35) {
+            AppLog.shared.append("overwrite: event \(index)")
+        }
+        AppLog.shared.flushToPublished()
+
+        XCTAssertEqual(AppLog.shared.entries.count, AppLog.maximumEntries)
+        XCTAssertTrue(AppLog.shared.entries.last?.hasSuffix("event \(AppLog.maximumEntries + 34)") == true)
+    }
+}
