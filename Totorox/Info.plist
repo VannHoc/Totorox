@@ -33,7 +33,7 @@
             <string>Owner</string>
             <key>LSItemContentTypes</key>
             <array>
-                <string>com.apple.mobile.MobileHouseArrest.toto</string>
+                <string>com.totorox.toto-package</string>
             </array>
         </dict>
         <dict>
@@ -83,7 +83,7 @@
             <key>UTTypeDescription</key>
             <string>Totorox Package (.toto)</string>
             <key>UTTypeIdentifier</key>
-            <string>com.apple.mobile.MobileHouseArrest.toto</string>
+            <string>com.totorox.toto-package</string>
             <key>UTTypeTagSpecification</key>
             <dict>
                 <key>public.filename-extension</key>

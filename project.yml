@@ -35,7 +35,7 @@ targets:
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
             LSItemContentTypes:
-              - com.apple.mobile.MobileHouseArrest.toto
+              - com.totorox.toto-package
           - CFBundleTypeName: "Totorox Patch Package (.3105)"
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
@@ -55,7 +55,7 @@ targets:
           - UTTypeConformsTo:
               - public.data
             UTTypeDescription: "Totorox Package (.toto)"
-            UTTypeIdentifier: com.apple.mobile.MobileHouseArrest.toto
+            UTTypeIdentifier: com.totorox.toto-package
             UTTypeTagSpecification:
               public.filename-extension:
                 - toto
