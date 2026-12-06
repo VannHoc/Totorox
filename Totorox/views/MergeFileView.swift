@@ -60,7 +60,7 @@ struct MergeFileView: View {
     @State private var progressValue: Double = 0.0
     @State private var mergeResult: AovMergeResult? = nil
     @State private var showLogsDetail: Bool = false
-    @State private var alertMessage: String? = nil
+    @State private var errorPresentation: AppErrorPresentation? = nil
     @State private var mergeHistory: [MergeHistoryItem] = []
 
     private static let maximumRetainedMerges = 10
@@ -68,31 +68,26 @@ struct MergeFileView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            VStack(spacing: 0) {
-                headerBannerCard
-                    .padding(.horizontal, 16)
-                    .padding(.top, isEmbedded ? 4 : 10)
-                    .padding(.bottom, 12)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 14) {
+                    headerBannerCard
+                    modSelectionListCard
+                    mergeActionCard
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 14) {
-                        modSelectionListCard
-                        mergeActionCard
-
-                        if let result = mergeResult {
-                            mergeResultCard(result)
-                        }
-
-                        if !mergeHistory.isEmpty {
-                            mergeHistorySection
-                        }
+                    if let result = mergeResult {
+                        mergeResultCard(result)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 32)
-                    .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
+
+                    if !mergeHistory.isEmpty {
+                        mergeHistorySection
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 16)
+                .padding(.top, isEmbedded ? 6 : 12)
+                .padding(.bottom, 32)
+                .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(isEmbedded ? Color.clear : TotoroxTheme.pageBackground)
         .onAppear {
@@ -114,14 +109,7 @@ struct MergeFileView: View {
                     .preferredColorScheme(themeManager.mode.colorScheme)
             }
         }
-        .alert(language.text("common.notice"), isPresented: Binding(
-            get: { alertMessage != nil },
-            set: { if !$0 { alertMessage = nil } }
-        )) {
-            Button(language.text("common.ok"), role: .cancel) { alertMessage = nil }
-        } message: {
-            Text(alertMessage ?? "")
-        }
+        .totoroxErrorPopup(error: $errorPresentation)
     }
 
     // MARK: - Card 1: Header Banner
@@ -191,24 +179,53 @@ struct MergeFileView: View {
             }
 
             if selectedMods.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "tray.and.arrow.down.fill")
-                        .font(.system(size: 26))
-                        .foregroundStyle(mergeAccent.opacity(0.75))
-                    Text(language.text("merge.list.empty_hint"))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(cardTextSecondary)
-                        .multilineTextAlignment(.center)
+                Button {
+                    TotoroxHaptics.lightTap()
+                    activeSheet = .multiZipPicker
+                } label: {
+                    VStack(spacing: 10) {
+                        if isImportingMods {
+                            ProgressView()
+                                .tint(mergeAccent)
+                                .scaleEffect(0.95)
+                            Text(importProgressText.isEmpty ? language.text("merge.button.importing") : importProgressText)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(cardTextPrimary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        } else {
+                            ZStack {
+                                Circle()
+                                    .fill(mergeAccent.opacity(0.14))
+                                    .frame(width: 50, height: 50)
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 24))
+                                    .foregroundStyle(mergeAccent)
+                            }
+
+                            Text(language.text("merge.button.add_first"))
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundStyle(cardTextPrimary)
+
+                            Text(language.text("merge.list.empty_hint"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(cardTextSecondary)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 22)
+                    .background(cardInnerSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(mergeAccent.opacity(0.50), style: StrokeStyle(lineWidth: 1.4, dash: [6]))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 20)
-                .background(cardInnerSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(mergePalette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.8)
-                )
+                .buttonStyle(.plain)
+                .disabled(isMerging || isImportingMods)
             } else {
                 VStack(spacing: 8) {
                     ForEach(Array(selectedMods.enumerated()), id: \.element.id) { index, mod in
@@ -246,6 +263,7 @@ struct MergeFileView: View {
                             Spacer()
 
                             Button {
+                                TotoroxHaptics.lightTap()
                                 removeMod(mod)
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
@@ -265,42 +283,42 @@ struct MergeFileView: View {
                         )
                     }
                 }
-            }
 
-            HStack(spacing: 10) {
-                Button {
-                    activeSheet = .multiZipPicker
-                } label: {
-                    HStack(spacing: 6) {
-                        if isImportingMods {
-                            ProgressView()
-                                .tint(.white)
-                                .scaleEffect(0.85)
-                            Text(importProgressText.isEmpty ? language.text("merge.button.importing") : importProgressText)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        } else {
-                            Image(systemName: "plus.circle.fill")
-                            Text(language.text(selectedMods.isEmpty ? "merge.button.add_first" : "merge.button.add_more"))
-                        }
-                    }
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(mergePalette.primaryButtonGradient)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8)
-                    )
-                    .shadow(color: mergeAccent.opacity(0.28), radius: 8, y: 4)
-                }
-                .buttonStyle(.plain)
-                .disabled(isMerging || isImportingMods)
-
-                if !selectedMods.isEmpty {
+                HStack(spacing: 10) {
                     Button {
+                        TotoroxHaptics.lightTap()
+                        activeSheet = .multiZipPicker
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isImportingMods {
+                                ProgressView()
+                                    .tint(.white)
+                                    .scaleEffect(0.85)
+                                Text(importProgressText.isEmpty ? language.text("merge.button.importing") : importProgressText)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            } else {
+                                Image(systemName: "plus.circle.fill")
+                                Text(language.text("merge.button.add_more"))
+                            }
+                        }
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(mergePalette.primaryButtonGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8)
+                        )
+                        .shadow(color: mergeAccent.opacity(0.28), radius: 8, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isMerging || isImportingMods)
+
+                    Button {
+                        TotoroxHaptics.lightTap()
                         clearAllMods()
                     } label: {
                         HStack(spacing: 4) {
@@ -332,30 +350,14 @@ struct MergeFileView: View {
     private var mergeActionCard: some View {
         VStack(spacing: 12) {
             if isMerging {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        ProgressView()
-                            .tint(mergeAccent)
-                            .scaleEffect(0.85)
-                        Text(progressStatus)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(cardTextPrimary)
-                            .lineLimit(1)
-                        Spacer()
-                        Text("\(Int(progressValue * 100))%")
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
-                            .foregroundStyle(mergeAccent)
-                    }
-
-                    ProgressView(value: progressValue, total: 1.0)
-                        .tint(mergeAccent)
-                }
-                .padding(12)
-                .background(cardInnerSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(mergePalette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.8)
+                TotoroxProgressCard(
+                    title: progressStatus.isEmpty ? language.text("merge.button.merging") : progressStatus,
+                    fraction: progressValue,
+                    accentColor: mergeAccent,
+                    titleColor: cardTextPrimary,
+                    detailColor: cardTextSecondary,
+                    backgroundColor: cardInnerSurface,
+                    borderColor: mergePalette.glassCardBorder(isDark: isDarkMode)
                 )
             }
 
@@ -829,10 +831,15 @@ struct MergeFileView: View {
                     }
                 }
                 if !feedbackDetails.isEmpty {
-                    self.alertMessage = self.language.text(
+                    let msg = self.language.text(
                         "merge.alert.invalid_mods_skipped",
                         feedbackDetails.count,
                         feedbackDetails.joined(separator: "\n")
+                    )
+                    self.errorPresentation = AppErrorPresentation.message(
+                        msg,
+                        action: "import_merge_mods",
+                        endpoint: "local/import"
                     )
                 }
             }
@@ -869,6 +876,7 @@ struct MergeFileView: View {
                 await MainActor.run {
                     self.isMerging = false
                     self.mergeResult = res
+                    TotoroxHaptics.success()
                     let modNames = res.mergedMods.map {
                         URL(fileURLWithPath: $0.fileName).deletingPathExtension().lastPathComponent
                     }
@@ -909,7 +917,15 @@ struct MergeFileView: View {
             } catch {
                 await MainActor.run {
                     self.isMerging = false
-                    self.alertMessage = error.localizedDescription
+                    self.errorPresentation = AppErrorPresentation.from(
+                        error,
+                        action: "merge_files",
+                        endpoint: "/api/v1/merge-plan/jobs",
+                        context: [
+                            "mod_count": "\(urls.count)",
+                            "mod_names": self.selectedMods.map(\.fileName).prefix(8).joined(separator: ", ")
+                        ]
+                    )
                 }
             }
         }

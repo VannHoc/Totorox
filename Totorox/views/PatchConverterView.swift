@@ -38,6 +38,7 @@ private struct ConverterShareURLItem: Identifiable {
 
 struct PatchConverterView: View {
     @Environment(\.appLanguage) private var language
+    @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @State private var direction: ConverterDirection = .zipToPatch
     @State private var selectedSourceURL: URL? = nil
@@ -60,9 +61,10 @@ struct PatchConverterView: View {
     @State private var conversionProgressText: String = ""
     @State private var conversionProgressFraction: Double = 0.0
     @State private var conversionTask: Task<Void, Never>? = nil
-    @State private var conversionError: String? = nil
+    @State private var errorPresentation: AppErrorPresentation? = nil
     @State private var convertedFileURL: URL? = nil
     @State private var convertedFileSizeText: String = ""
+    @Namespace private var directionPillNamespace
 
     // UI sheets
     @State private var showFilePicker: Bool = false
@@ -98,7 +100,8 @@ struct PatchConverterView: View {
                         ForEach(ConverterDirection.allCases) { dir in
                             let isSelected = (direction == dir)
                             Button {
-                                withAnimation(.easeInOut(duration: 0.2)) {
+                                TotoroxHaptics.lightTap()
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                                     direction = dir
                                     inspectGeneration = UUID()
                                     selectedSourceURL = nil
@@ -109,7 +112,7 @@ struct PatchConverterView: View {
                                     outputFileNameText = ""
                                     outputPasswordText = ""
                                     convertedFileURL = nil
-                                    conversionError = nil
+                                    errorPresentation = nil
                                 }
                             } label: {
                                 Text(dir.displayTitle(language: language))
@@ -118,8 +121,16 @@ struct PatchConverterView: View {
                                     .lineLimit(1)
                                     .padding(.horizontal, 20)
                                     .padding(.vertical, 10)
-                                    .background(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
-                                    .clipShape(Capsule())
+                                    .background {
+                                        if isSelected {
+                                            Capsule()
+                                                .fill(TotoroxTheme.mintAccent)
+                                                .matchedGeometryEffect(id: "converterDirPill", in: directionPillNamespace)
+                                        } else {
+                                            Capsule()
+                                                .fill(TotoroxTheme.searchBackground)
+                                        }
+                                    }
                             }
                             .buttonStyle(.plain)
                         }
@@ -191,6 +202,7 @@ struct PatchConverterView: View {
                     } else {
                         // Empty Dropzone
                         Button {
+                            TotoroxHaptics.lightTap()
                             showFilePicker = true
                         } label: {
                             VStack(spacing: 12) {
@@ -425,79 +437,37 @@ struct PatchConverterView: View {
                         .totoroxCard()
                     }
 
-                    // Error Banner
-                    if let err = conversionError {
-                        HStack(spacing: 10) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(Color.red)
-                            Text(err)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.red)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer()
-                        }
-                        .padding(12)
-                        .background(Color.red.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-
                     // Live Conversion Progress & Cancel Banner
                     if isConverting {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                    .scaleEffect(0.85)
-                                    .tint(TotoroxTheme.mintAccent)
-
-                                Text(language.text("converter.button.start"))
-                                    .font(.system(size: 13.5, weight: .bold))
-                                    .foregroundStyle(TotoroxTheme.textPrimary)
-                                    .lineLimit(1)
-
-                                Spacer()
-
-                                Text("\(Int(min(max(conversionProgressFraction, 0.02), 1.0) * 100))%")
-                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(TotoroxTheme.mintAccent)
-
-                                Button {
-                                    isCancellingConversion = true
-                                    conversionTask?.cancel()
-                                } label: {
-                                    Text(isCancellingConversion ? language.text("folders.task.cancelling") : language.text("common.cancel"))
-                                        .font(.system(size: 11.5, weight: .bold))
-                                        .foregroundStyle(Color.red)
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 4)
-                                        .background(Color.red.opacity(0.12))
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(isCancellingConversion)
+                        TotoroxProgressCard(
+                            title: language.text("converter.button.start"),
+                            detailText: conversionProgressText,
+                            fraction: conversionProgressFraction,
+                            isCancelling: isCancellingConversion,
+                            onCancel: {
+                                isCancellingConversion = true
+                                conversionTask?.cancel()
                             }
-
-                            ProgressView(value: min(max(conversionProgressFraction, 0.02), 1.0), total: 1.0)
-                                .tint(TotoroxTheme.mintAccent)
-
-                            if !conversionProgressText.isEmpty {
-                                Text(conversionProgressText)
-                                    .font(.system(size: 11.5, design: .monospaced))
-                                    .foregroundStyle(TotoroxTheme.textSecondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                        }
-                        .totoroxCard()
+                        )
                     }
 
-                    // Convert Button
-                    TotoroxPrimaryButton(
-                        title: language.text("converter.button.start"),
-                        icon: "arrow.triangle.2.circlepath",
-                        isLoading: isConverting,
-                        isEnabled: selectedSourceURL != nil && canCustomizeAndConvert && !isConverting
-                    ) {
-                        performConversion()
+                    // Convert Button (or Paid Feature Unlock Gate)
+                    if !license.isFeatureUnlocked("patch_converter") {
+                        FeatureUnlockGateView(
+                            featureKey: "patch_converter",
+                            fallbackTitle: language.text("converter.header.title"),
+                            fallbackDescription: language.text("converter.header.subtitle"),
+                            accentColor: TotoroxTheme.mintAccent
+                        )
+                    } else {
+                        TotoroxPrimaryButton(
+                            title: language.text("converter.button.start"),
+                            icon: "arrow.triangle.2.circlepath",
+                            isLoading: isConverting,
+                            isEnabled: selectedSourceURL != nil && canCustomizeAndConvert && !isConverting
+                        ) {
+                            performConversion()
+                        }
                     }
 
                     // Converted Result Banner
@@ -618,6 +588,7 @@ struct PatchConverterView: View {
             ActivityViewControllerWrapper(activityItems: [item.url])
                 .preferredColorScheme(themeManager.mode.colorScheme)
         }
+        .totoroxErrorPopup(error: $errorPresentation)
     }
 
     private static func sanitizedOutputStem(from rawText: String, fallback: String) -> String {
@@ -643,7 +614,7 @@ struct PatchConverterView: View {
         inspectGeneration = inspectionToken
         selectedSourceURL = url
         convertedFileURL = nil
-        conversionError = nil
+        errorPresentation = nil
         isSourceValid = false
         if !keepCustomInputs {
             isSourcePasswordProtected = false
@@ -760,14 +731,22 @@ struct PatchConverterView: View {
         let trimmedSourcePwd = sourcePasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
         let sourcePassword = trimmedSourcePwd.isEmpty ? nil : trimmedSourcePwd
         guard isSourceValid || (isSourcePasswordProtected && sourcePassword != nil) else {
-            conversionError = language.text("converter.error.invalid_source_file")
+            errorPresentation = AppErrorPresentation.message(
+                language.text("converter.error.invalid_source_file"),
+                action: "patch_convert",
+                endpoint: "local/converter"
+            )
             return
         }
         if isSourcePasswordProtected && sourcePassword == nil {
-            conversionError = language.text(
-                currentDirection == .patchToZip
-                    ? "converter.error.source_password_required_3105"
-                    : "converter.error.source_password_required_zip"
+            errorPresentation = AppErrorPresentation.message(
+                language.text(
+                    currentDirection == .patchToZip
+                        ? "converter.error.source_password_required_3105"
+                        : "converter.error.source_password_required_zip"
+                ),
+                action: "patch_convert",
+                endpoint: "local/converter"
             )
             return
         }
@@ -784,7 +763,7 @@ struct PatchConverterView: View {
         isCancellingConversion = false
         conversionProgressText = source.lastPathComponent
         conversionProgressFraction = 0.05
-        conversionError = nil
+        errorPresentation = nil
         convertedFileURL = nil
 
         history.removeAll { !FileManager.default.fileExists(atPath: $0.targetPath) }
@@ -842,6 +821,7 @@ struct PatchConverterView: View {
                     self.isConverting = false
                     self.isCancellingConversion = false
                     self.conversionTask = nil
+                    TotoroxHaptics.success()
                     self.history.insert(ConversionHistoryItem(
                         id: UUID(),
                         sourceName: source.lastPathComponent,
@@ -869,7 +849,15 @@ struct PatchConverterView: View {
             } catch {
                 try? FileManager.default.removeItem(at: outURL)
                 await MainActor.run {
-                    self.conversionError = error.localizedDescription
+                    self.errorPresentation = AppErrorPresentation.from(
+                        error,
+                        action: "patch_convert",
+                        endpoint: "local/converter",
+                        context: [
+                            "direction": currentDirection.rawValue,
+                            "file": source.lastPathComponent
+                        ]
+                    )
                     self.isConverting = false
                     self.isCancellingConversion = false
                     self.conversionTask = nil

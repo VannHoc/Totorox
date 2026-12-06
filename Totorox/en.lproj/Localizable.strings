@@ -158,20 +158,18 @@
 
 /* --- Settings (Cài đặt) --- */
 "settings.title" = "Settings";
-"settings.engine_status" = "Engine: Totorox Ready";
+"settings.tab_app" = "App";
+"settings.tab_account" = "Account";
+"settings.banner_app_badge" = "Version %@ (%@)";
 "settings.section_language" = "LANGUAGE";
-"settings.section_project" = "PROJECT INFORMATION";
+"settings.section_project" = "APP SPECIFICATIONS";
 "settings.founder_label" = "Founder & Lead Developer";
 "settings.app_name_label" = "Application Name";
+"settings.app_version_label" = "Version";
 "settings.bundle_id_label" = "Bundle Identifier";
-"settings.supported_system" = "Current System";
-"settings.section_engine" = "ENGINE & PRIVILEGES";
-"settings.container_access" = "MCM Container Access";
-"settings.file_io_rule" = "File I/O Rule";
-"settings.file_io_rule_value" = "Standard Windows Rules";
-"settings.theme_mode" = "Theme Mode";
-"settings.theme_mode_value" = "Light Mode";
-"settings.section_maintenance" = "MAINTENANCE & DIAGNOSTICS";
+"settings.supported_system" = "Operating System";
+"settings.device_model_label" = "Device";
+"settings.section_maintenance" = "MAINTENANCE & LOGS";
 "settings.clear_cache_btn" = "Clean Temporary Files & Cache";
 "settings.clear_cache_confirm_title" = "Confirm Cache Cleanup?";
 "settings.clear_cache_confirm_msg" = "Delete all extracted temp files and patch conversion cache to free up storage.";
@@ -184,9 +182,10 @@
 /* --- Logs --- */
 "logs.title" = "System Logs";
 "logs.empty_title" = "No Logs";
-"logs.empty_message" = "System event and diagnostics logs will appear here.";
+"logs.empty_message" = "Key actions and system errors (if any) will appear concisely here.";
 "logs.copy_all" = "Copy All";
 "logs.copied" = "Copied to Clipboard";
+"logs.count_fmt" = "%lld recent events";
 
 /* --- Updates & Onboarding --- */
 "update.title" = "Update Available";
@@ -253,6 +252,10 @@
 "udid.verify.step3" = "Tap \"Open Totorox App\" in Safari to finish automatically.";
 "udid.verify.button" = "Verify Device (Get Real UDID)";
 "udid.verify.not_verified_short" = "Real hardware UDID not verified";
+"udid.resync.title" = "Re-sync Device UDID";
+"udid.resync.subtitle" = "This account is already UDID-verified on the server, but this app install does not have the hardware UDID cached yet. Tap below to re-sync via Safari on the same device.";
+"udid.resync.button" = "Re-sync Device UDID via Safari";
+"udid.resync.not_verified_short" = "Re-sync hardware UDID via Safari";
 "udid.verify.alert.success_title" = "Device Verified";
 "udid.verify.alert.success_fmt" = "Linked real hardware UDID:\n%@";
 "udid.verify.alert.error_title" = "UDID Verification Failed";
@@ -274,6 +277,19 @@
 "account.redeem_button" = "Enter Activation Code (Redeem)";
 "account.redeem_more_button" = "Redeem Additional Code";
 "account.status_redeem" = "Redeem";
+"account.change_password_button" = "Change Password";
+"change_password.nav_title" = "Change Password";
+"change_password.title" = "Change Account Password";
+"change_password.subtitle" = "Your new password applies to both the Totorox app and the Web Store.";
+"change_password.old_label" = "Current Password";
+"change_password.old_placeholder" = "Enter current password";
+"change_password.new_label" = "New Password";
+"change_password.new_placeholder" = "Enter new password (min 6 characters)";
+"change_password.confirm_label" = "Confirm New Password";
+"change_password.confirm_placeholder" = "Re-enter new password";
+"change_password.submit_button" = "Update Password";
+"change_password.error_same" = "New password must be different from current password.";
+"change_password.success" = "Password updated successfully.";
 "account.logout_button" = "Sign Out";
 "account.logout_confirm_title" = "Sign Out of Account?";
 "account.logout_confirm_msg" = "Your current session will be cleared from this device.";
@@ -323,6 +339,16 @@
 "api.error.transport" = "Network error: %@";
 "api.error.io_failure" = "I/O error: %@";
 "api.error.server_not_configured" = "Server URL is not configured. Tap the Totoro logo 3 times to enter your server URL.";
+"api.error.timeout" = "Request timed out while waiting for the server. Please check your connection and try again.";
+"api.error.offline" = "No internet connection. Please check your Wi-Fi or cellular data.";
+"api.error.overloaded" = "The server is currently overloaded. Please try again in a few minutes.";
+"api.error.server_busy" = "The server is temporarily busy or under maintenance. Please try again shortly.";
+"api.error.server_internal" = "The server encountered an issue processing this request. You can tap Report to notify support.";
+"api.error.transport_friendly" = "Could not connect to the server. Please check your connection and try again.";
+"api.error.io_friendly" = "Could not read or write file data on your device. Please try again.";
+"error.popup.report" = "Report";
+"error.popup.reported" = "Sent";
+"error.popup.ok" = "OK";
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
 "converter.header.title" = "Two-Way .3105 ⇄ .zip Converter";
@@ -824,3 +850,35 @@
 "gate.error.cancelled" = "Link verification was cancelled.";
 "gate.error.create_failed" = "Could not create a verification session. Please try again.";
 "gate.error.expired" = "Verification session expired. Please try again.";
+
+/* --- Community, Top-Up Leaderboard & Title Frames --- */
+"community.button_title" = "Community";
+"community.title" = "Community";
+"community.tab.chat" = "Chat";
+"community.tab.leaderboard" = "Top-Up Rank";
+"community.tab.frames" = "Title Frames";
+"community.chat.search_placeholder" = "Search messages or username...";
+"community.chat.empty" = "No messages yet. Start the conversation!";
+"community.chat.input_placeholder" = "Write a comment";
+"community.leaderboard.my_rank_fmt" = "Rank #%lld · Total %@";
+"community.leaderboard.unranked_fmt" = "Unranked · Total %@";
+"community.leaderboard.hide_name_title" = "Hide my name on leaderboard";
+"community.leaderboard.hide_name_preview" = "Displayed when hidden: %@";
+"community.leaderboard.empty" = "No top-up leaderboard data yet.";
+"community.leaderboard.you_tag" = "You";
+"community.frames.your_progress" = "Your Unlock Progress";
+"community.frames.uses_unit" = "uses";
+"community.frames.equip" = "Equip";
+"community.frames.equipped" = "Equipped";
+"community.frames.unequip" = "Unequip";
+
+/* --- Paid Feature Unlocks & Wallet --- */
+"account.wallet_balance_label" = "Wallet Balance";
+"feature.unlock.price_label" = "One-time Unlock Price";
+"feature.unlock.free" = "Free";
+"feature.unlock.cta_fmt" = "Unlock Now (%@)";
+"feature.unlock.activate_free" = "Activate for Free";
+"feature.unlock.insufficient_fmt" = "Insufficient wallet balance (need %@ more). Top up your wallet or contact Admin.";
+"feature.unlock.refresh_balance" = "Refresh Balance";
+"feature.unlock.open_store" = "Top Up (Store)";
+"feature.unlock.disabled_notice" = "This feature is currently disabled for maintenance.";

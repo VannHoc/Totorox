@@ -176,6 +176,18 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
     }
 
     private static func selfGame(_ game: CatalogGameID) -> CatalogGameID { game }
+
+    func featureKey(for game: CatalogGameID) -> String {
+        switch self {
+        case .hokSkin: return "hok_skin"
+        case .updateModSkin: return "mod_updater"
+        case .camXa: return "cam_xa"
+        case .modMap: return "mod_map"
+        case .fixLag: return "fix_lag"
+        case .brModSkin: return game == .pubg ? "pubg_skin" : "ff_skin"
+        case .brFixLag: return game == .pubg ? "pubg_fix_lag" : "ff_fix_lag"
+        }
+    }
 }
 
 enum CatalogRoute: Equatable, Hashable, Sendable {
@@ -434,6 +446,7 @@ private struct CatalogScalePressStyle: ButtonStyle {
 struct CatalogView: View {
     @Environment(\.appLanguage) private var language
     @ObservedObject private var navCoordinator = AppNavigationCoordinator.shared
+    @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @ObservedObject private var gateManager = CatalogLinkGateManager.shared
     @State private var selectedGenre: CatalogGenre = .all
@@ -495,6 +508,15 @@ struct CatalogView: View {
                 navCoordinator.catalogRoute = .aovMerge
                 navCoordinator.selectedTab = .catalog
             }
+            if license.featuresCatalog.isEmpty {
+                Task { await license.refreshFeatures() }
+            }
+        }
+        .onChange(of: navCoordinator.selectedTab) { newTab in
+            if newTab == .merge {
+                navCoordinator.catalogRoute = .aovMerge
+                navCoordinator.selectedTab = .catalog
+            }
         }
         .sheet(item: $gateManager.activePrompt, onDismiss: {
             gateManager.gateSheetDidDismiss()
@@ -531,6 +553,7 @@ struct CatalogView: View {
                 ForEach(CatalogGenre.allCases) { genre in
                     let isSelected = (selectedGenre == genre)
                     Button {
+                        TotoroxHaptics.lightTap()
                         withAnimation(.easeInOut(duration: 0.18)) {
                             selectedGenre = genre
                         }
@@ -551,6 +574,7 @@ struct CatalogView: View {
 
     private func gameRowButton(for game: CatalogGameID) -> some View {
         Button {
+            TotoroxHaptics.lightTap()
             withAnimation(.easeInOut(duration: 0.2)) {
                 navCoordinator.catalogRoute = .game(game)
             }
@@ -624,6 +648,7 @@ struct CatalogView: View {
                                 icon: "flame.fill",
                                 palette: .crimsonRed
                             ) {
+                                TotoroxHaptics.lightTap()
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     navCoordinator.catalogRoute = .aovModSkin
                                 }
@@ -634,6 +659,7 @@ struct CatalogView: View {
                                 icon: "square.stack.3d.up.fill",
                                 palette: .blazingGold
                             ) {
+                                TotoroxHaptics.lightTap()
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     navCoordinator.catalogRoute = .aovMerge
                                 }
@@ -643,7 +669,8 @@ struct CatalogView: View {
 
                     LazyVGrid(columns: twoColumnPillGrid, spacing: 10) {
                         ForEach(CatalogSubFeatureID.pills(for: game)) { subItem in
-                            secondaryCapsulePill(for: subItem) {
+                            secondaryCapsulePill(for: subItem, game: game) {
+                                TotoroxHaptics.lightTap()
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     if game == .aov && subItem == .updateModSkin {
                                         navCoordinator.catalogRoute = .aovUpdateModSkin
@@ -664,10 +691,14 @@ struct CatalogView: View {
 
     private func secondaryCapsulePill(
         for item: CatalogSubFeatureID,
+        game: CatalogGameID,
         action: @escaping () -> Void
     ) -> some View {
         let isHighlighted = item.isSemiHighlighted
         let isDark = (themeManager.mode == .dark)
+        let fKey = item.featureKey(for: game)
+        let isUnlocked = license.isFeatureUnlocked(fKey)
+        let lockedPrice = license.featurePricing(for: fKey)?.priceVnd ?? 10000
 
         let royalFill = LinearGradient(
             colors: isDark
@@ -712,12 +743,24 @@ struct CatalogView: View {
 
                 Spacer(minLength: 2)
 
-                Image(systemName: "chevron.right")
+                if !isUnlocked {
+                    Text(TotoroxCurrency.formatCompactK(lockedPrice))
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.orange)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.14))
+                        .clipShape(Capsule())
+                }
+
+                Image(systemName: isUnlocked ? "chevron.right" : "lock.fill")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(
-                        isHighlighted
-                            ? item.accentColor.opacity(0.85)
-                            : TotoroxTheme.textSecondary.opacity(0.45)
+                        !isUnlocked
+                            ? Color.orange
+                            : (isHighlighted
+                                ? item.accentColor.opacity(0.85)
+                                : TotoroxTheme.textSecondary.opacity(0.45))
                     )
             }
             .padding(.leading, 8)
@@ -767,7 +810,22 @@ struct CatalogView: View {
                 }
             }
 
-            ModStoreView(isEmbedded: true, config: .aovModSkin)
+            if license.isFeatureUnlocked("aov_skin") {
+                ModStoreView(isEmbedded: true, config: .aovModSkin)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    FeatureUnlockGateView(
+                        featureKey: "aov_skin",
+                        fallbackTitle: language.text("catalog.aov.hero.mod_skin"),
+                        fallbackDescription: language.text("modstore.header.subtitle"),
+                        accentColor: CatalogScreenPalette.crimsonRed.accent(isDark: isDark),
+                        isOnVibrantBackground: true
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 32)
+                }
+            }
         }
     }
 
@@ -785,7 +843,22 @@ struct CatalogView: View {
                 }
             }
 
-            MergeFileView(isEmbedded: true)
+            if license.isFeatureUnlocked("merge_plan") {
+                MergeFileView(isEmbedded: true)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    FeatureUnlockGateView(
+                        featureKey: "merge_plan",
+                        fallbackTitle: language.text("catalog.aov.hero.merge"),
+                        fallbackDescription: language.text("merge.header.subtitle"),
+                        accentColor: CatalogScreenPalette.blazingGold.accent(isDark: isDark),
+                        isOnVibrantBackground: true
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 32)
+                }
+            }
         }
     }
 
@@ -835,7 +908,23 @@ struct CatalogView: View {
                 }
             }
 
-            ModStoreView(isEmbedded: true, config: storeConfig)
+            let featureKey = feature.featureKey(for: game)
+            if license.isFeatureUnlocked(featureKey) {
+                ModStoreView(isEmbedded: true, config: storeConfig)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    FeatureUnlockGateView(
+                        featureKey: featureKey,
+                        fallbackTitle: feature.title(for: language),
+                        fallbackDescription: feature.detailSubtitle(for: language),
+                        accentColor: feature.accentColor,
+                        isOnVibrantBackground: isHokSkin
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 32)
+                }
+            }
         }
     }
 

@@ -253,14 +253,11 @@ struct ModStoreView: View {
             .presentationDragIndicator(.visible)
             .preferredColorScheme(themeManager.mode.colorScheme)
         }
-        .alert(language.text("common.notice"), isPresented: Binding(
-            get: { alertMessage != nil },
-            set: { if !$0 { alertMessage = nil } }
-        )) {
-            Button(language.text("common.ok"), role: .cancel) { alertMessage = nil }
-        } message: {
-            Text(alertMessage ?? "")
-        }
+        .totoroxErrorPopup(
+            message: $alertMessage,
+            action: "mod_store",
+            endpoint: "/api/v1/mods/download"
+        )
     }
 
     @ViewBuilder

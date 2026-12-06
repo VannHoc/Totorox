@@ -158,20 +158,18 @@
 
 /* --- Settings (Cài đặt) --- */
 "settings.title" = "设置";
-"settings.engine_status" = "引擎状态: Totorox 就绪";
+"settings.tab_app" = "应用";
+"settings.tab_account" = "账户";
+"settings.banner_app_badge" = "版本 %@ (%@)";
 "settings.section_language" = "语言设置";
-"settings.section_project" = "项目信息";
+"settings.section_project" = "应用参数信息";
 "settings.founder_label" = "创始人 & 核心开发者";
 "settings.app_name_label" = "应用名称";
+"settings.app_version_label" = "版本号";
 "settings.bundle_id_label" = "Bundle Identifier";
-"settings.supported_system" = "当前运行系统";
-"settings.section_engine" = "引擎与访问权限";
-"settings.container_access" = "MCM 容器访问权限";
-"settings.file_io_rule" = "文件 I/O 规则";
-"settings.file_io_rule_value" = "标准 Windows 覆盖机制";
-"settings.theme_mode" = "界面主题模式";
-"settings.theme_mode_value" = "浅色模式 (Light Mode)";
-"settings.section_maintenance" = "维护与诊断";
+"settings.supported_system" = "操作系统";
+"settings.device_model_label" = "设备型号";
+"settings.section_maintenance" = "维护与日志";
 "settings.clear_cache_btn" = "清理临时缓存与转换数据";
 "settings.clear_cache_confirm_title" = "确认清理缓存？";
 "settings.clear_cache_confirm_msg" = "将删除所有临时解压目录与补丁转换产生的临时文件以释放空间。";
@@ -184,9 +182,10 @@
 /* --- Logs --- */
 "logs.title" = "系统日志";
 "logs.empty_title" = "无日志记录";
-"logs.empty_message" = "系统事件与诊断信息将显示在此处。";
+"logs.empty_message" = "核心操作与异常信息（如有）将精简显示在此处。";
 "logs.copy_all" = "复制全部";
 "logs.copied" = "已复制到剪贴板";
+"logs.count_fmt" = "最近 %lld 条记录";
 
 /* --- Updates & Onboarding --- */
 "update.title" = "发现新版本";
@@ -253,6 +252,10 @@
 "udid.verify.step3" = "点击页面中的\"打开 Totorox 应用\"按钮即可自动完成绑定。";
 "udid.verify.button" = "验证设备 (获取真实 UDID)";
 "udid.verify.not_verified_short" = "尚未验证真实硬件 UDID";
+"udid.resync.title" = "需要重新同步设备 UDID";
+"udid.resync.subtitle" = "该账户已在服务器绑定 UDID，但当前新安装的应用尚未缓存本机 UDID。请点击下方按钮通过 Safari 在同一设备上快速重新同步。";
+"udid.resync.button" = "通过 Safari 重新同步 UDID";
+"udid.resync.not_verified_short" = "需要通过 Safari 重新同步本机 UDID";
 "udid.verify.alert.success_title" = "设备验证成功";
 "udid.verify.alert.success_fmt" = "已绑定真实硬件 UDID：\n%@";
 "udid.verify.alert.error_title" = "UDID 验证失败";
@@ -274,6 +277,19 @@
 "account.redeem_button" = "输入激活码 (兑换)";
 "account.redeem_more_button" = "叠加兑换激活码 (Redeem)";
 "account.status_redeem" = "兑换";
+"account.change_password_button" = "修改密码";
+"change_password.nav_title" = "修改密码";
+"change_password.title" = "修改账户密码";
+"change_password.subtitle" = "新密码将同时适用于 Totorox 应用与网页商店。";
+"change_password.old_label" = "当前密码";
+"change_password.old_placeholder" = "请输入当前密码";
+"change_password.new_label" = "新密码";
+"change_password.new_placeholder" = "请输入新密码（至少 6 位）";
+"change_password.confirm_label" = "确认新密码";
+"change_password.confirm_placeholder" = "请再次输入新密码";
+"change_password.submit_button" = "更新密码";
+"change_password.error_same" = "新密码不能与当前密码相同。";
+"change_password.success" = "密码修改成功。";
 "account.logout_button" = "退出登录";
 "account.logout_confirm_title" = "确认退出登录？";
 "account.logout_confirm_msg" = "当前登录会话将从此设备上清除。";
@@ -323,6 +339,16 @@
 "api.error.transport" = "网络连接错误：%@";
 "api.error.io_failure" = "读写错误：%@";
 "api.error.server_not_configured" = "尚未配置服务器地址。请连续点击 Totoro 徽标 3 次以设置服务器 URL。";
+"api.error.timeout" = "等待服务器响应超时，请检查网络后重试。";
+"api.error.offline" = "当前无网络连接，请检查 Wi-Fi 或移动数据。";
+"api.error.overloaded" = "服务器当前负载过高，请稍后再试。";
+"api.error.server_busy" = "服务器暂时繁忙或正在维护，请稍后重试。";
+"api.error.server_internal" = "服务器处理此请求时遇到问题，您可以点击“报错”通知技术人员。";
+"api.error.transport_friendly" = "无法连接到服务器，请检查网络后重试。";
+"api.error.io_friendly" = "无法读写设备上的文件数据，请重试。";
+"error.popup.report" = "报错";
+"error.popup.reported" = "已发送";
+"error.popup.ok" = "OK";
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
 "converter.header.title" = ".3105 ⇄ .zip 双向转换器";
@@ -824,3 +850,35 @@
 "gate.error.cancelled" = "已取消链接验证。";
 "gate.error.create_failed" = "无法创建验证会话，请稍后重试。";
 "gate.error.expired" = "验证会话已过期，请重新发起。";
+
+/* --- 社区聊天、充值排行榜与称号框 --- */
+"community.button_title" = "社区";
+"community.title" = "社区";
+"community.tab.chat" = "聊天室";
+"community.tab.leaderboard" = "充值榜";
+"community.tab.frames" = "称号框";
+"community.chat.search_placeholder" = "搜索消息或用户名...";
+"community.chat.empty" = "暂无消息，快来发言吧！";
+"community.chat.input_placeholder" = "输入消息...";
+"community.leaderboard.my_rank_fmt" = "第 %lld 名 · 累计充值 %@";
+"community.leaderboard.unranked_fmt" = "暂未上榜 · 累计充值 %@";
+"community.leaderboard.hide_name_title" = "在排行榜隐藏名称";
+"community.leaderboard.hide_name_preview" = "隐藏时显示为：%@";
+"community.leaderboard.empty" = "暂无充值排行榜数据。";
+"community.leaderboard.you_tag" = "我";
+"community.frames.your_progress" = "您的解锁进度";
+"community.frames.uses_unit" = "次";
+"community.frames.equip" = "佩戴";
+"community.frames.equipped" = "已佩戴";
+"community.frames.unequip" = "卸下";
+
+/* --- 付费功能解锁与钱包 --- */
+"account.wallet_balance_label" = "钱包余额";
+"feature.unlock.price_label" = "一次解锁费用";
+"feature.unlock.free" = "免费";
+"feature.unlock.cta_fmt" = "立即解锁 (%@)";
+"feature.unlock.activate_free" = "免费启用";
+"feature.unlock.insufficient_fmt" = "钱包余额不足（还差 %@），请充值后重试或联系管理员。";
+"feature.unlock.refresh_balance" = "刷新余额";
+"feature.unlock.open_store" = "前往充值";
+"feature.unlock.disabled_notice" = "该功能当前正在维护中。";
