@@ -1134,11 +1134,14 @@ public final class TotoReader {
         let header = try TotoValidator.parseHeader(rawHeader)
 
         let sigLen = UInt64(header.isSigned ? TotoConstants.signatureLength : 0)
-        let expectedSize = UInt64(TotoConstants.headerLength)
-            + UInt64(header.manifestLen)
-            + UInt64(header.tocLen)
-            + sigLen
-            + header.payloadStoredLen
+        var expectedSize = UInt64(TotoConstants.headerLength)
+        for part in [UInt64(header.manifestLen), UInt64(header.tocLen), sigLen, header.payloadStoredLen] {
+            let (next, overflow) = expectedSize.addingReportingOverflow(part)
+            guard !overflow else {
+                throw TotoError(.sizeMismatch, "declared package size overflows UInt64")
+            }
+            expectedSize = next
+        }
         guard fileSize == expectedSize else {
             throw TotoError(.sizeMismatch, "file size \(fileSize) != expected \(expectedSize)")
         }
