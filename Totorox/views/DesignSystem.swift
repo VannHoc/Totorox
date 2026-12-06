@@ -1278,8 +1278,8 @@ struct TotoroxErrorModalView: View {
     let presentation: AppErrorPresentation
     let onDismiss: () -> Void
 
-    @EnvironmentObject private var language: AppLanguage
-    @EnvironmentObject private var licenseManager: LicenseManager
+    @Environment(\.appLanguage) private var language
+    @ObservedObject private var licenseManager = LicenseManager.shared
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var isReporting: Bool = false
@@ -1310,7 +1310,7 @@ struct TotoroxErrorModalView: View {
 
                 Text(presentation.message)
                     .font(.system(size: 15.5, weight: .medium))
-                    .foregroundStyle(TotoroxTheme.primaryText)
+                    .foregroundStyle(TotoroxTheme.textPrimary)
                     .multilineTextAlignment(.center)
                     .lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
