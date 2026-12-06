@@ -353,18 +353,58 @@ final class TotoInstallCoordinator: ObservableObject {
         policyConfirmed: Bool,
         language: AppLanguage = .current
     ) async throws -> (summary: TotoPackageSummary, installedURLs: [URL]) {
-        let powerState = await MainActor.run { () -> UIBackgroundTaskIdentifier in
-            UIApplication.shared.isIdleTimerDisabled = true
-            return UIApplication.shared.beginBackgroundTask(withName: "TotoPackageInstall") {
-                UIApplication.shared.isIdleTimerDisabled = false
+        final class BackgroundTaskHolder: @unchecked Sendable {
+            private let lock = NSLock()
+            private var id: UIBackgroundTaskIdentifier = .invalid
+
+            @MainActor
+            func begin() {
+                UIApplication.shared.isIdleTimerDisabled = true
+                let assigned = UIApplication.shared.beginBackgroundTask(withName: "TotoPackageInstall") {
+                    self.expire()
+                }
+                lock.lock()
+                id = assigned
+                lock.unlock()
             }
+
+            private func expire() {
+                lock.lock()
+                let current = id
+                id = .invalid
+                lock.unlock()
+                if Thread.isMainThread {
+                    UIApplication.shared.isIdleTimerDisabled = false
+                } else {
+                    DispatchQueue.main.async {
+                        UIApplication.shared.isIdleTimerDisabled = false
+                    }
+                }
+                if current != .invalid {
+                    UIApplication.shared.endBackgroundTask(current)
+                }
+            }
+
+            @MainActor
+            func end() {
+                UIApplication.shared.isIdleTimerDisabled = false
+                lock.lock()
+                let current = id
+                id = .invalid
+                lock.unlock()
+                if current != .invalid {
+                    UIApplication.shared.endBackgroundTask(current)
+                }
+            }
+        }
+
+        let taskHolder = BackgroundTaskHolder()
+        await MainActor.run {
+            taskHolder.begin()
         }
         defer {
             Task { @MainActor in
-                UIApplication.shared.isIdleTimerDisabled = false
-                if powerState != .invalid {
-                    UIApplication.shared.endBackgroundTask(powerState)
-                }
+                taskHolder.end()
             }
         }
 
