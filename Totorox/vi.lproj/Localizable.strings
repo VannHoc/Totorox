@@ -922,6 +922,7 @@
 "toto.confirm.title" = "Xác nhận thao tác nhạy cảm";
 "toto.confirm.continue" = "Tiếp tục cài đặt";
 "toto.confirm.message_fmt" = "Gói .toto đã xác thực này yêu cầu quyền đặc biệt:\n%@\n\nBạn có chắc chắn muốn tiếp tục?";
+"toto.confirm.version_mismatch_fmt" = "Gói dành cho phiên bản %@, game đang là %@, có thể không có tác dụng.";
 "toto.progress.installing" = "Đang cài đặt gói .toto...";
 "toto.recover.rolled_back_title" = "Đã khôi phục cài đặt .toto";
 "toto.recover.rolled_back_notice" = "Phát hiện lần cài đặt .toto trước bị gián đoạn; hệ thống đã tự động hoàn tác về trạng thái an toàn.";

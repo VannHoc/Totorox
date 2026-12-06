@@ -121,6 +121,7 @@ struct OverwriteFileView: View {
     @State private var totoPreview: TotoPackageSummary? = nil
     @State private var totoInspectError: String? = nil
     @State private var totoPendingRiskReasons: [String] = []
+    @State private var totoConfirmHasElevatedPolicy: Bool = false
     @State private var showTotoConfirmDialog: Bool = false
     
     // Custom folder dialog
@@ -248,9 +249,14 @@ struct OverwriteFileView: View {
             }
             Button(language.text("common.cancel"), role: .cancel) {
                 totoPendingRiskReasons = []
+                totoConfirmHasElevatedPolicy = false
             }
         } message: {
-            Text(language.text("toto.confirm.message_fmt", totoPendingRiskReasons.map { "• \($0)" }.joined(separator: "\n")))
+            Text(
+                totoConfirmHasElevatedPolicy
+                    ? language.text("toto.confirm.message_fmt", totoPendingRiskReasons.map { "• \($0)" }.joined(separator: "\n"))
+                    : totoPendingRiskReasons.joined(separator: "\n")
+            )
         }
         .sheet(item: $outcomeResult) { wrapper in
             OverwriteOutcomeView(result: wrapper.result) {
@@ -1925,18 +1931,76 @@ struct OverwriteFileView: View {
                 return
             }
             guard let summary = totoPreview else { return }
-            switch TotoPreviewModel.evaluatePolicy(
+            let assessment = TotoPreviewModel.evaluatePolicy(
                 summary: summary,
                 targetBundleID: targetApp.bundleID,
                 language: language
-            ) {
+            )
+            let policyReasons: [String]
+            let policyNeedsConfirm: Bool
+            switch assessment {
             case .ready:
-                executeTotoInstall(policyConfirmed: false)
+                policyReasons = []
+                policyNeedsConfirm = false
             case .requiresConfirmation(let reasons):
-                totoPendingRiskReasons = reasons
-                showTotoConfirmDialog = true
+                policyReasons = reasons
+                policyNeedsConfirm = true
             case .denied(let msg), .unsupportedVersionFeature(let msg):
                 alertMessage = msg
+                return
+            }
+
+            let activeLang = language
+            let needsVersionProbe = summary.appKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "aov"
+                && !(summary.minAppVersion?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            if !needsVersionProbe {
+                if !policyReasons.isEmpty {
+                    totoConfirmHasElevatedPolicy = true
+                    totoPendingRiskReasons = policyReasons
+                    showTotoConfirmDialog = true
+                } else {
+                    executeTotoInstall(policyConfirmed: policyNeedsConfirm)
+                }
+                return
+            }
+
+            Task.detached(priority: .userInitiated) {
+                var actError: NSString? = nil
+                let knownClass = MCMContainerClassForPath(targetApp.dataPath)
+                let actClass = knownClass != 0 ? knownClass : 2
+                let activatedPath = (UUID(uuidString: targetApp.udid) != nil ? MCMActivateContainerPath(actClass, targetApp.udid, false, &actError) : nil)
+                    ?? MCMActivateContainerPath(2, targetApp.bundleID, false, &actError)
+                let rootPath = (activatedPath != nil && !activatedPath!.isEmpty) ? activatedPath! : targetApp.dataPath
+                let docsPath = ContainerStore.ensureContainerAccess(
+                    for: (rootPath as NSString).appendingPathComponent("Documents"),
+                    requireWrite: false
+                )
+                let targetPaths = Self.collectTargetStructurePaths(at: URL(fileURLWithPath: docsPath, isDirectory: true))
+                let installedVer = FileIOEngine.computeLocalOverwritePlan(
+                    sourcePaths: [],
+                    targetPaths: targetPaths,
+                    targetBundleId: targetApp.bundleID,
+                    targetSubfolder: "Documents",
+                    sourceSizes: nil
+                ).resolvedTargetVersion
+                let versionWarning = TotoPreviewModel.versionMismatchWarning(
+                    summary: summary,
+                    installedAovVersion: installedVer,
+                    language: activeLang
+                )
+                var allReasons = policyReasons
+                if let versionWarning {
+                    allReasons.append(versionWarning)
+                }
+                await MainActor.run {
+                    if !allReasons.isEmpty {
+                        self.totoConfirmHasElevatedPolicy = !policyReasons.isEmpty
+                        self.totoPendingRiskReasons = allReasons
+                        self.showTotoConfirmDialog = true
+                    } else {
+                        self.executeTotoInstall(policyConfirmed: policyNeedsConfirm)
+                    }
+                }
             }
             return
         }

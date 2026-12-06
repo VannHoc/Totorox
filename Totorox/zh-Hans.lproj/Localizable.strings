@@ -922,6 +922,7 @@
 "toto.confirm.title" = "确认高风险操作";
 "toto.confirm.continue" = "继续安装";
 "toto.confirm.message_fmt" = "此已签名的 .toto 包请求以下特殊权限：\n%@\n\n确定要继续安装吗？";
+"toto.confirm.version_mismatch_fmt" = "安装包适用于版本 %@，当前游戏版本为 %@，可能无法生效。";
 "toto.progress.installing" = "正在安装 .toto 安装包...";
 "toto.recover.rolled_back_title" = "已恢复 .toto 安装";
 "toto.recover.rolled_back_notice" = "启动时检测到上次 .toto 安装中断，已自动安全回滚。";

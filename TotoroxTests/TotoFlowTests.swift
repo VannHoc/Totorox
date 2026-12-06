@@ -225,6 +225,57 @@ final class TotoFlowTests: XCTestCase {
         XCTAssertFalse(AppNavigationCoordinator.shouldDeleteImportedCopy(pathExtension: "txt", didCopy: true))
     }
 
+    func testVersionMismatchWarningLogic() {
+        let aovPkg = TotoPackageSummary(
+            packageName: "AOVMod",
+            author: "Studio",
+            createdAt: "2026-12-06T00:00:00Z",
+            bundleIDs: ["com.garena.game.kgvn"],
+            fileCount: 1,
+            mkdirCount: 0,
+            deleteCount: 0,
+            totalRawSize: 64,
+            trusted: true,
+            signedFlag: true,
+            usesZstd: false,
+            headerEncrypted: false,
+            rootAnchor: .documents,
+            installMode: .mergeOverwrite,
+            replaceDirs: [],
+            appKind: "aov",
+            minAppVersion: "1.64.1.14"
+        )
+        let warn = TotoPreviewModel.versionMismatchWarning(summary: aovPkg, installedAovVersion: "1.64.2.1", language: .vietnamese)
+        XCTAssertNotNil(warn)
+        XCTAssertTrue(warn?.contains("1.64.1.14") == true)
+        XCTAssertTrue(warn?.contains("1.64.2.1") == true)
+
+        XCTAssertNil(TotoPreviewModel.versionMismatchWarning(summary: aovPkg, installedAovVersion: "1.64.1.14", language: .vietnamese))
+        XCTAssertNil(TotoPreviewModel.versionMismatchWarning(summary: aovPkg, installedAovVersion: nil, language: .vietnamese))
+        XCTAssertNil(TotoPreviewModel.versionMismatchWarning(summary: aovPkg, installedAovVersion: "", language: .vietnamese))
+
+        let otherPkg = TotoPackageSummary(
+            packageName: "Other",
+            author: "Studio",
+            createdAt: "2026-12-06T00:00:00Z",
+            bundleIDs: ["com.tencent.ig"],
+            fileCount: 1,
+            mkdirCount: 0,
+            deleteCount: 0,
+            totalRawSize: 64,
+            trusted: true,
+            signedFlag: true,
+            usesZstd: false,
+            headerEncrypted: false,
+            rootAnchor: .documents,
+            installMode: .mergeOverwrite,
+            replaceDirs: [],
+            appKind: "pubg",
+            minAppVersion: "3.5.0"
+        )
+        XCTAssertNil(TotoPreviewModel.versionMismatchWarning(summary: otherPkg, installedAovVersion: "1.64.2.1", language: .english))
+    }
+
     func testEncryptedTestVectorRefusalWithReaderPolicyEvaluation() throws {
         let encURL = try testVectorURL("v1_encrypted.toto")
         let reader = try TotoReader.open(url: encURL)

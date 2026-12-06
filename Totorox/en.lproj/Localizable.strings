@@ -922,6 +922,7 @@
 "toto.confirm.title" = "Confirm Sensitive Operations";
 "toto.confirm.continue" = "Continue Install";
 "toto.confirm.message_fmt" = "This signed .toto package requests elevated permissions:\n%@\n\nDo you want to continue?";
+"toto.confirm.version_mismatch_fmt" = "Package is built for version %@, installed game is %@, so it may not take effect.";
 "toto.progress.installing" = "Installing .toto package...";
 "toto.recover.rolled_back_title" = "Recovered .toto Install";
 "toto.recover.rolled_back_notice" = "An interrupted .toto installation was detected at startup and safely rolled back.";

@@ -76,6 +76,46 @@ public struct TotoPackageSummary: Equatable, Sendable {
     public let rootAnchor: TotoRootAnchor
     public let installMode: TotoInstallMode
     public let replaceDirs: [String]
+    public let appKind: String?
+    public let minAppVersion: String?
+
+    public init(
+        packageName: String,
+        author: String,
+        createdAt: String,
+        bundleIDs: [String],
+        fileCount: Int,
+        mkdirCount: Int,
+        deleteCount: Int,
+        totalRawSize: UInt64,
+        trusted: Bool,
+        signedFlag: Bool,
+        usesZstd: Bool,
+        headerEncrypted: Bool,
+        rootAnchor: TotoRootAnchor,
+        installMode: TotoInstallMode,
+        replaceDirs: [String],
+        appKind: String? = nil,
+        minAppVersion: String? = nil
+    ) {
+        self.packageName = packageName
+        self.author = author
+        self.createdAt = createdAt
+        self.bundleIDs = bundleIDs
+        self.fileCount = fileCount
+        self.mkdirCount = mkdirCount
+        self.deleteCount = deleteCount
+        self.totalRawSize = totalRawSize
+        self.trusted = trusted
+        self.signedFlag = signedFlag
+        self.usesZstd = usesZstd
+        self.headerEncrypted = headerEncrypted
+        self.rootAnchor = rootAnchor
+        self.installMode = installMode
+        self.replaceDirs = replaceDirs
+        self.appKind = appKind
+        self.minAppVersion = minAppVersion
+    }
 
     public var isPlainV1Supported: Bool {
         !headerEncrypted && !usesZstd
@@ -141,8 +181,27 @@ public enum TotoPreviewModel {
             headerEncrypted: reader.header.isEncrypted,
             rootAnchor: reader.manifest.target.rootAnchor,
             installMode: reader.manifest.target.installMode,
-            replaceDirs: reader.manifest.target.replaceDirs
+            replaceDirs: reader.manifest.target.replaceDirs,
+            appKind: reader.manifest.meta.appKind,
+            minAppVersion: reader.manifest.target.minAppVersion
         )
+    }
+
+    static func versionMismatchWarning(
+        summary: TotoPackageSummary,
+        installedAovVersion: String?,
+        language: AppLanguage = .current
+    ) -> String? {
+        let kind = summary.appKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard kind == "aov" else { return nil }
+        guard let pkgVer = summary.minAppVersion?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !pkgVer.isEmpty,
+              let gameVer = installedAovVersion?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !gameVer.isEmpty,
+              pkgVer != gameVer else {
+            return nil
+        }
+        return language.text("toto.confirm.version_mismatch_fmt", pkgVer, gameVer)
     }
 
     public static func inspect(
