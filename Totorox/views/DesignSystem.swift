@@ -1278,7 +1278,7 @@ struct TotoroxErrorModalView: View {
     let presentation: AppErrorPresentation
     let onDismiss: () -> Void
 
-    @EnvironmentObject private var language: AppLanguage
+    @Environment(\.appLanguage) private var language
     @EnvironmentObject private var licenseManager: LicenseManager
     @Environment(\.colorScheme) private var colorScheme
 
