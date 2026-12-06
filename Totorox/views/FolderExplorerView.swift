@@ -542,23 +542,23 @@ struct FolderExplorerView: View {
             // Top Action & Breadcrumb Header
             VStack(spacing: 8) {
                 // Top controls
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     // Backward Button
                     Button {
                         if canGoBack {
                             navigateBack()
                         }
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3) {
                             Image(systemName: "chevron.left")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 12, weight: .bold))
                             Text(language.text("folders.nav_back"))
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .semibold))
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
-                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(canGoBack ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary.opacity(0.35))
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .background(TotoroxTheme.searchBackground)
                         .clipShape(Capsule())
@@ -579,26 +579,26 @@ struct FolderExplorerView: View {
                             Label(language.text("folders.quick.containers"), systemImage: "app.dashed")
                         }
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Image(systemName: "folder.badge.gearshape")
-                                .font(.system(size: 13))
+                                .font(.system(size: 12))
                                 .foregroundStyle(TotoroxTheme.mintAccent)
                             Text(language.text("folders.quick_locations"))
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(TotoroxTheme.textPrimary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.78)
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.system(size: 8.5, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textSecondary)
                         }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .background(TotoroxTheme.searchBackground)
                         .clipShape(Capsule())
                     }
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 2)
 
                     // Sort Menu Button
                     Menu {
@@ -609,9 +609,9 @@ struct FolderExplorerView: View {
                         }
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(sortOption == .nameAsc ? TotoroxTheme.textPrimary : TotoroxTheme.mintAccent)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
                     }
@@ -622,9 +622,9 @@ struct FolderExplorerView: View {
                         showNewFolderDialog = true
                     } label: {
                         Image(systemName: "folder.badge.plus")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(TotoroxTheme.textPrimary)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
                     }
@@ -634,9 +634,9 @@ struct FolderExplorerView: View {
                         showImportPicker = true
                     } label: {
                         Image(systemName: "square.and.arrow.down")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(TotoroxTheme.textPrimary)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
                     }
@@ -646,9 +646,9 @@ struct FolderExplorerView: View {
                         loadCurrentDirectory(forceRefresh: true)
                     } label: {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(TotoroxTheme.textPrimary)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
                     }

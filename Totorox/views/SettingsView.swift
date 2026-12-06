@@ -256,48 +256,8 @@ struct SettingsView: View {
             }
             .totoroxCard()
 
-            // Giao diện (Sáng / Tối) & Ngôn ngữ
-            VStack(alignment: .leading, spacing: 14) {
-                Text(language.text("settings.section_appearance"))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
-
-                HStack(spacing: 10) {
-                    ForEach(AppThemeMode.allCases) { mode in
-                        let isSelected = (themeManager.mode == mode)
-                        Button {
-                            guard themeManager.mode != mode else { return }
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                themeManager.mode = mode
-                            }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: mode.iconName)
-                                    .font(.system(size: 15, weight: .semibold))
-                                Text(mode.displayTitle(for: language))
-                                    .font(.system(size: 13.5, weight: .bold))
-                                    .lineLimit(1)
-                            }
-                            .foregroundStyle(isSelected ? .white : TotoroxTheme.textPrimary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 42)
-                            .background(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .stroke(
-                                        isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.cardBorderColor,
-                                        lineWidth: 1
-                                    )
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                Divider()
-
+            // Ngôn ngữ (đã bỏ chuyển đổi theme vì đã có nút ngay trên header)
+            VStack(alignment: .leading, spacing: 12) {
                 Text(language.text("settings.section_language"))
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(TotoroxTheme.textSecondary)
@@ -442,7 +402,8 @@ struct SettingsView: View {
                 settingsRow(
                     label: language.text("settings.license_expires_label"),
                     value: license.formattedExpiry(language: language, short: false),
-                    icon: "calendar.badge.clock"
+                    icon: "calendar.badge.clock",
+                    isVertical: true
                 )
 
                 Divider()
@@ -654,15 +615,16 @@ struct SettingsView: View {
                     }
 
                     Text(value)
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(isAccent ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
                         .padding(.leading, 34) // Thụt lề thẳng hàng với chữ nhãn
+                        .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled) // Cho phép nhấn giữ sao chép mã nếu cần
                 }
                 .padding(.vertical, 2)
             } else {
-                // Bố cục 1 tầng ngang như cũ cho các dòng ngắn
-                HStack(spacing: 10) {
+                // Bố cục 1 tầng ngang, không cắt chữ bằng ...
+                HStack(alignment: .top, spacing: 10) {
                     Image(systemName: icon)
                         .font(.system(size: 16))
                         .foregroundStyle(isAccent ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
@@ -671,13 +633,15 @@ struct SettingsView: View {
                     Text(label)
                         .font(.system(size: 14))
                         .foregroundStyle(TotoroxTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     Text(value)
                         .font(.system(size: 13, weight: isAccent ? .bold : .regular, design: .monospaced))
                         .foregroundStyle(isAccent ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

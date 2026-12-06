@@ -119,7 +119,8 @@ struct PatchConverterView: View {
                                     .font(.system(size: 14, weight: isSelected ? .bold : .medium))
                                     .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
                                     .lineLimit(1)
-                                    .padding(.horizontal, 20)
+                                    .minimumScaleFactor(0.78)
+                                    .padding(.horizontal, 16)
                                     .padding(.vertical, 10)
                                     .background {
                                         if isSelected {

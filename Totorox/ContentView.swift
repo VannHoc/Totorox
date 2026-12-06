@@ -102,21 +102,26 @@ struct ContentView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            ZStack {
-                tabSlot(.overwrite) {
-                    OverwriteFileView()
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    ZStack {
+                        tabSlot(.overwrite) {
+                            OverwriteFileView()
+                        }
+                        tabSlot(.folders) {
+                            FolderExplorerView()
+                        }
+                        tabSlot(.patch) {
+                            PatchConverterView()
+                        }
+                        tabSlot(.catalog) {
+                            CatalogView()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                tabSlot(.folders) {
-                    FolderExplorerView()
-                }
-                tabSlot(.patch) {
-                    PatchConverterView()
-                }
-                tabSlot(.catalog) {
-                    CatalogView()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
 
             TotoroxTabBar(selectedTab: $navCoordinator.selectedTab)
             }

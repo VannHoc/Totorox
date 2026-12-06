@@ -514,7 +514,7 @@
 "overwrite.target_app.selected" = "Selected";
 "overwrite.target_app.change" = "Change";
 "overwrite.target_app.choose_installed" = "Select from Installed Apps";
-"overwrite.target_app.bundle_placeholder" = "Or enter Bundle ID (e.g. com.garena.game.kgvn)";
+"overwrite.target_app.bundle_placeholder" = "Enter Bundle ID (e.g. com.garena.game.kgvn)";
 "overwrite.target_app.find" = "Find";
 "overwrite.dest_folder.title" = "2. Destination Folder in Container";
 "overwrite.dest_folder.change" = "Browse";

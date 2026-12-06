@@ -514,7 +514,7 @@
 "overwrite.target_app.selected" = "Đã chọn";
 "overwrite.target_app.change" = "Đổi app";
 "overwrite.target_app.choose_installed" = "Chọn từ ứng dụng đã cài đặt";
-"overwrite.target_app.bundle_placeholder" = "Hoặc nhập Bundle ID (ví dụ: com.garena.game.kgvn)";
+"overwrite.target_app.bundle_placeholder" = "Nhập Bundle ID (vd: com.garena.game.kgvn)";
 "overwrite.target_app.find" = "Tìm";
 "overwrite.dest_folder.title" = "2. Thư mục đích trong Container";
 "overwrite.dest_folder.change" = "Chọn thư mục";

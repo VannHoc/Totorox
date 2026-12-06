@@ -353,17 +353,17 @@ struct OverwriteFileView: View {
                         Text(app.appName)
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(TotoroxTheme.textPrimary)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                         
                         Text(app.bundleID)
                             .font(.system(size: 12, weight: .semibold, design: .monospaced))
                             .foregroundStyle(TotoroxTheme.mintAccent)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                         
                         Text(app.shortDataPath)
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(TotoroxTheme.textSecondary)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     
                     Spacer()
@@ -570,12 +570,12 @@ struct OverwriteFileView: View {
                     Text("\(app.bundleID)/\(previewFolder)/")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(TotoroxTheme.textSecondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(language.text("overwrite.dest_folder.app_container_placeholder", previewFolder))
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(TotoroxTheme.textSecondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -634,7 +634,7 @@ struct OverwriteFileView: View {
                             Text(patch.lastPathComponent)
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textPrimary)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                             
                             if isPatchPasswordProtected {
                                 HStack(spacing: 3) {

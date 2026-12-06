@@ -273,69 +273,76 @@ struct AuroraCommunityPillButton: View {
             TotoroxHaptics.lightTap()
             action()
         } label: {
-            Image(systemName: "bubble.left.and.bubble.right.fill")
-                .font(.system(size: 14.5, weight: .bold))
-                .foregroundStyle(.white)
-                .shadow(color: Color.black.opacity(0.25), radius: 1.5, x: 0, y: 1)
-                .frame(width: 36, height: 36)
-                .background {
-                    ZStack {
-                        LinearGradient(
-                            colors: [deepForest, emeraldMid, deepForest],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
+            HStack(spacing: 5) {
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                    .font(.system(size: 13, weight: .bold))
+                Text("Chat")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.white)
+            .shadow(color: Color.black.opacity(0.25), radius: 1.5, x: 0, y: 1)
+            .padding(.horizontal, 11)
+            .frame(height: 36)
+            .fixedSize()
+            .background {
+                ZStack {
+                    LinearGradient(
+                        colors: [deepForest, emeraldMid, deepForest],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
 
-                        // Dải cực quang xanh lá dịch chuyển mượt
+                    // Dải cực quang xanh lá dịch chuyển mượt
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            auroraGlow.opacity(0.55),
+                            auroraPale.opacity(0.45),
+                            emeraldMid.opacity(0.35),
+                            .clear
+                        ],
+                        startPoint: UnitPoint(x: -0.6 + phase * 1.4, y: 0.0),
+                        endPoint: UnitPoint(x: 0.4 + phase * 1.4, y: 1.0)
+                    )
+                    .blur(radius: 4)
+
+                    // Lớp ánh sáng phản chiếu nhẹ phía trên viên thuốc
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.24), Color.clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                }
+            }
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(
                         LinearGradient(
                             colors: [
-                                .clear,
-                                auroraGlow.opacity(0.55),
-                                auroraPale.opacity(0.45),
-                                emeraldMid.opacity(0.35),
-                                .clear
+                                auroraPale.opacity(pulse ? 0.85 : 0.45),
+                                auroraGlow.opacity(pulse ? 0.45 : 0.75),
+                                auroraPale.opacity(pulse ? 0.85 : 0.45)
                             ],
-                            startPoint: UnitPoint(x: -0.6 + phase * 1.4, y: 0.0),
-                            endPoint: UnitPoint(x: 0.4 + phase * 1.4, y: 1.0)
-                        )
-                        .blur(radius: 4)
-
-                        // Lớp ánh sáng phản chiếu nhẹ phía trên nút tròn
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.24), Color.clear],
-                                    startPoint: .top,
-                                    endPoint: .center
-                                )
-                            )
-                    }
-                }
-                .clipShape(Circle())
-                .overlay(
-                    Circle()
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    auroraPale.opacity(pulse ? 0.85 : 0.45),
-                                    auroraGlow.opacity(pulse ? 0.45 : 0.75),
-                                    auroraPale.opacity(pulse ? 0.85 : 0.45)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            ),
-                            lineWidth: 1.1
-                        )
-                )
-                .shadow(
-                    color: emeraldMid.opacity(pulse ? 0.42 : 0.22),
-                    radius: pulse ? 7 : 4,
-                    x: 0,
-                    y: 2
-                )
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ),
+                        lineWidth: 1.1
+                    )
+            )
+            .shadow(
+                color: emeraldMid.opacity(pulse ? 0.42 : 0.22),
+                radius: pulse ? 7 : 4,
+                x: 0,
+                y: 2
+            )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title.isEmpty ? "Community" : title)
+        .accessibilityLabel(title.isEmpty ? "Chat" : title)
         .onAppear {
             withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
                 phase = 1
@@ -510,6 +517,7 @@ struct AccountStatusBar: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(TotoroxTheme.textPrimary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
                 Text("•")
                     .font(.system(size: 10, weight: .bold))
@@ -519,6 +527,7 @@ struct AccountStatusBar: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(license.hasActivePlan ? TotoroxTheme.textSecondary : Color.orange)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
                 Text(license.formattedRemainingUses(language: language))
                     .font(.system(size: 11, weight: .semibold))
@@ -528,6 +537,7 @@ struct AccountStatusBar: View {
                     .background((license.hasActivePlan ? TotoroxTheme.mintAccent : Color.orange).opacity(0.12))
                     .clipShape(Capsule())
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
 
             Spacer(minLength: 4)
