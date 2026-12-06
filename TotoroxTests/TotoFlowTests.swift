@@ -32,6 +32,22 @@ final class TotoFlowTests: XCTestCase {
         }
     }
 
+    private static func dataFromHex(_ hex: String) -> Data {
+        var bytes = Data()
+        var idx = hex.startIndex
+        while idx < hex.endIndex {
+            let next = hex.index(idx, offsetBy: 2)
+            let byte = UInt8(hex[idx..<next], radix: 16)!
+            bytes.append(byte)
+            idx = next
+        }
+        return bytes
+    }
+
+    private static let vectorEdPub = TotoFlowTests.dataFromHex(
+        "cd14b37f956e953194ff7fb73b3d81dcc561d61a7538094b7c3e1a643ee5f3aa"
+    )
+
     func testPreviewInspectReadsPlainFullAndEncryptedMetadataWithoutFullExtract() throws {
         let plainURL = try testVectorURL("v1_plain.toto")
         let plainSummary = try TotoPreviewModel.inspect(url: plainURL)
@@ -42,11 +58,17 @@ final class TotoFlowTests: XCTestCase {
         XCTAssertGreaterThan(plainSummary.fileCount, 0)
 
         let fullURL = try testVectorURL("v1_full.toto")
-        let fullSummary = try TotoPreviewModel.inspect(url: fullURL)
-        XCTAssertTrue(fullSummary.isPlainV1Supported)
+        XCTAssertThrowsError(try TotoPreviewModel.inspect(url: fullURL)) { error in
+            XCTAssertEqual((error as? TotoError)?.errorCode, .badSignature)
+        }
+        let fullSummary = try TotoPreviewModel.inspect(url: fullURL, trustedPublicKeys: [Self.vectorEdPub])
+        XCTAssertTrue(fullSummary.headerEncrypted)
+        XCTAssertFalse(fullSummary.isPlainV1Supported)
         XCTAssertTrue(fullSummary.trusted)
         XCTAssertTrue(fullSummary.signedFlag)
         XCTAssertGreaterThan(fullSummary.fileCount, 0)
+        XCTAssertGreaterThan(fullSummary.deleteCount, 0)
+        XCTAssertGreaterThan(fullSummary.mkdirCount, 0)
 
         let encURL = try testVectorURL("v1_encrypted.toto")
         let encSummary = try TotoPreviewModel.inspect(url: encURL)
