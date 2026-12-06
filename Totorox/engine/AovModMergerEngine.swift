@@ -549,7 +549,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
             plan = executionResult.response
             downloadedBundleData = executionResult.resultBundleData
         case .failure(let error):
-            throw AovModMergerError.invalidArchive(AppLanguage.current.text("merge.error.server_prefix", error.localizedDescription))
+            throw error
         }
         guard plan.ok else {
             throw AovModMergerError.invalidArchive(AppLanguage.current.text("merge.error.invalid_server_response"))

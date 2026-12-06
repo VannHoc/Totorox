@@ -19,28 +19,88 @@ enum APIServiceError: Error, Equatable, LocalizedError {
         case .payloadTooLarge:
             return lang.text("api.error.payload_too_large")
         case .serverRejected(let status, let message):
-            if let message, !message.isEmpty {
-                return lang.text("api.error.server_rejected_detail", status, message)
-            }
             if status == 401 {
                 return lang.text("api.error.unauthorized")
             }
             if status == 403 {
+                if let message, !message.isEmpty, !Self.containsTechnicalJargon(message) {
+                    return message
+                }
                 return lang.text("api.error.forbidden_plan")
             }
-            if status == 429 {
-                return lang.text("api.error.rate_limited")
+            if status == 429 || status == 503 {
+                return lang.text("api.error.overloaded")
             }
-            return lang.text("api.error.server_rejected", status)
+            if status == 504 || status == 408 {
+                return lang.text("api.error.timeout")
+            }
+            if status == 502 {
+                return lang.text("api.error.server_busy")
+            }
+            if status >= 500 {
+                if let message, !message.isEmpty, !Self.containsTechnicalJargon(message) {
+                    return message
+                }
+                return lang.text("api.error.server_internal")
+            }
+            if let message, !message.isEmpty, !Self.containsTechnicalJargon(message) {
+                return message
+            }
+            return lang.text("api.error.server_internal")
         case .invalidResponse:
             return lang.text("api.error.invalid_response")
         case .transport(let detail):
-            return lang.text("api.error.transport", detail)
-        case .ioFailure(let detail):
-            return lang.text("api.error.io_failure", detail)
+            let low = detail.lowercased()
+            if low.contains("timed out") || low.contains("timeout") || low.contains("quá thời gian") {
+                return lang.text("api.error.timeout")
+            }
+            if low.contains("offline") || low.contains("not connected") || low.contains("internet") || low.contains("network connection") {
+                return lang.text("api.error.offline")
+            }
+            return lang.text("api.error.transport_friendly")
+        case .ioFailure:
+            return lang.text("api.error.io_friendly")
         case .serverNotConfigured:
             return lang.text("api.error.server_not_configured")
         }
+    }
+
+    var rawTechnicalDetail: String {
+        switch self {
+        case .invalidConfiguration:
+            return "invalidConfiguration"
+        case .payloadTooLarge:
+            return "payloadTooLarge"
+        case .serverRejected(let status, let message):
+            return "HTTP \(status): \(message ?? "(empty)")"
+        case .invalidResponse:
+            return "invalidResponse (JSON decode failed or non-HTTP response)"
+        case .transport(let detail):
+            return "transport: \(detail)"
+        case .ioFailure(let detail):
+            return "ioFailure: \(detail)"
+        case .serverNotConfigured:
+            return "serverNotConfigured"
+        }
+    }
+
+    var httpStatusCode: Int {
+        if case .serverRejected(let status, _) = self {
+            return status
+        }
+        return 0
+    }
+
+    static func containsTechnicalJargon(_ text: String) -> Bool {
+        let low = text.lowercased()
+        let markers = [
+            "traceback", "indexerror", "keyerror", "typeerror", "attributeerror",
+            "valueerror", "runtimeerror", "struct.error", "bytearray", "nonetype",
+            "exception", "nsurlerror", "http ", "status code", "500", "502", "503", "504", "400",
+            "serializedfile", "assetbundle", "pkg.bytes", "resources/", "::",
+            "active taunt", "bullet_stone", "btaunt", "unity", "marker", "rver", "rpack"
+        ]
+        return markers.contains { low.contains($0) }
     }
 }
 
@@ -51,8 +111,9 @@ enum APIServiceError: Error, Equatable, LocalizedError {
 /// Endpoint mapping:
 /// - POST /api/v1/auth/register     (JSON: username, password, udid)
 /// - POST /api/v1/auth/login        (JSON: username, password, udid)
-/// - POST /api/v1/auth/logout       (Bearer)
-/// - POST /api/v1/auth/redeem       (Bearer + JSON: code)
+/// - POST /api/v1/auth/logout          (Bearer)
+/// - POST /api/v1/auth/change-password (Bearer + JSON: old_password, new_password)
+/// - POST /api/v1/auth/redeem          (Bearer + JSON: code)
 /// - GET  /api/v1/auth/me           (Bearer)
 /// - POST /api/v1/overwrite-plan    (Bearer + JSON: source_paths, target_paths, ...)
 /// - POST /api/v1/convert-header    (Bearer + multipart/form-data: mode, password?, file?)
@@ -243,6 +304,25 @@ final class APIService {
         applyAuthHeaders(to: &request, token: token, hwid: hwid)
         signRequest(&request)
         _ = try? await session.data(for: request)
+    }
+
+    func changePassword(
+        oldPassword: String,
+        newPassword: String,
+        token: String,
+        hwid: String
+    ) async -> Result<ChangePasswordResponse, APIServiceError> {
+        let body = ChangePasswordRequest(oldPassword: oldPassword, newPassword: newPassword)
+        let result: Result<ChangePasswordResponse, APIServiceError> = await postJSON(
+            ObfuscatedStrings.authChangePassword,
+            body: body,
+            token: token,
+            hwid: hwid
+        )
+        if case .success(let response) = result {
+            notifyUserProfileUpdated(response.user)
+        }
+        return result
     }
 
     func redeem(
@@ -1343,6 +1423,75 @@ final class APIService {
         }
         return payload["error"] as? String
     }
+
+    // MARK: - User-Initiated Error Reporting
+
+    struct ErrorReportPayload: Encodable {
+        let action: String
+        let endpoint: String
+        let http_status: Int
+        let error_code: String
+        let user_message: String
+        let raw_error: String
+        let udid: String?
+        let app_version: String?
+        let context: [String: String]
+    }
+
+    @discardableResult
+    func reportError(
+        action: String,
+        endpoint: String,
+        httpStatus: Int,
+        errorCode: String,
+        userMessage: String,
+        rawError: String,
+        token: String,
+        hwid: String,
+        context: [String: String] = [:]
+    ) async -> Bool {
+        let url = baseURL.appendingPathComponent("api/v1/error-reports")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !token.isEmpty {
+            applyAuthHeaders(to: &request, token: token, hwid: hwid)
+        } else if !hwid.isEmpty {
+            request.setValue(hwid, forHTTPHeaderField: "X-HWID")
+        }
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.1"
+        let buildNumber = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "7"
+        let fullVersion = "\(appVersion) (\(buildNumber))"
+        request.setValue(fullVersion, forHTTPHeaderField: "X-App-Version")
+
+        let payload = ErrorReportPayload(
+            action: action,
+            endpoint: endpoint,
+            http_status: httpStatus,
+            error_code: errorCode,
+            user_message: userMessage,
+            raw_error: rawError,
+            udid: hwid.isEmpty ? nil : hwid,
+            app_version: fullVersion,
+            context: context
+        )
+        guard let bodyData = try? JSONEncoder().encode(payload) else {
+            return false
+        }
+        request.httpBody = bodyData
+        signRequest(&request)
+
+        do {
+            let (_, response) = try await session.data(for: request)
+            if let http = response as? HTTPURLResponse {
+                return (200..<300).contains(http.statusCode)
+            }
+            return false
+        } catch {
+            return false
+        }
+    }
 }
 
 // MARK: - String Obfuscation (XOR)
@@ -1391,6 +1540,13 @@ private enum ObfuscatedStrings {
         decode(
             [0x07, 0xef, 0xe2, 0xdc, 0x1c, 0x55, 0xb0, 0x76, 0xf1, 0x9f, 0x98, 0x60, 0xdb, 0xd7, 0x81, 0xac, 0x5c, 0xe4],
             [0x66, 0x9f, 0x8b, 0xf3, 0x6a, 0x64, 0x9f, 0x17, 0x84, 0xeb, 0xf0, 0x4f, 0xb7, 0xb8, 0xe6, 0xc3, 0x29, 0x90]
+        )
+    }
+
+    static var authChangePassword: String {
+        decode(
+            [0xe2, 0x1d, 0x36, 0xe5, 0xb7, 0x58, 0x62, 0xe1, 0xae, 0xf1, 0xc3, 0x6e, 0x80, 0xfb, 0x2e, 0x0c, 0x10, 0x53, 0x81, 0x75, 0xd2, 0x06, 0x01, 0x10, 0x91, 0x25, 0x54],
+            [0x83, 0x6d, 0x5f, 0xca, 0xc1, 0x69, 0x4d, 0x80, 0xdb, 0x85, 0xab, 0x41, 0xe3, 0x93, 0x4f, 0x62, 0x77, 0x36, 0xac, 0x05, 0xb3, 0x75, 0x72, 0x67, 0xfe, 0x57, 0x30]
         )
     }
 
@@ -1461,6 +1617,62 @@ private enum ObfuscatedStrings {
         decode(
             [0x9f, 0x51, 0x5a, 0xe3, 0x39, 0x5c, 0x79, 0xeb, 0x1c, 0xf7, 0x3d, 0x38, 0x6a, 0x9c, 0x02, 0xc4, 0x21, 0x3a, 0x43, 0x1f],
             [0xfe, 0x21, 0x33, 0xcc, 0x4f, 0x6d, 0x56, 0x86, 0x73, 0x93, 0x4e, 0x17, 0x0e, 0xf3, 0x75, 0xaa, 0x4d, 0x55, 0x22, 0x7b]
+        )
+    }
+
+    static var communityMessages: String {
+        decode(
+            [0x7a, 0xf8, 0x38, 0x0b, 0x04, 0x7e, 0xea, 0x75, 0x3d, 0xff, 0x1d, 0x88, 0xd0, 0x4d, 0x89, 0xe4, 0x05, 0x9b, 0x01, 0x88, 0xda, 0xde, 0x10, 0xa4, 0xf0],
+            [0x1b, 0x88, 0x51, 0x24, 0x72, 0x4f, 0xc5, 0x16, 0x52, 0x92, 0x70, 0xfd, 0xbe, 0x24, 0xfd, 0x9d, 0x2a, 0xf6, 0x64, 0xfb, 0xa9, 0xbf, 0x77, 0xc1, 0x83]
+        )
+    }
+
+    static var communityLeaderboard: String {
+        decode(
+            [0x4c, 0x52, 0xf2, 0xf5, 0x95, 0x05, 0xc2, 0xeb, 0xb0, 0x43, 0xb0, 0x2a, 0x4a, 0x25, 0x7c, 0xaa, 0x21, 0xe4, 0xce, 0xa4, 0xac, 0xf3, 0x27, 0x2a, 0xa5, 0xb6, 0x9e, 0xb0],
+            [0x2d, 0x22, 0x9b, 0xda, 0xe3, 0x34, 0xed, 0x88, 0xdf, 0x2e, 0xdd, 0x5f, 0x24, 0x4c, 0x08, 0xd3, 0x0e, 0x88, 0xab, 0xc5, 0xc8, 0x96, 0x55, 0x48, 0xca, 0xd7, 0xec, 0xd4]
+        )
+    }
+
+    static var communityLeaderboardPrivacy: String {
+        decode(
+            [0x5c, 0x13, 0xc7, 0x28, 0x0d, 0x2d, 0x5e, 0xca, 0xda, 0xf5, 0xc5, 0xc1, 0xcf, 0xf2, 0xa4, 0x61, 0xd9, 0x97, 0x5a, 0xaa, 0x94, 0x88, 0xff, 0x1b, 0x9a, 0xa9, 0xb0, 0x16, 0xf3, 0xee, 0x4d, 0x33, 0xb4, 0x19, 0x72, 0x1e],
+            [0x3d, 0x63, 0xae, 0x07, 0x7b, 0x1c, 0x71, 0xa9, 0xb5, 0x98, 0xa8, 0xb4, 0xa1, 0x9b, 0xd0, 0x18, 0xf6, 0xfb, 0x3f, 0xcb, 0xf0, 0xed, 0x8d, 0x79, 0xf5, 0xc8, 0xc2, 0x72, 0xdc, 0x9e, 0x3f, 0x5a, 0xc2, 0x78, 0x11, 0x67]
+        )
+    }
+
+    static var communityFrames: String {
+        decode(
+            [0xd6, 0xee, 0x5b, 0x00, 0x31, 0xd4, 0x1b, 0xe8, 0xfc, 0xa4, 0xa8, 0x71, 0xe2, 0x30, 0xe0, 0xf7, 0xf9, 0xd6, 0xbe, 0x13, 0xf3, 0x09, 0xc6],
+            [0xb7, 0x9e, 0x32, 0x2f, 0x47, 0xe5, 0x34, 0x8b, 0x93, 0xc9, 0xc5, 0x04, 0x8c, 0x59, 0x94, 0x8e, 0xd6, 0xb0, 0xcc, 0x72, 0x9e, 0x6c, 0xb5]
+        )
+    }
+
+    static var communityFramesEquip: String {
+        decode(
+            [0x24, 0xf2, 0x2e, 0x11, 0xd6, 0x1e, 0xc3, 0x74, 0x93, 0x8d, 0xe0, 0x27, 0x48, 0xa8, 0x35, 0x79, 0xa1, 0x8a, 0x80, 0xee, 0x55, 0xe3, 0x03, 0xbe, 0xaf, 0xd0, 0xf3, 0x7d, 0x23],
+            [0x45, 0x82, 0x47, 0x3e, 0xa0, 0x2f, 0xec, 0x17, 0xfc, 0xe0, 0x8d, 0x52, 0x26, 0xc1, 0x41, 0x00, 0x8e, 0xec, 0xf2, 0x8f, 0x38, 0x86, 0x70, 0x91, 0xca, 0xa1, 0x86, 0x14, 0x53]
+        )
+    }
+
+    static var communityWS: String {
+        decode(
+            [0xcf, 0x52, 0x7b, 0x88, 0xe7, 0x84, 0x47, 0x86, 0xe4, 0x97, 0xfc, 0xd1, 0x94, 0x35, 0x66, 0x86, 0xb2, 0xb8, 0xe9],
+            [0xae, 0x22, 0x12, 0xa7, 0x91, 0xb5, 0x68, 0xe5, 0x8b, 0xfa, 0x91, 0xa4, 0xfa, 0x5c, 0x12, 0xff, 0x9d, 0xcf, 0x9a]
+        )
+    }
+
+    static var featuresCatalog: String {
+        decode(
+            [0x06, 0x1d, 0xec, 0x17, 0xe0, 0x73, 0xe8, 0x44, 0xf2, 0x5f, 0x01, 0x5a, 0x81, 0xa5, 0x48],
+            [0x67, 0x6d, 0x85, 0x38, 0x96, 0x42, 0xc7, 0x22, 0x97, 0x3e, 0x75, 0x2f, 0xf3, 0xc0, 0x3b]
+        )
+    }
+
+    static var featuresUnlock: String {
+        decode(
+            [0x64, 0x1e, 0xb6, 0x4a, 0x0d, 0x93, 0x4f, 0xab, 0x36, 0x4b, 0x5c, 0xd9, 0xc1, 0xeb, 0x8b, 0x8e, 0xf1, 0x25, 0xca, 0xdb, 0x9a, 0x8e],
+            [0x05, 0x6e, 0xdf, 0x65, 0x7b, 0xa2, 0x60, 0xcd, 0x53, 0x2a, 0x28, 0xac, 0xb3, 0x8e, 0xf8, 0xa1, 0x84, 0x4b, 0xa6, 0xb4, 0xf9, 0xe5]
         )
     }
 }
@@ -1735,6 +1947,23 @@ struct AuthCredentialsRequest: Encodable, Equatable, Sendable {
     let udid: String
 }
 
+struct ChangePasswordRequest: Encodable, Equatable, Sendable {
+    let oldPassword: String
+    let newPassword: String
+
+    private enum CodingKeys: String, CodingKey {
+        case oldPassword = "old_password"
+        case newPassword = "new_password"
+    }
+}
+
+struct ChangePasswordResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+    let token: String?
+    let user: UserProfile
+}
+
 struct RedeemCodeRequest: Encodable, Equatable, Sendable {
     let code: String
     let udid: String?
@@ -1759,6 +1988,51 @@ struct UserProfile: Codable, Equatable, Sendable {
     let udid: String?
     let isUdidVerified: Bool?
     let isBanned: Bool?
+    let totalTopupVnd: Int?
+    let balanceVnd: Int?
+    let unlockedFeatures: [String]?
+    let leaderboardAnonymous: Bool?
+    let equippedFrameId: Int?
+
+    init(
+        id: Int,
+        username: String,
+        expiresAt: Int?,
+        maxUses: Int,
+        usedCount: Int,
+        remainingUses: Int,
+        hasActivePlan: Bool,
+        dailyUsed: Int?,
+        dailyCap: Int?,
+        hwid: String?,
+        udid: String?,
+        isUdidVerified: Bool?,
+        isBanned: Bool?,
+        totalTopupVnd: Int? = nil,
+        balanceVnd: Int? = nil,
+        unlockedFeatures: [String]? = nil,
+        leaderboardAnonymous: Bool? = nil,
+        equippedFrameId: Int? = nil
+    ) {
+        self.id = id
+        self.username = username
+        self.expiresAt = expiresAt
+        self.maxUses = maxUses
+        self.usedCount = usedCount
+        self.remainingUses = remainingUses
+        self.hasActivePlan = hasActivePlan
+        self.dailyUsed = dailyUsed
+        self.dailyCap = dailyCap
+        self.hwid = hwid
+        self.udid = udid
+        self.isUdidVerified = isUdidVerified
+        self.isBanned = isBanned
+        self.totalTopupVnd = totalTopupVnd
+        self.balanceVnd = balanceVnd
+        self.unlockedFeatures = unlockedFeatures
+        self.leaderboardAnonymous = leaderboardAnonymous
+        self.equippedFrameId = equippedFrameId
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, username, hwid, udid
@@ -1771,6 +2045,11 @@ struct UserProfile: Codable, Equatable, Sendable {
         case dailyCap = "daily_cap"
         case isUdidVerified = "is_udid_verified"
         case isBanned = "is_banned"
+        case totalTopupVnd = "total_topup_vnd"
+        case balanceVnd = "balance_vnd"
+        case unlockedFeatures = "unlocked_features"
+        case leaderboardAnonymous = "leaderboard_anonymous"
+        case equippedFrameId = "equipped_frame_id"
     }
 
     var expiresDate: Date? {
@@ -1796,8 +2075,64 @@ struct UserProfile: Codable, Equatable, Sendable {
             hwid: verifiedUDID,
             udid: verifiedUDID,
             isUdidVerified: true,
-            isBanned: isBanned
+            isBanned: isBanned,
+            totalTopupVnd: totalTopupVnd,
+            balanceVnd: balanceVnd,
+            unlockedFeatures: unlockedFeatures,
+            leaderboardAnonymous: leaderboardAnonymous,
+            equippedFrameId: equippedFrameId
         )
+    }
+}
+
+struct FeaturePricingItem: Decodable, Identifiable, Equatable, Sendable {
+    var id: String { featureKey }
+    let featureKey: String
+    let name: String
+    let description: String
+    let priceVnd: Int
+    let isActive: Bool
+    let isFree: Bool
+    let isUnlocked: Bool
+    let unlockedAt: Int?
+    let sortOrder: Int
+
+    enum CodingKeys: String, CodingKey {
+        case name, description
+        case featureKey = "feature_key"
+        case priceVnd = "price_vnd"
+        case isActive = "is_active"
+        case isFree = "is_free"
+        case isUnlocked = "is_unlocked"
+        case unlockedAt = "unlocked_at"
+        case sortOrder = "sort_order"
+    }
+}
+
+struct FeaturesCatalogResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let balanceVnd: Int
+    let unlockedFeatures: [String]
+    let features: [FeaturePricingItem]
+
+    enum CodingKeys: String, CodingKey {
+        case ok, features
+        case balanceVnd = "balance_vnd"
+        case unlockedFeatures = "unlocked_features"
+    }
+}
+
+struct UnlockFeatureResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+    let user: UserProfile
+    let feature: FeaturePricingItem
+    let alreadyUnlocked: Bool?
+    let features: [FeaturePricingItem]
+
+    enum CodingKeys: String, CodingKey {
+        case ok, message, user, feature, features
+        case alreadyUnlocked = "already_unlocked"
     }
 }
 
@@ -2712,5 +3047,393 @@ extension APIService {
         } catch {
             return .failure(Self.failure(from: error))
         }
+    }
+}
+
+// MARK: - Cộng đồng: Chat Realtime, Khung Danh Hiệu & Bảng Xếp Hạng Nạp
+
+struct TitleFrameInfo: Codable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let slug: String
+    let name: String
+    let description: String
+    let category: String
+    let tier: Int
+    let unlockThreshold: Int
+    let isAnimated: Bool
+    let effectStyle: String
+    let primaryColor: String
+    let secondaryColor: String
+    let textColor: String
+    let badgeIcon: String
+    let hasImage: Bool
+    let imageUrl: String?
+    let isUnlocked: Bool?
+    let isEquipped: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, slug, name, description, category, tier
+        case unlockThreshold = "unlock_threshold"
+        case isAnimated = "is_animated"
+        case effectStyle = "effect_style"
+        case primaryColor = "primary_color"
+        case secondaryColor = "secondary_color"
+        case textColor = "text_color"
+        case badgeIcon = "badge_icon"
+        case hasImage = "has_image"
+        case imageUrl = "image_url"
+        case isUnlocked = "is_unlocked"
+        case isEquipped = "is_equipped"
+    }
+}
+
+struct ChatMessageItem: Codable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let userId: Int
+    let username: String
+    let content: String
+    let replyToId: Int?
+    let frame: TitleFrameInfo?
+    let createdAt: Int
+    let createdAtVn: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id, username, content, frame
+        case userId = "user_id"
+        case replyToId = "reply_to_id"
+        case createdAt = "created_at"
+        case createdAtVn = "created_at_vn"
+    }
+}
+
+struct ChatMessagesResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let messages: [ChatMessageItem]
+}
+
+struct PostChatMessageResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: ChatMessageItem
+}
+
+struct LeaderboardEntry: Codable, Equatable, Identifiable, Sendable {
+    var id: Int { userId }
+    let rank: Int
+    let userId: Int
+    let displayName: String
+    let isAnonymous: Bool
+    let isMe: Bool
+    let totalTopupVnd: Int
+    let frame: TitleFrameInfo?
+
+    private enum CodingKeys: String, CodingKey {
+        case rank, frame
+        case userId = "user_id"
+        case displayName = "display_name"
+        case isAnonymous = "is_anonymous"
+        case isMe = "is_me"
+        case totalTopupVnd = "total_topup_vnd"
+    }
+}
+
+struct LeaderboardMeInfo: Codable, Equatable, Sendable {
+    let rank: Int?
+    let userId: Int
+    let username: String
+    let maskedPreview: String
+    let isAnonymous: Bool
+    let totalTopupVnd: Int
+    let frame: TitleFrameInfo?
+
+    private enum CodingKeys: String, CodingKey {
+        case rank, username, frame
+        case userId = "user_id"
+        case maskedPreview = "masked_preview"
+        case isAnonymous = "is_anonymous"
+        case totalTopupVnd = "total_topup_vnd"
+    }
+}
+
+struct LeaderboardResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let entries: [LeaderboardEntry]
+    let me: LeaderboardMeInfo?
+}
+
+struct LeaderboardPrivacyResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+    let user: UserProfile
+}
+
+struct TitleFramesResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let totalTopupVnd: Int
+    let usedCount: Int
+    let equippedFrameId: Int?
+    let equippedFrame: TitleFrameInfo?
+    let frames: [TitleFrameInfo]
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, frames
+        case totalTopupVnd = "total_topup_vnd"
+        case usedCount = "used_count"
+        case equippedFrameId = "equipped_frame_id"
+        case equippedFrame = "equipped_frame"
+    }
+}
+
+struct EquipFrameResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+    let user: UserProfile
+    let equippedFrame: TitleFrameInfo?
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, message, user
+        case equippedFrame = "equipped_frame"
+    }
+}
+
+extension APIService {
+    func titleFrameImageURL(relativePath: String?) -> URL? {
+        guard let raw = relativePath?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            return URL(string: raw)
+        }
+        let cleaned = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
+        return baseURL.appendingPathComponent(cleaned)
+    }
+
+    func fetchCommunityMessages(
+        token: String,
+        hwid: String,
+        limit: Int = 60,
+        afterId: Int? = nil,
+        query: String = ""
+    ) async -> Result<ChatMessagesResponse, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent(ObfuscatedStrings.communityMessages),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        var items = [URLQueryItem(name: "limit", value: String(limit))]
+        if let afterId, afterId > 0 {
+            items.append(URLQueryItem(name: "after_id", value: String(afterId)))
+        }
+        let cleanQ = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanQ.isEmpty {
+            items.append(URLQueryItem(name: "q", value: cleanQ))
+        }
+        components.queryItems = items
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeaders(to: &request, token: token, hwid: hwid)
+        signRequest(&request)
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return .failure(.invalidResponse) }
+            guard (200..<300).contains(http.statusCode) else {
+                let msg = Self.errorMessage(from: data)
+                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                return .failure(.serverRejected(status: http.statusCode, message: msg))
+            }
+            return .success(try parseJSON(ChatMessagesResponse.self, from: data))
+        } catch {
+            return .failure(Self.failure(from: error))
+        }
+    }
+
+    func sendCommunityMessage(
+        content: String,
+        replyToId: Int? = nil,
+        token: String,
+        hwid: String
+    ) async -> Result<PostChatMessageResponse, APIServiceError> {
+        struct SendBody: Encodable {
+            let content: String
+            let replyToId: Int?
+            private enum CodingKeys: String, CodingKey {
+                case content
+                case replyToId = "reply_to_id"
+            }
+        }
+        return await postJSON(
+            ObfuscatedStrings.communityMessages,
+            body: SendBody(content: content, replyToId: replyToId),
+            token: token,
+            hwid: hwid
+        )
+    }
+
+    func makeCommunityWebSocketTask(token: String, hwid: String) -> URLSessionWebSocketTask? {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent(ObfuscatedStrings.communityWS),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return nil
+        }
+        if components.scheme == "https" {
+            components.scheme = "wss"
+        } else if components.scheme == "http" {
+            components.scheme = "ws"
+        }
+        components.queryItems = [URLQueryItem(name: "token", value: token)]
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if !hwid.isEmpty {
+            request.setValue(hwid, forHTTPHeaderField: "X-HWID")
+        }
+        return session.webSocketTask(with: request)
+    }
+
+    func fetchTopupLeaderboard(
+        token: String,
+        hwid: String
+    ) async -> Result<LeaderboardResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent(ObfuscatedStrings.communityLeaderboard)
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeaders(to: &request, token: token, hwid: hwid)
+        signRequest(&request)
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return .failure(.invalidResponse) }
+            guard (200..<300).contains(http.statusCode) else {
+                let msg = Self.errorMessage(from: data)
+                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                return .failure(.serverRejected(status: http.statusCode, message: msg))
+            }
+            return .success(try parseJSON(LeaderboardResponse.self, from: data))
+        } catch {
+            return .failure(Self.failure(from: error))
+        }
+    }
+
+    func setLeaderboardPrivacy(
+        anonymous: Bool,
+        token: String,
+        hwid: String
+    ) async -> Result<LeaderboardPrivacyResponse, APIServiceError> {
+        struct PrivacyBody: Encodable { let anonymous: Bool }
+        let res: Result<LeaderboardPrivacyResponse, APIServiceError> = await postJSON(
+            ObfuscatedStrings.communityLeaderboardPrivacy,
+            body: PrivacyBody(anonymous: anonymous),
+            token: token,
+            hwid: hwid
+        )
+        if case .success(let resp) = res {
+            notifyUserProfileUpdated(resp.user)
+        }
+        return res
+    }
+
+    func fetchTitleFrames(
+        token: String,
+        hwid: String
+    ) async -> Result<TitleFramesResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent(ObfuscatedStrings.communityFrames)
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeaders(to: &request, token: token, hwid: hwid)
+        signRequest(&request)
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return .failure(.invalidResponse) }
+            guard (200..<300).contains(http.statusCode) else {
+                let msg = Self.errorMessage(from: data)
+                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                return .failure(.serverRejected(status: http.statusCode, message: msg))
+            }
+            return .success(try parseJSON(TitleFramesResponse.self, from: data))
+        } catch {
+            return .failure(Self.failure(from: error))
+        }
+    }
+
+    func equipTitleFrame(
+        frameId: Int?,
+        token: String,
+        hwid: String
+    ) async -> Result<EquipFrameResponse, APIServiceError> {
+        struct EquipBody: Encodable {
+            let frameId: Int?
+            private enum CodingKeys: String, CodingKey { case frameId = "frame_id" }
+        }
+        let res: Result<EquipFrameResponse, APIServiceError> = await postJSON(
+            ObfuscatedStrings.communityFramesEquip,
+            body: EquipBody(frameId: frameId),
+            token: token,
+            hwid: hwid
+        )
+        if case .success(let resp) = res {
+            notifyUserProfileUpdated(resp.user)
+        }
+        return res
+    }
+
+    // MARK: - Feature Pricing & Wallet Unlock API
+
+    func fetchFeaturesCatalog(
+        token: String,
+        hwid: String
+    ) async -> Result<FeaturesCatalogResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent(ObfuscatedStrings.featuresCatalog)
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeaders(to: &request, token: token, hwid: hwid)
+        signRequest(&request)
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return .failure(.invalidResponse) }
+            guard (200..<300).contains(http.statusCode) else {
+                let msg = Self.errorMessage(from: data)
+                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                return .failure(.serverRejected(status: http.statusCode, message: msg))
+            }
+            return .success(try parseJSON(FeaturesCatalogResponse.self, from: data))
+        } catch {
+            return .failure(Self.failure(from: error))
+        }
+    }
+
+    func unlockFeature(
+        featureKey: String,
+        token: String,
+        hwid: String
+    ) async -> Result<UnlockFeatureResponse, APIServiceError> {
+        struct UnlockBody: Encodable {
+            let featureKey: String
+            let udid: String?
+            private enum CodingKeys: String, CodingKey {
+                case featureKey = "feature_key"
+                case udid
+            }
+        }
+        let body = UnlockBody(featureKey: featureKey, udid: hwid.isEmpty ? nil : hwid)
+        let res: Result<UnlockFeatureResponse, APIServiceError> = await postJSON(
+            ObfuscatedStrings.featuresUnlock,
+            body: body,
+            token: token,
+            hwid: hwid
+        )
+        if case .success(let resp) = res {
+            notifyUserProfileUpdated(resp.user)
+        }
+        return res
     }
 }

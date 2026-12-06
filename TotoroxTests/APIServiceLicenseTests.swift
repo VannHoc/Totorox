@@ -486,9 +486,9 @@ final class APIServiceLicenseTests: XCTestCase {
         let ok = await manager.login(username: "modder01", password: "password123")
         XCTAssertTrue(ok)
         XCTAssertFalse(manager.hasActivePackage, "Hết lượt dùng thì hasActivePackage phải là false")
-        XCTAssertFalse(manager.isDeviceVerified, "Server báo is_udid_verified=false phải xóa UDID cũ")
-        XCTAssertNil(savedUDID)
-        XCTAssertEqual(manager.deviceIdentifier, "")
+        XCTAssertFalse(manager.isDeviceVerified, "Server báo is_udid_verified=false thì isDeviceVerified phải là false")
+        XCTAssertEqual(savedUDID, "00008110-OLD-STALE", "UDID phần cứng của máy không được bị xóa khi tài khoản hiện tại chưa xác minh")
+        XCTAssertEqual(manager.deviceIdentifier, "00008110-OLD-STALE")
 
         // Conflict callback shows alert without saving UDID
         await manager.handleUDIDVerificationCallback(udid: "", status: "conflict")
@@ -538,6 +538,134 @@ final class APIServiceLicenseTests: XCTestCase {
         XCTAssertEqual(manager.deviceIdentifier, "00008110-001C12345678901E")
         XCTAssertTrue(manager.isDeviceVerified)
         XCTAssertTrue(manager.hasActivePackage)
+    }
+
+    @MainActor
+    func testSwitchingFromUnverifiedAccountPreservesVerifiedAccountUDID() async throws {
+        let suiteName = "SwitchUDIDTest.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var storedToken: String? = nil
+        var savedUDID: String? = "00008110-REAL-IPHONE"
+        var lastLoginUDID: String? = nil
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: config)
+
+        StubURLProtocol.handler = { request in
+            var rawBody = request.httpBody
+            if rawBody == nil, let stream = request.httpBodyStream {
+                stream.open()
+                defer { stream.close() }
+                var data = Data()
+                var buffer = [UInt8](repeating: 0, count: 1024)
+                while stream.hasBytesAvailable {
+                    let count = stream.read(&buffer, maxLength: buffer.count)
+                    if count <= 0 { break }
+                    data.append(buffer, count: count)
+                }
+                rawBody = data
+            }
+            if request.url?.path == "/api/v1/auth/login",
+               let bodyData = rawBody,
+               let json = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
+                let username = (json["username"] as? String) ?? ""
+                lastLoginUDID = json["udid"] as? String
+                if username == "unverified_acc" {
+                    return StubURLProtocol.Stub(
+                        statusCode: 200,
+                        body: #"""
+                        {
+                          "ok": true,
+                          "token": "tok_unverified",
+                          "user": {
+                            "id": 31,
+                            "username": "unverified_acc",
+                            "expires_at": 0,
+                            "max_uses": 0,
+                            "used_count": 0,
+                            "remaining_uses": 0,
+                            "has_active_plan": false,
+                            "udid": null,
+                            "is_udid_verified": false
+                          }
+                        }
+                        """#
+                    )
+                }
+                let matched = (lastLoginUDID == "00008110-REAL-IPHONE")
+                return StubURLProtocol.Stub(
+                    statusCode: 200,
+                    body: """
+                    {
+                      "ok": true,
+                      "token": "tok_main_verified",
+                      "user": {
+                        "id": 32,
+                        "username": "main_verified",
+                        "expires_at": 4102444800,
+                        "max_uses": -1,
+                        "used_count": 0,
+                        "remaining_uses": -1,
+                        "has_active_plan": true,
+                        "udid": \(matched ? "\"00008110-REAL-IPHONE\"" : "null"),
+                        "is_udid_verified": true
+                      }
+                    }
+                    """
+                )
+            }
+            return StubURLProtocol.Stub(statusCode: 200, body: #"{"ok":true}"#)
+        }
+
+        let manager = LicenseManager(
+            api: APIService(baseURL: URL(string: "https://example.test")!, session: session),
+            defaults: defaults,
+            keyReader: { storedToken },
+            keyWriter: { storedToken = $0 },
+            keyRemover: { storedToken = nil },
+            deviceIdentifierProvider: { savedUDID ?? "" },
+            deviceIdentifierSaver: { savedUDID = $0 },
+            deviceIdentifierClearer: { savedUDID = nil },
+            autoRefresh: false,
+            observeAPINotifications: false
+        )
+
+        // 1. Đăng nhập tài khoản chưa xác minh UDID bao giờ -> vẫn chặn isDeviceVerified nhưng KHÔNG xóa UDID phần cứng của máy
+        let loggedUnverified = await manager.login(username: "unverified_acc", password: "password123")
+        XCTAssertTrue(loggedUnverified)
+        XCTAssertFalse(manager.isDeviceVerified)
+        XCTAssertEqual(savedUDID, "00008110-REAL-IPHONE")
+        XCTAssertEqual(manager.deviceIdentifier, "00008110-REAL-IPHONE")
+
+        // 2. Thoát ra đăng nhập tài khoản chính đã xác minh -> vẫn gửi đúng UDID máy và được công nhận ngay
+        await manager.logout()
+        let loggedMain = await manager.login(username: "main_verified", password: "password123")
+        XCTAssertTrue(loggedMain)
+        XCTAssertEqual(lastLoginUDID, "00008110-REAL-IPHONE")
+        XCTAssertTrue(manager.isDeviceVerified)
+        XCTAssertFalse(manager.isServerUDIDVerifiedMissingLocalDevice)
+
+        // 3. Trường hợp cài mới hoàn toàn (Keychain chưa có UDID) -> server ẩn udid, app nhận diện đúng cần đồng bộ lại qua Safari
+        var emptyUDID: String? = nil
+        let freshManager = LicenseManager(
+            api: APIService(baseURL: URL(string: "https://example.test")!, session: session),
+            defaults: defaults,
+            keyReader: { storedToken },
+            keyWriter: { storedToken = $0 },
+            keyRemover: { storedToken = nil },
+            deviceIdentifierProvider: { emptyUDID ?? "" },
+            deviceIdentifierSaver: { emptyUDID = $0 },
+            deviceIdentifierClearer: { emptyUDID = nil },
+            autoRefresh: false,
+            observeAPINotifications: false
+        )
+        let loggedFresh = await freshManager.login(username: "main_verified", password: "password123")
+        XCTAssertTrue(loggedFresh)
+        XCTAssertFalse(freshManager.isDeviceVerified)
+        XCTAssertTrue(freshManager.isServerUDIDVerifiedMissingLocalDevice)
     }
 
     func testHMACSecretAndSignatureMatchBackendReferenceVector() async throws {
@@ -966,6 +1094,127 @@ final class APIServiceLicenseTests: XCTestCase {
             UIColor(palette.cardTextPrimary(isDark: true)).getRed(&darkCardTextR, green: nil, blue: nil, alpha: nil)
             XCTAssertLessThan(lightCardTextR, 0.15)
             XCTAssertGreaterThan(darkCardTextR, 0.90)
+        }
+    }
+
+    @MainActor
+    func testFeatureCatalogAndUnlockViaWallet() async throws {
+        let suiteName = "FeatureUnlockTest.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var storedToken: String? = nil
+        var savedUDID: String? = "00008110-FEAT-IPHONE"
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: config)
+
+        StubURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/api/v1/auth/login":
+                return StubURLProtocol.Stub(
+                    statusCode: 200,
+                    body: #"""
+                    {
+                      "ok": true,
+                      "token": "tok_feat_1",
+                      "user": {
+                        "id": 77,
+                        "username": "wallet_tester",
+                        "expires_at": 4102444800,
+                        "max_uses": -1,
+                        "used_count": 0,
+                        "remaining_uses": -1,
+                        "has_active_plan": true,
+                        "udid": "00008110-FEAT-IPHONE",
+                        "is_udid_verified": true,
+                        "balance_vnd": 25000,
+                        "unlocked_features": []
+                      }
+                    }
+                    """#
+                )
+            case "/api/v1/features":
+                return StubURLProtocol.Stub(
+                    statusCode: 200,
+                    body: #"""
+                    {
+                      "ok": true,
+                      "balance_vnd": 25000,
+                      "unlocked_features": [],
+                      "features": [
+                        {"feature_key":"merge_plan","name":"Gộp Skin","description":"","price_vnd":0,"is_active":true,"is_free":true,"is_unlocked":true,"unlocked_at":null,"sort_order":10},
+                        {"feature_key":"aov_skin","name":"Tải Skin AOV","description":"","price_vnd":0,"is_active":true,"is_free":true,"is_unlocked":true,"unlocked_at":null,"sort_order":20},
+                        {"feature_key":"mod_updater","name":"Update Mod Skin","description":"","price_vnd":10000,"is_active":true,"is_free":false,"is_unlocked":false,"unlocked_at":null,"sort_order":40}
+                      ]
+                    }
+                    """#
+                )
+            case "/api/v1/features/unlock":
+                return StubURLProtocol.Stub(
+                    statusCode: 200,
+                    body: #"""
+                    {
+                      "ok": true,
+                      "message": "Đã mở khóa thành công 'Update Mod Skin' (-10,000đ).",
+                      "already_unlocked": false,
+                      "user": {
+                        "id": 77,
+                        "username": "wallet_tester",
+                        "expires_at": 4102444800,
+                        "max_uses": -1,
+                        "used_count": 0,
+                        "remaining_uses": -1,
+                        "has_active_plan": true,
+                        "udid": "00008110-FEAT-IPHONE",
+                        "is_udid_verified": true,
+                        "balance_vnd": 15000,
+                        "unlocked_features": ["mod_updater"]
+                      },
+                      "feature": {"feature_key":"mod_updater","name":"Update Mod Skin","description":"","price_vnd":10000,"is_active":true,"is_free":false,"is_unlocked":true,"unlocked_at":1796500000,"sort_order":40},
+                      "features": [
+                        {"feature_key":"merge_plan","name":"Gộp Skin","description":"","price_vnd":0,"is_active":true,"is_free":true,"is_unlocked":true,"unlocked_at":null,"sort_order":10},
+                        {"feature_key":"aov_skin","name":"Tải Skin AOV","description":"","price_vnd":0,"is_active":true,"is_free":true,"is_unlocked":true,"unlocked_at":null,"sort_order":20},
+                        {"feature_key":"mod_updater","name":"Update Mod Skin","description":"","price_vnd":10000,"is_active":true,"is_free":false,"is_unlocked":true,"unlocked_at":1796500000,"sort_order":40}
+                      ]
+                    }
+                    """#
+                )
+            default:
+                return StubURLProtocol.Stub(statusCode: 404, body: #"{"detail":"Not Found"}"#)
+            }
+        }
+
+        let manager = LicenseManager(
+            api: APIService(baseURL: URL(string: "https://example.test")!, session: session),
+            defaults: defaults,
+            keyReader: { storedToken },
+            keyWriter: { storedToken = $0 },
+            keyRemover: { storedToken = nil },
+            deviceIdentifierProvider: { savedUDID ?? "" },
+            deviceIdentifierSaver: { savedUDID = $0 },
+            deviceIdentifierClearer: { savedUDID = nil },
+            autoRefresh: false,
+            observeAPINotifications: false
+        )
+
+        let loggedIn = await manager.login(username: "wallet_tester", password: "password123")
+        XCTAssertTrue(loggedIn)
+        XCTAssertEqual(manager.balanceVnd, 25000)
+
+        await manager.refreshFeatures()
+        XCTAssertTrue(manager.isFeatureUnlocked("merge_plan"))
+        XCTAssertTrue(manager.isFeatureUnlocked("aov_skin"))
+        XCTAssertFalse(manager.isFeatureUnlocked("mod_updater"))
+
+        let unlockRes = await manager.unlockFeature("mod_updater")
+        switch unlockRes {
+        case .success(let resp):
+            XCTAssertEqual(resp.user.balanceVnd, 15000)
+            XCTAssertEqual(manager.balanceVnd, 15000)
+            XCTAssertTrue(manager.isFeatureUnlocked("mod_updater"))
+        case .failure(let err):
+            XCTFail("Unlock phải thành công: \(err.localizedDescription)")
         }
     }
 }

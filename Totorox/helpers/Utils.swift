@@ -3,22 +3,111 @@ import UIKit
 import Darwin
 import Combine
 
-// MARK: - Global logger (throttled batching to avoid flooding Main Thread)
+// MARK: - Global logger (concise high-signal entries, throttled batching)
 class AppLog: ObservableObject {
     static let shared = AppLog()
 
-    /// Keep the in-app log bounded; stdout/stderr capture can emit very chatty output.
-    private static let maximumEntries = 5_000
+    /// Keep the in-app log concise and bounded now that local app reading & overwriting are stable.
+    static let maximumEntries = 150
     private static let flushInterval: TimeInterval = 0.12
 
     @Published var entries: [String] = []
     private let bufferLock = NSLock()
     private var pendingEntries: [String] = []
     private var flushScheduled = false
+    private var lastRecordedBody: String?
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    private static let noisySubstrings: [String] = [
+        "kexploit:",
+        "krw:",
+        "worse_query:",
+        "health:",
+        "setupLogCapture:",
+        "mcm[",
+        "mha-candidate[",
+        "name probe",
+        "csstore path",
+        "content-identified",
+        "content+LaunchServices",
+        "browser: inferred ",
+        "enumerate: checkpoint",
+        "inventory progress",
+        "stage2 resolved",
+        "unresolved containers",
+        "browser: required ",
+        "browser: REQUIRED ",
+        "browser: MCM ",
+        "browser: MHA-C2 ",
+        "browser: LS/API ",
+        "browser: app-bundle ",
+        "browser: LaunchServices ",
+        "browser: filesystem ",
+        "browser: waited for kernel exploit",
+        "installed app set changed",
+        "container UUID set changed",
+        "postpone container scan",
+        "early sandbox access",
+        "starting kernel exploit",
+        "running kernel exploit",
+        "existing sandbox access",
+        "sandbox access is no longer active",
+        "AppIconHelper",
+        "local plan note="
+    ]
+
+    private static let errorKeywords: [String] = [
+        "error",
+        "fail",
+        "denied",
+        "unable",
+        "cannot",
+        "crash",
+        "warning",
+        "fatal",
+        "panic",
+        "lỗi",
+        "thất bại",
+        "không thể"
+    ]
+
+    static func isErrorOrWarning(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        return errorKeywords.contains { lower.contains($0) }
+    }
+
+    static func shouldRecord(_ message: String) -> Bool {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if isErrorOrWarning(trimmed) { return true }
+        return !noisySubstrings.contains { trimmed.localizedCaseInsensitiveContains($0) }
+    }
+
+    private static func normalizedBody(_ message: String) -> String {
+        var body = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        if body.hasPrefix("[Totorox] ") {
+            body.removeFirst("[Totorox] ".count)
+        }
+        return body
+    }
 
     func append(_ msg: String) {
+        let body = Self.normalizedBody(msg)
+        guard Self.shouldRecord(body) else { return }
+
         bufferLock.lock()
-        pendingEntries.append(msg)
+        if lastRecordedBody == body {
+            bufferLock.unlock()
+            return
+        }
+        lastRecordedBody = body
+        let formatted = "[\(Self.timeFormatter.string(from: Date()))] \(body)"
+        pendingEntries.append(formatted)
         let shouldSchedule = !flushScheduled
         if shouldSchedule {
             flushScheduled = true
@@ -28,6 +117,22 @@ class AppLog: ObservableObject {
         if shouldSchedule {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.flushInterval) { [weak self] in
                 self?.flushToPublished()
+            }
+        }
+    }
+
+    func clear() {
+        bufferLock.lock()
+        pendingEntries.removeAll(keepingCapacity: true)
+        lastRecordedBody = nil
+        flushScheduled = false
+        bufferLock.unlock()
+
+        if Thread.isMainThread {
+            entries.removeAll()
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.entries.removeAll()
             }
         }
     }
@@ -57,13 +162,12 @@ class AppLog: ObservableObject {
         }
     }
 }
-func log(_ msg: String) { AppLog.shared.append("[Totorox] \(msg)") }
+func log(_ msg: String) { AppLog.shared.append(msg) }
 
 // Retain the pipe for the app's lifetime so stdout/stderr stay redirected.
 private var logCapturePipe: Pipe?
 
-// Redirect stdout/stderr (C printf / NSLog) into the in-app log view so kernel
-// exploit progress and failures are visible without a debugger.
+// Capture only C/Obj-C errors/warnings from stdout/stderr so logs stay concise.
 func setupLogCapture() {
     guard logCapturePipe == nil else { return }  // already set up
     let pipe = Pipe()
@@ -85,7 +189,7 @@ func setupLogCapture() {
             let lines = text.split(whereSeparator: \.isNewline)
             for line in lines {
                 let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
+                if !trimmed.isEmpty, AppLog.isErrorOrWarning(trimmed) {
                     AppLog.shared.append(trimmed)
                 }
             }
@@ -173,85 +277,4 @@ enum AppPaths {
     }
 
     static var backupsURL: URL { URL(fileURLWithPath: backups, isDirectory: true) }
-}
-
-enum AppUpdateChecker {
-    static let dismissedVersionKey = "update.dismissedVersion"
-    static let apiURL = URL(string: "https://api.github.com/repos/VannHoc/Totorox/releases/latest")!
-    static let fallbackURL = URL(string: "https://github.com/VannHoc/Totorox/releases/latest")!
-
-    struct Offer: Identifiable {
-        let id = UUID()
-        let version: String
-        let url: URL
-    }
-
-    static var currentVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "AppReleaseDisplayVersion") as? String
-            ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-            ?? "0"
-    }
-
-    static func dismiss(version: String) {
-        UserDefaults.standard.set(version, forKey: dismissedVersionKey)
-    }
-
-    static func check() async -> Offer? {
-        var request = URLRequest(url: apiURL)
-        request.timeoutInterval = 15
-        request.setValue("Totorox", forHTTPHeaderField: "User-Agent")
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return nil
-            }
-            let decoded = try JSONDecoder().decode(GitHubRelease.self, from: data)
-            let remote = normalize(decoded.tagName)
-            guard !remote.isEmpty,
-                  isNewer(remote, than: currentVersion),
-                  UserDefaults.standard.string(forKey: dismissedVersionKey) != remote else {
-                return nil
-            }
-            let url = URL(string: decoded.htmlURL) ?? fallbackURL
-            return Offer(version: remote, url: url)
-        } catch {
-            return nil
-        }
-    }
-
-    private struct GitHubRelease: Decodable {
-        let tagName: String
-        let htmlURL: String
-
-        enum CodingKeys: String, CodingKey {
-            case tagName = "tag_name"
-            case htmlURL = "html_url"
-        }
-    }
-
-    static func normalize(_ version: String) -> String {
-        var value = version.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.lowercased().hasPrefix("v") {
-            value.removeFirst()
-        }
-        return value
-    }
-
-    static func isNewer(_ remote: String, than local: String) -> Bool {
-        let remoteParts = numericParts(normalize(remote))
-        let localParts = numericParts(normalize(local))
-        let count = max(remoteParts.count, localParts.count)
-        for i in 0..<count {
-            let r = i < remoteParts.count ? remoteParts[i] : 0
-            let l = i < localParts.count ? localParts[i] : 0
-            if r != l { return r > l }
-        }
-        return false
-    }
-
-    private static func numericParts(_ version: String) -> [Int] {
-        let core = version.split(separator: "-").first.map(String.init) ?? version
-        return core.split(separator: ".").compactMap { Int($0.filter(\.isNumber)) }
-    }
 }

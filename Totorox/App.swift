@@ -8,7 +8,6 @@ struct TotoroxApp: App {
     @StateObject private var bootstrapManager = BootstrapManager.shared
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.systemDefault.rawValue
     @State private var showOnboarding = OnboardingStore.shouldShow()
-    @State private var updateOffer: AppUpdateChecker.Offer?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -25,13 +24,6 @@ struct TotoroxApp: App {
 
     private var language: AppLanguage {
         AppLanguage(rawValue: languageCode) ?? .systemDefault
-    }
-
-    private func checkForUpdate() {
-        Task {
-            guard let offer = await AppUpdateChecker.check() else { return }
-            await MainActor.run { updateOffer = offer }
-        }
     }
 
     var body: some Scene {
@@ -53,7 +45,6 @@ struct TotoroxApp: App {
                             showOnboarding = false
                         }
                         appState.detectSupport()
-                        checkForUpdate()
                     }
                     .environment(\.appLanguage, language)
                     .environment(\.locale, language.locale)
@@ -79,25 +70,12 @@ struct TotoroxApp: App {
                 )
             }
             // --------------------------------
-            .alert(item: $updateOffer) { offer in
-                Alert(
-                    title: Text(language.text("update.title")),
-                    message: Text(language.text("update.message", offer.version)),
-                    primaryButton: .default(Text(language.text("update.agree"))) {
-                        UIApplication.shared.open(offer.url)
-                    },
-                    secondaryButton: .cancel(Text(language.text("update.dismiss"))) {
-                        AppUpdateChecker.dismiss(version: offer.version)
-                    }
-                )
-            }
             .onAppear {
                 themeManager.applyToAllWindows()
                 if OnboardingStore.shouldShow() {
                     showOnboarding = true
                 } else {
                     appState.detectSupport()
-                    checkForUpdate()
                 }
             }
             .onChange(of: scenePhase) { phase in
