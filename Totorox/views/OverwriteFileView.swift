@@ -867,7 +867,7 @@ struct OverwriteFileView: View {
                         .foregroundStyle(TotoroxTheme.textSecondary)
                 }
                 if !summary.createdAt.isEmpty {
-                    Text("\(language.text("toto.preview.created_label")): \(summary.createdAt)")
+                    Text("\(language.text("toto.preview.created_label")): \(TotoPreviewModel.formattedCreatedDate(summary.createdAt, locale: language.locale))")
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                 }

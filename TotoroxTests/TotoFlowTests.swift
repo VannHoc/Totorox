@@ -287,4 +287,24 @@ final class TotoFlowTests: XCTestCase {
             XCTFail("Expected v1_encrypted.toto to be refused cleanly without key")
         }
     }
+
+    func testFormattedCreatedDateStripsTimeAndFormatsAsDateOnly() {
+        let vnTZ = TimeZone(secondsFromGMT: 7 * 3600)!
+        let formatted = TotoPreviewModel.formattedCreatedDate(
+            "2026-12-06T18:34:57Z",
+            locale: Locale(identifier: "vi_VN"),
+            timeZone: vnTZ
+        )
+        XCTAssertEqual(formatted, "07/12/2026")
+        XCTAssertFalse(formatted.contains("T"))
+        XCTAssertFalse(formatted.contains("Z"))
+
+        let fractional = TotoPreviewModel.formattedCreatedDate(
+            "2026-12-06T01:02:03.456Z",
+            locale: Locale(identifier: "en_US"),
+            timeZone: TimeZone(secondsFromGMT: 0)!
+        )
+        XCTAssertEqual(fractional, "06/12/2026")
+        XCTAssertEqual(TotoPreviewModel.formattedCreatedDate("   "), "")
+    }
 }

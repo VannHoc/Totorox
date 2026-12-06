@@ -187,6 +187,43 @@ public enum TotoPreviewModel {
         )
     }
 
+    /// Chuyển chuỗi ISO-8601 (`2026-12-06T18:34:57Z`) sang ngày thuần (`dd/MM/yyyy`) để hiển thị gọn.
+    static func formattedCreatedDate(
+        _ raw: String,
+        locale: Locale = .current,
+        timeZone: TimeZone = .current
+    ) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+
+        let isoFrac = ISO8601DateFormatter()
+        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let isoPlain = ISO8601DateFormatter()
+        isoPlain.formatOptions = [.withInternetDateTime]
+
+        var parsed = isoFrac.date(from: trimmed) ?? isoPlain.date(from: trimmed)
+        if parsed == nil {
+            let ymd = DateFormatter()
+            ymd.locale = Locale(identifier: "en_US_POSIX")
+            ymd.timeZone = timeZone
+            ymd.dateFormat = "yyyy-MM-dd"
+            parsed = ymd.date(from: trimmed)
+        }
+
+        if let date = parsed {
+            let out = DateFormatter()
+            out.locale = locale
+            out.timeZone = timeZone
+            out.dateFormat = "dd/MM/yyyy"
+            return out.string(from: date)
+        }
+
+        if let tIdx = trimmed.firstIndex(of: "T") {
+            return String(trimmed[..<tIdx])
+        }
+        return trimmed
+    }
+
     static func versionMismatchWarning(
         summary: TotoPackageSummary,
         installedAovVersion: String?,
