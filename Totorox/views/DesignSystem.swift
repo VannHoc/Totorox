@@ -1310,7 +1310,7 @@ struct TotoroxErrorModalView: View {
 
                 Text(presentation.message)
                     .font(.system(size: 15.5, weight: .medium))
-                    .foregroundStyle(TotoroxTheme.primaryText)
+                    .foregroundStyle(TotoroxTheme.textPrimary)
                     .multilineTextAlignment(.center)
                     .lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
