@@ -21,13 +21,40 @@ public enum TotoInstaller {
     private static let freeSpaceMarginBytes: UInt64 = 16 * 1024 * 1024
 
     public static let defaultGrantAccess: TotoContainerAccessGrantor = { path, requireWrite in
-        _ = ContainerStore.ensureContainerAccess(for: path, requireWrite: requireWrite)
-        let h = ContainerStore.grantContainerAccess(path, requireWrite: requireWrite)
-        if h >= 0 {
-            return resolveAccess(grantHandle: h, verifiedOK: true)
+        let candidates = accessProbePaths(for: path, requireWrite: requireWrite)
+        for candidate in candidates {
+            if SandboxGrantRouter.verifyAccess(path: candidate, requireWrite: requireWrite) == 0 {
+                return resolveAccess(grantHandle: -1, verifiedOK: true)
+            }
         }
-        let verifiedOK = SandboxGrantRouter.verifyAccess(path: path, requireWrite: requireWrite) == 0
-        return resolveAccess(grantHandle: h, verifiedOK: verifiedOK)
+
+        for candidate in candidates {
+            _ = ContainerStore.ensureContainerAccess(for: candidate, requireWrite: requireWrite)
+            let h = ContainerStore.grantContainerAccess(candidate, requireWrite: requireWrite)
+            if h >= 0 {
+                return resolveAccess(grantHandle: h, verifiedOK: true)
+            }
+            if SandboxGrantRouter.verifyAccess(path: candidate, requireWrite: requireWrite) == 0 {
+                return resolveAccess(grantHandle: h, verifiedOK: true)
+            }
+        }
+        return resolveAccess(grantHandle: -1, verifiedOK: false)
+    }
+
+    /// Trả về danh sách đường dẫn ứng viên để kiểm tra/xin quyền ghi container.
+    /// Trên iOS, thư mục gốc `<UUID>` của app container có thể từ chối `W_OK` ở tầng POSIX/MAC
+    /// dù đã có lease `MCMActivateContainerPath`, trong khi `Documents` / `Library` bên trong ghi được.
+    public static func accessProbePaths(for path: String, requireWrite: Bool) -> [String] {
+        guard requireWrite else { return [path] }
+        let fm = FileManager.default
+        var paths = [path]
+        for sub in ["Documents", "Library"] {
+            let child = (path as NSString).appendingPathComponent(sub)
+            if child != path, fm.fileExists(atPath: child) {
+                paths.append(child)
+            }
+        }
+        return paths
     }
 
     public static func resolveAccess(grantHandle: Int64, verifiedOK: Bool) -> Int64 {
@@ -72,22 +99,31 @@ public enum TotoInstaller {
             return
         }
         let err = errno
-        if err != EXDEV {
+        if !shouldFallbackCopyAfterRenameFailure(errnoCode: err) {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(err), userInfo: [
                 NSLocalizedDescriptionKey: "rename failed: \(String(cString: strerror(err)))"
             ])
         }
         let tmp = destination.deletingLastPathComponent().appendingPathComponent(destination.lastPathComponent + ".toto_tmp")
         try? fm.removeItem(at: tmp)
-        try fm.copyItem(at: source, to: tmp)
-        if Darwin.rename(tmp.path, destination.path) != 0 {
-            let err2 = errno
+        do {
+            try fm.copyItem(at: source, to: tmp)
+            if Darwin.rename(tmp.path, destination.path) != 0 {
+                let err2 = errno
+                try? fm.removeItem(at: tmp)
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(err2), userInfo: [
+                    NSLocalizedDescriptionKey: "cross-volume replace failed: \(String(cString: strerror(err2)))"
+                ])
+            }
+        } catch {
             try? fm.removeItem(at: tmp)
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(err2), userInfo: [
-                NSLocalizedDescriptionKey: "cross-volume replace failed: \(String(cString: strerror(err2)))"
-            ])
+            throw error
         }
         try fm.removeItem(at: source)
+    }
+
+    public static func shouldFallbackCopyAfterRenameFailure(errnoCode: Int32) -> Bool {
+        errnoCode == EXDEV || errnoCode == EPERM || errnoCode == EACCES
     }
 
     // MARK: - Journal & Filesystem Helpers

@@ -554,6 +554,27 @@ final class TotoInstallerTests: XCTestCase {
         }
     }
 
+    func testAccessProbePathsAndMoveFallbackRules() throws {
+        let fm = FileManager.default
+        let container = tempDir.appendingPathComponent("container_probe")
+        let docs = container.appendingPathComponent("Documents")
+        let lib = container.appendingPathComponent("Library")
+        try fm.createDirectory(at: docs, withIntermediateDirectories: true)
+        try fm.createDirectory(at: lib, withIntermediateDirectories: true)
+
+        XCTAssertEqual(TotoInstaller.accessProbePaths(for: container.path, requireWrite: false), [container.path])
+        XCTAssertEqual(
+            TotoInstaller.accessProbePaths(for: container.path, requireWrite: true),
+            [container.path, docs.path, lib.path]
+        )
+
+        XCTAssertTrue(TotoInstaller.shouldFallbackCopyAfterRenameFailure(errnoCode: EXDEV))
+        XCTAssertTrue(TotoInstaller.shouldFallbackCopyAfterRenameFailure(errnoCode: EPERM))
+        XCTAssertTrue(TotoInstaller.shouldFallbackCopyAfterRenameFailure(errnoCode: EACCES))
+        XCTAssertFalse(TotoInstaller.shouldFallbackCopyAfterRenameFailure(errnoCode: ENOENT))
+        XCTAssertFalse(TotoInstaller.shouldFallbackCopyAfterRenameFailure(errnoCode: ENOSPC))
+    }
+
     // MARK: - (8) Rollback removes newly created files & empty dirs, preserves non-empty dirs
 
     func testRollbackRemovesCreatedFilesAndEmptyDirsWhileKeepingNonEmptyParent() throws {
