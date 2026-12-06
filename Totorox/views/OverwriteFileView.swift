@@ -1868,14 +1868,6 @@ struct OverwriteFileView: View {
         let worker = Task.detached(priority: .userInitiated) {
             defer {
                 if hasSecurityAccess { patchURL.stopAccessingSecurityScopedResource() }
-                if deleteTransientPatch {
-                    try? FileManager.default.removeItem(at: patchURL)
-                    Task { @MainActor in
-                        if self.transientPatchURL == patchURL {
-                            self.transientPatchURL = nil
-                        }
-                    }
-                }
             }
 
             var actError: NSString? = nil
@@ -1894,7 +1886,13 @@ struct OverwriteFileView: View {
                     policyConfirmed: policyConfirmed,
                     language: activeLanguage
                 )
+                if deleteTransientPatch {
+                    try? FileManager.default.removeItem(at: patchURL)
+                }
                 await MainActor.run {
+                    if deleteTransientPatch && self.transientPatchURL == patchURL {
+                        self.transientPatchURL = nil
+                    }
                     progressModel.finish()
                     self.isExecuting = false
                     ContainerMetadataCache.shared.invalidate(path: cacheInvalidationPath)

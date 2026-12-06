@@ -208,6 +208,15 @@ final class TotoFlowTests: XCTestCase {
         XCTAssertEqual(values.isExcludedFromBackup, true)
     }
 
+    func testShouldDeleteImportedCopyRules() {
+        XCTAssertTrue(AppNavigationCoordinator.shouldDeleteImportedCopy(pathExtension: "toto", didCopy: true))
+        XCTAssertTrue(AppNavigationCoordinator.shouldDeleteImportedCopy(pathExtension: "TOTO", didCopy: true))
+        XCTAssertFalse(AppNavigationCoordinator.shouldDeleteImportedCopy(pathExtension: "toto", didCopy: false))
+        XCTAssertFalse(AppNavigationCoordinator.shouldDeleteImportedCopy(pathExtension: "3105", didCopy: true))
+        XCTAssertFalse(AppNavigationCoordinator.shouldDeleteImportedCopy(pathExtension: "zip", didCopy: true))
+        XCTAssertFalse(AppNavigationCoordinator.shouldDeleteImportedCopy(pathExtension: "txt", didCopy: true))
+    }
+
     func testEncryptedTestVectorRefusalWithReaderPolicyEvaluation() throws {
         let encURL = try testVectorURL("v1_encrypted.toto")
         let reader = try TotoReader.open(url: encURL)

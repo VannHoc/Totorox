@@ -47,6 +47,11 @@ final class AppNavigationCoordinator: ObservableObject {
         self.selectedTab = .catalog
     }
 
+    /// Chỉ tự động đánh dấu xóa bản sao tạm trong `InboxImports` cho gói `.toto` vừa được sao chép.
+    static func shouldDeleteImportedCopy(pathExtension: String, didCopy: Bool) -> Bool {
+        pathExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "toto" && didCopy
+    }
+
     /// Xử lý mở file hoặc URL Scheme từ ứng dụng khác (AirDrop, Tệp, Safari, Chia sẻ...)
     func handleIncomingURL(_ incomingURL: URL) {
         log("app: incoming open URL scheme=\(incomingURL.scheme ?? "-") file=\(incomingURL.lastPathComponent)")
@@ -55,13 +60,15 @@ final class AppNavigationCoordinator: ObservableObject {
         if incomingURL.isFileURL {
             // The copy runs on a background task: a large patch would otherwise block the main
             // thread, and the security-scoped access has to stay open until the copy finishes.
-            let targetBundle = incomingURL.pathExtension.lowercased() == "toto" ? "" : "com.garena.game.kgvn"
+            let ext = incomingURL.pathExtension.lowercased()
+            let targetBundle = ext == "toto" ? "" : "com.garena.game.kgvn"
             Task {
                 let imported = await self.importSharedFile(incomingURL)
+                let deleteCopy = Self.shouldDeleteImportedCopy(pathExtension: ext, didCopy: imported.didCopy)
                 self.navigateToOverwrite(
                     patchURL: imported.url,
                     bundleID: targetBundle,
-                    deletePatchAfterUse: imported.didCopy
+                    deletePatchAfterUse: deleteCopy
                 )
             }
             return
