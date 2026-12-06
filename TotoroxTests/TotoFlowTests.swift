@@ -11,11 +11,19 @@ final class TotoFlowTests: XCTestCase {
     }
 
     private func testVectorURL(_ filename: String) throws -> URL {
+        let bundle = Bundle(for: Self.self)
+        let name = (filename as NSString).deletingPathExtension
+        let ext = (filename as NSString).pathExtension
+        if let url = bundle.url(forResource: name, withExtension: ext, subdirectory: "testvectors") ??
+            bundle.url(forResource: name, withExtension: ext) {
+            return url
+        }
         let candidate = repoTestVectorsDir.appendingPathComponent(filename)
         if FileManager.default.fileExists(atPath: candidate.path) {
             return candidate
         }
-        throw XCTSkip("Test vector not found at runtime: \(filename)")
+        XCTFail("Missing test vector resource: \(filename)")
+        throw TotoError(.badManifest, "missing testvectors: \(filename)")
     }
 
     func testAllErrorCodesHaveLocalizedStringsInAllLanguages() {
