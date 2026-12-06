@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 // MARK: - Error Model (TOTO_SPEC_v1.md Section 8)
@@ -645,8 +646,12 @@ public enum TotoValidator {
         var target = resolvedBase
         for seg in relativePath.split(separator: "/") {
             target.appendPathComponent(String(seg))
+            var st = stat()
+            if lstat(target.path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFLNK {
+                throw TotoError(.badPath, "symlink not allowed in path: '\(relativePath)'")
+            }
         }
-        let resolvedTarget = target.standardizedFileURL
+        let resolvedTarget = target.standardizedFileURL.resolvingSymlinksInPath()
         let baseStr = resolvedBase.path.hasSuffix("/") ? resolvedBase.path : resolvedBase.path + "/"
         guard resolvedTarget.path == resolvedBase.path || resolvedTarget.path.hasPrefix(baseStr) else {
             throw TotoError(.badPath, "path escapes target folder: '\(relativePath)'")

@@ -77,4 +77,38 @@ final class TotoSafetyTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - P3.E: Symlink rejection in TotoValidator.safeJoin
+
+    func testSafeJoinRejectsSymlinkComponentAndAllowsNormalPaths() throws {
+        let fm = FileManager.default
+        let base = tempDir.appendingPathComponent("container")
+        let outside = tempDir.appendingPathComponent("outside")
+        try fm.createDirectory(at: base.appendingPathComponent("Normal/sub"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: outside.appendingPathComponent("escape.txt"))
+
+        // 1. Directory symlink at intermediate segment
+        let symDir = base.appendingPathComponent("LinkedMods")
+        try fm.createSymbolicLink(at: symDir, withDestinationURL: outside)
+        assertThrowsTotoError(.badPath) {
+            _ = try TotoValidator.safeJoin(base: base, relativePath: "LinkedMods/escape.txt")
+        }
+        assertThrowsTotoError(.badPath) {
+            _ = try TotoValidator.safeJoin(base: base, relativePath: "LinkedMods")
+        }
+
+        // 2. File symlink at leaf segment
+        let symLeaf = base.appendingPathComponent("Normal/leaf_link.txt")
+        try fm.createSymbolicLink(at: symLeaf, withDestinationURL: outside.appendingPathComponent("escape.txt"))
+        assertThrowsTotoError(.badPath) {
+            _ = try TotoValidator.safeJoin(base: base, relativePath: "Normal/leaf_link.txt")
+        }
+
+        // 3. Normal existing & non-existing paths still succeed
+        let normalExisting = try TotoValidator.safeJoin(base: base, relativePath: "Normal/sub")
+        XCTAssertEqual(normalExisting.lastPathComponent, "sub")
+        let normalNew = try TotoValidator.safeJoin(base: base, relativePath: "Normal/sub/new_mod.bin")
+        XCTAssertEqual(normalNew.lastPathComponent, "new_mod.bin")
+    }
 }
