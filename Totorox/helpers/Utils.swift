@@ -82,7 +82,7 @@ class AppLog: ObservableObject {
     }
 
     private static let highSignalDiagnostics: [String] = [
-        "worse_query: probe",
+        "worse_query: probe ",
         "worse_query: token probe",
         "worse_query: using App Group",
         "worse_query: grant group rotated",
