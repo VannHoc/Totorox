@@ -6,6 +6,7 @@
 /* --- Common Actions & Status --- */
 "common.close" = "Close";
 "common.done" = "Done";
+"common.confirm" = "Confirm";
 "common.ok" = "OK";
 "common.cancel" = "Cancel";
 "common.delete" = "Delete";
@@ -140,7 +141,6 @@
 "settings.license_expires_label" = "Expires At";
 "settings.license_remaining_label" = "Remaining Uses";
 "settings.license_refresh_btn" = "Refresh License Status";
-"settings.udid_verified_profile" = "Real Hardware UDID (Verified via Apple OTA)";
 "udid.verify.title" = "Device UDID Not Verified";
 "udid.verify.subtitle" = "Verify your hardware UDID via Safari to redeem codes and protect your account.";
 "udid.verify.step1" = "Open Safari and tap Allow to download the profile.";
@@ -164,8 +164,25 @@
 /* --- Account, Auth & Redeem --- */
 "account.section_title" = "ACCOUNT & SUBSCRIPTION";
 "account.username_label" = "Username";
-"account.status_active_plan" = "Active Plan";
-"account.status_no_plan" = "No Active Plan";
+"account.activation_status_label" = "Account Status";
+"account.status_active_plan" = "Activated";
+"account.status_no_plan" = "Not Activated";
+"account.activation_inactive_hint" = "Your account is not activated yet. Buy a plan directly with your wallet balance or redeem an activation code.";
+"account.wallet_topup_short" = "Top up";
+"account.plan_30d_name_fmt" = "%lld-Day Plan";
+"account.buy_plan_wallet_fmt" = "Buy %@ with Wallet";
+"account.renew_plan_wallet_fmt" = "Renew %@ with Wallet";
+"account.confirm_buy_plan_title" = "Confirm Membership Purchase?";
+"account.confirm_renew_plan_title" = "Confirm Plan Renewal?";
+"account.confirm_plan_msg_fmt" = "%@ (+%lld days) costs %@.\nCurrent wallet balance: %@.\n\nThis amount will be deducted directly from your wallet.";
+"account.plan_udid_required_title" = "UDID Verification Required";
+"account.plan_udid_required_msg" = "Please verify your hardware UDID via Safari above before purchasing or renewing a plan in the app.";
+"account.insufficient_balance_title" = "Insufficient Wallet Balance";
+"account.insufficient_balance_msg_fmt" = "To purchase %@ (%@), your wallet needs %@ more (current balance: %@).\nYou can top up via Web Store (VietQR PayOS, minimum 20,000đ).";
+"account.topup_web_button" = "Top Up on Web";
+"account.plan_purchase_success_title" = "Plan Activated";
+"account.plan_purchase_success_fmt" = "Added +%lld days for %@ (paid %@ from wallet).";
+"account.plan_purchase_failed_title" = "Purchase Failed";
 "account.no_plan" = "No plan";
 "account.plan_expired" = "Expired";
 "account.uses_none" = "0 uses";

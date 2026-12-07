@@ -5,7 +5,6 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
     case english = "en"
     case vietnamese = "vi"
-    case simplifiedChinese = "zh-Hans"
 
     var id: String { rawValue }
     var locale: Locale { Locale(identifier: rawValue) }
@@ -14,7 +13,6 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         switch self {
         case .english: return "English"
         case .vietnamese: return "Tiếng Việt"
-        case .simplifiedChinese: return "简体中文"
         }
     }
 
@@ -23,8 +21,6 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         let preferred = Locale.preferredLanguages.first?.lowercased() ?? ""
         if preferred.hasPrefix("vi") {
             return .vietnamese
-        } else if preferred.hasPrefix("zh") {
-            return .simplifiedChinese
         } else {
             return .english
         }

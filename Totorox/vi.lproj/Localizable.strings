@@ -6,6 +6,7 @@
 /* --- Common Actions & Status --- */
 "common.close" = "Đóng";
 "common.done" = "Xong";
+"common.confirm" = "Xác nhận";
 "common.ok" = "OK";
 "common.cancel" = "Hủy";
 "common.delete" = "Xóa";
@@ -140,7 +141,6 @@
 "settings.license_expires_label" = "Hạn sử dụng";
 "settings.license_remaining_label" = "Số lượt còn lại";
 "settings.license_refresh_btn" = "Kiểm tra lại Key";
-"settings.udid_verified_profile" = "UDID phần cứng thật (Đã xác minh qua Apple OTA)";
 "udid.verify.title" = "Chưa xác minh UDID";
 "udid.verify.subtitle" = "Xác minh UDID thật qua Safari để bảo vệ tài khoản và kích hoạt gói.";
 "udid.verify.step1" = "Mở Safari và chọn Cho phép tải hồ sơ.";
@@ -164,8 +164,25 @@
 /* --- Account, Auth & Redeem --- */
 "account.section_title" = "TÀI KHOẢN & GÓI DỊCH VỤ";
 "account.username_label" = "Tên đăng nhập";
-"account.status_active_plan" = "Gói đang hoạt động";
-"account.status_no_plan" = "Chưa kích hoạt gói";
+"account.activation_status_label" = "Trạng thái tài khoản";
+"account.status_active_plan" = "Đã kích hoạt";
+"account.status_no_plan" = "Chưa kích hoạt";
+"account.activation_inactive_hint" = "Tài khoản chưa kích hoạt gói. Bạn có thể mua gói trực tiếp bằng số dư ví hoặc nhập mã kích hoạt.";
+"account.wallet_topup_short" = "Nạp ví";
+"account.plan_30d_name_fmt" = "Gói %lld Ngày";
+"account.buy_plan_wallet_fmt" = "Mua %@ bằng ví";
+"account.renew_plan_wallet_fmt" = "Gia hạn %@ bằng ví";
+"account.confirm_buy_plan_title" = "Xác nhận mua gói thành viên?";
+"account.confirm_renew_plan_title" = "Xác nhận gia hạn gói thành viên?";
+"account.confirm_plan_msg_fmt" = "%@ (+%lld ngày) có giá %@.\nSố dư ví hiện tại: %@.\n\nHệ thống sẽ trừ trực tiếp từ số dư ví của bạn.";
+"account.plan_udid_required_title" = "Cần xác minh UDID trước";
+"account.plan_udid_required_msg" = "Vui lòng xác minh UDID phần cứng qua Safari ở khung phía trên trước khi mua hoặc gia hạn gói trong app.";
+"account.insufficient_balance_title" = "Số dư ví chưa đủ";
+"account.insufficient_balance_msg_fmt" = "Để mua %@ (%@), ví của bạn cần thêm %@ (số dư hiện tại: %@).\nBạn có thể nạp tiền vào ví qua Web Store (VietQR PayOS, tối thiểu 20.000đ).";
+"account.topup_web_button" = "Nạp tiền trên Web";
+"account.plan_purchase_success_title" = "Kích hoạt gói thành công";
+"account.plan_purchase_success_fmt" = "Đã cộng thêm +%lld ngày cho %@ (đã thanh toán %@ từ ví).";
+"account.plan_purchase_failed_title" = "Không thể mua gói";
 "account.no_plan" = "Chưa có gói";
 "account.plan_expired" = "Đã hết hạn";
 "account.uses_none" = "0 lượt";

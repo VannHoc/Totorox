@@ -740,5 +740,76 @@ final class TotoFlowTests: XCTestCase {
         )
         XCTAssertTrue(evictedErr.localizedDescription.contains("Telegram"))
     }
+
+    func testStorePlanOptionAndPurchasePlanDecoding() throws {
+        let meJSON = Data(
+            """
+            {
+              "ok": true,
+              "user": {
+                "id": 1,
+                "username": "alice",
+                "expires_at": null,
+                "max_uses": 0,
+                "used_count": 0,
+                "remaining_uses": 0,
+                "has_active_plan": false,
+                "is_udid_verified": true,
+                "is_banned": false,
+                "total_topup_vnd": 20000,
+                "balance_vnd": 20000
+              },
+              "store_plans": [
+                {
+                  "id": "plan_30d",
+                  "name": "Gói 30 Ngày",
+                  "days": 30,
+                  "max_uses": 250,
+                  "amount_vnd": 15000
+                }
+              ]
+            }
+            """.utf8
+        )
+        let me = try JSONDecoder().decode(UserMeResponse.self, from: meJSON)
+        XCTAssertTrue(me.ok)
+        XCTAssertEqual(me.user.balanceVnd, 20000)
+        XCTAssertEqual(me.storePlans?.count, 1)
+        XCTAssertEqual(me.storePlans?.first?.id, "plan_30d")
+        XCTAssertEqual(me.storePlans?.first?.amountVnd, 15000)
+
+        let purchaseJSON = Data(
+            """
+            {
+              "ok": true,
+              "message": "Đã mua Gói 30 Ngày (+30 ngày) bằng ví thành công.",
+              "package_id": "plan_30d",
+              "package_name": "Gói 30 Ngày",
+              "paid_vnd": 15000,
+              "days_added": 30,
+              "user": {
+                "id": 1,
+                "username": "alice",
+                "expires_at": 1799280000,
+                "max_uses": 250,
+                "used_count": 0,
+                "remaining_uses": 250,
+                "has_active_plan": true,
+                "is_udid_verified": true,
+                "is_banned": false,
+                "total_topup_vnd": 20000,
+                "balance_vnd": 5000
+              }
+            }
+            """.utf8
+        )
+        let resp = try JSONDecoder().decode(PurchasePlanResponse.self, from: purchaseJSON)
+        XCTAssertTrue(resp.ok)
+        XCTAssertEqual(resp.packageId, "plan_30d")
+        XCTAssertEqual(resp.paidVnd, 15000)
+        XCTAssertEqual(resp.daysAdded, 30)
+        XCTAssertTrue(resp.user.hasActivePlan)
+        XCTAssertEqual(resp.user.balanceVnd, 5000)
+    }
 }
 

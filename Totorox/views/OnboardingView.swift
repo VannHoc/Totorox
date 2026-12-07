@@ -230,22 +230,17 @@ struct OnboardingView: View {
         case .vietnamese:
             AppIconAvatarView(icon: nil, title: "", size: 36)
         case .english:
-            languageCodeTile("EN")
-        case .simplifiedChinese:
-            languageCodeTile("ZH")
+            Image("EnglishFlag")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 36, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: 36 * 0.22, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 36 * 0.22, style: .continuous)
+                        .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
+                )
+                .accessibilityHidden(true)
         }
-    }
-
-    private func languageCodeTile(_ code: String) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 36 * 0.22, style: .continuous)
-                .fill(TotoroxTheme.mintAccent.opacity(0.14))
-            Text(code)
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .foregroundStyle(TotoroxTheme.mintAccent)
-        }
-        .frame(width: 36, height: 36)
-        .accessibilityHidden(true)
     }
 
     // MARK: - Step 2: Supported iOS

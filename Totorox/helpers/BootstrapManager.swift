@@ -3,10 +3,33 @@ import SwiftUI
 
 // MARK: - Response Model
 
+struct StorePlanOption: Decodable, Equatable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    let days: Int
+    let maxUses: Int
+    let amountVnd: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, days
+        case maxUses = "max_uses"
+        case amountVnd = "amount_vnd"
+    }
+
+    static let fallbackDefault = StorePlanOption(
+        id: "plan_30d",
+        name: "Gói 30 Ngày",
+        days: 30,
+        maxUses: 250,
+        amountVnd: 15000
+    )
+}
+
 struct CoreBootstrapConfig: Decodable {
     let cdn_base: String?
     let telegram_bot_url: String?
     let telegram_bot_username: String?
+    let store_plans: [StorePlanOption]?
 }
 
 struct BootstrapResponse: Decodable {
@@ -33,6 +56,7 @@ final class BootstrapManager: ObservableObject {
     @Published var updateURL: String = ""
     @Published var telegramBotURL: String = ""
     @Published var telegramBotUsername: String = ""
+    @Published var storePlans: [StorePlanOption] = [StorePlanOption.fallbackDefault]
     /// false → đang chờ kết quả check; true → đã check xong (dù pass hay fail)
     @Published var bootstrapChecked: Bool = false
 
@@ -63,6 +87,9 @@ final class BootstrapManager: ObservableObject {
                 }
                 if let botUsername = cfg.telegram_bot_username, !botUsername.isEmpty {
                     telegramBotUsername = botUsername
+                }
+                if let plans = cfg.store_plans, !plans.isEmpty {
+                    storePlans = plans
                 }
             }
             if res.force_update {

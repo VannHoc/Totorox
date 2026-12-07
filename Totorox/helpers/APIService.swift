@@ -380,6 +380,27 @@ final class APIService {
         return result
     }
 
+    func purchasePlan(
+        packageId: String = "plan_30d",
+        token: String,
+        hwid: String
+    ) async -> Result<PurchasePlanResponse, APIServiceError> {
+        let body = PurchasePlanRequest(
+            packageId: packageId,
+            udid: hwid.isEmpty ? nil : hwid
+        )
+        let result: Result<PurchasePlanResponse, APIServiceError> = await postJSON(
+            "api/v1/auth/purchase-plan",
+            body: body,
+            token: token,
+            hwid: hwid
+        )
+        if case .success(let response) = result {
+            notifyUserProfileUpdated(response.user)
+        }
+        return result
+    }
+
     func fetchMe(
         token: String,
         hwid: String
@@ -2396,6 +2417,46 @@ struct AuthSessionResponse: Decodable, Equatable, Sendable {
 struct UserMeResponse: Decodable, Equatable, Sendable {
     let ok: Bool
     let user: UserProfile
+    let storePlans: [StorePlanOption]?
+
+    init(ok: Bool, user: UserProfile, storePlans: [StorePlanOption]? = nil) {
+        self.ok = ok
+        self.user = user
+        self.storePlans = storePlans
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, user
+        case storePlans = "store_plans"
+    }
+}
+
+struct PurchasePlanRequest: Encodable, Equatable, Sendable {
+    let packageId: String
+    let udid: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case packageId = "package_id"
+        case udid
+    }
+}
+
+struct PurchasePlanResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+    let user: UserProfile
+    let packageId: String
+    let packageName: String
+    let paidVnd: Int
+    let daysAdded: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, message, user
+        case packageId = "package_id"
+        case packageName = "package_name"
+        case paidVnd = "paid_vnd"
+        case daysAdded = "days_added"
+    }
 }
 
 struct RedeemCodeResponse: Decodable, Equatable, Sendable {

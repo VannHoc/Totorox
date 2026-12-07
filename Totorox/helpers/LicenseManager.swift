@@ -47,6 +47,7 @@ final class LicenseManager: ObservableObject {
     @Published private(set) var isRefreshing: Bool = false
     @Published private(set) var featuresCatalog: [FeaturePricingItem] = []
     @Published private(set) var isLoadingFeatures: Bool = false
+    @Published private(set) var storePlans: [StorePlanOption] = [StorePlanOption.fallbackDefault]
     @Published var udidVerificationAlert: UDIDVerificationAlert?
     @Published private(set) var sessionEvictionNotice: String? = nil
 
@@ -370,6 +371,23 @@ final class LicenseManager: ObservableObject {
         return result
     }
 
+    func purchasePlan(packageId: String = "plan_30d") async -> Result<PurchasePlanResponse, APIServiceError> {
+        guard !authToken.isEmpty else {
+            return .failure(.serverRejected(status: 401, message: AppLanguage.current.text("api.error.unauthorized")))
+        }
+        let result = await api.purchasePlan(
+            packageId: packageId,
+            token: authToken,
+            hwid: deviceIdentifier
+        )
+        if case .success(let resp) = result {
+            applyUserProfile(resp.user)
+        } else if case .failure(let err) = result, Self.isUnauthorized(err) {
+            handleSessionEvicted(message: err.localizedDescription)
+        }
+        return result
+    }
+
     func changePassword(oldPassword: String, newPassword: String) async -> Result<ChangePasswordResponse, APIServiceError> {
         guard !authToken.isEmpty else {
             return .failure(.serverRejected(status: 401, message: AppLanguage.current.text("api.error.unauthorized")))
@@ -603,6 +621,9 @@ final class LicenseManager: ObservableObject {
         switch await api.fetchMe(token: tokenAtStart, hwid: hwidAtStart) {
         case .success(let me):
             guard !Task.isCancelled, authToken == tokenAtStart else { return }
+            if let plans = me.storePlans, !plans.isEmpty {
+                storePlans = plans
+            }
             applyUserProfile(me.user)
             await refreshFeatures()
         case .failure(let error):

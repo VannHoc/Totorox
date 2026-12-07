@@ -39,10 +39,28 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
     }
 }
 
+private enum SettingsPlanActionNotice: Identifiable {
+    case udidRequired
+    case walletLocked(String)
+    case insufficientBalance(planName: String, requiredVnd: Int, shortfallVnd: Int)
+    case purchaseFailed(String)
+
+    var id: String {
+        switch self {
+        case .udidRequired: return "udid_required"
+        case .walletLocked: return "wallet_locked"
+        case .insufficientBalance: return "insufficient_balance"
+        case .purchaseFailed(let msg): return "purchase_failed:\(msg)"
+        }
+    }
+}
+
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @EnvironmentObject private var appState: AppState
     @ObservedObject private var license = LicenseManager.shared
+    @ObservedObject private var bootstrap = BootstrapManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @Environment(\.appLanguage) private var language
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.systemDefault.rawValue
@@ -57,6 +75,10 @@ struct SettingsView: View {
     @State private var showChangePasswordSheet = false
     @State private var showTelegramLinkSheet = false
     @State private var showLogoutConfirm = false
+    @State private var pendingPlanPurchase: StorePlanOption? = nil
+    @State private var isPurchasingPlan = false
+    @State private var planActionNotice: SettingsPlanActionNotice? = nil
+    @State private var purchaseSuccessMessage: String? = nil
 
     private var appShortVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.1"
@@ -160,6 +182,71 @@ struct SettingsView: View {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 180_000_000)
                     await license.logout()
+                }
+            }
+            .totoroxCenteredOverlay(
+                isPresented: pendingPlanPurchase != nil,
+                maxWidth: 360,
+                onDismiss: {
+                    if !isPurchasingPlan {
+                        pendingPlanPurchase = nil
+                    }
+                }
+            ) {
+                if let plan = pendingPlanPurchase {
+                    TotoroxDialogCard(
+                        icon: "bag.fill",
+                        tone: .mint,
+                        title: license.hasActivePackage
+                            ? language.text("account.confirm_renew_plan_title")
+                            : language.text("account.confirm_buy_plan_title"),
+                        message: language.text(
+                            "account.confirm_plan_msg_fmt",
+                            localizedPlanName(plan),
+                            plan.days,
+                            TotoroxCurrency.formatVND(plan.amountVnd),
+                            TotoroxCurrency.formatVND(license.balanceVnd)
+                        ),
+                        primaryAction: TotoroxDialogAction(
+                            title: language.text("common.confirm")
+                        ) {
+                            pendingPlanPurchase = nil
+                            Task { await executePlanPurchase(plan) }
+                        },
+                        secondaryAction: TotoroxDialogAction(
+                            title: language.text("common.cancel")
+                        ) {
+                            pendingPlanPurchase = nil
+                        },
+                        onDismiss: { pendingPlanPurchase = nil }
+                    )
+                }
+            }
+            .totoroxCenteredOverlay(
+                isPresented: planActionNotice != nil,
+                maxWidth: 360,
+                onDismiss: { planActionNotice = nil }
+            ) {
+                if let notice = planActionNotice {
+                    planNoticeDialog(for: notice)
+                }
+            }
+            .totoroxCenteredOverlay(
+                isPresented: purchaseSuccessMessage != nil,
+                maxWidth: 360,
+                onDismiss: { purchaseSuccessMessage = nil }
+            ) {
+                if let message = purchaseSuccessMessage {
+                    TotoroxDialogCard(
+                        icon: "checkmark.circle.fill",
+                        tone: .mint,
+                        title: language.text("account.plan_purchase_success_title"),
+                        message: message,
+                        primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                            purchaseSuccessMessage = nil
+                        },
+                        onDismiss: { purchaseSuccessMessage = nil }
+                    )
                 }
             }
             .totoroxUDIDAlert(settingsUDIDAlertBinding)
@@ -410,143 +497,115 @@ struct SettingsView: View {
 
             Divider()
 
-            settingsRow(
-                label: language.text("account.wallet_balance_label"),
-                value: TotoroxCurrency.formatVND(license.balanceVnd),
-                icon: "wallet.pass.fill",
-                isAccent: true
-            )
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "wallet.pass.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(TotoroxTheme.mintAccent)
+                    .frame(width: 24)
 
-            if license.hasActivePackage {
-                Divider()
+                Text(language.text("account.wallet_balance_label"))
+                    .font(.system(size: 14))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
 
-                settingsRow(
-                    label: language.text("settings.license_expires_label"),
-                    value: license.formattedExpiry(language: language, short: false),
-                    icon: "calendar.badge.clock",
-                    isVertical: true
-                )
+                Spacer(minLength: 8)
 
-                Divider()
+                Text(TotoroxCurrency.formatVND(license.balanceVnd))
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(TotoroxTheme.mintAccent)
 
-                settingsRow(
-                    label: language.text("settings.license_remaining_label"),
-                    value: license.formattedRemainingUses(language: language),
-                    icon: "speedometer",
-                    isAccent: true
-                )
-
-                if license.isUnlimited,
-                   let dailyUsed = license.currentUser?.dailyUsed,
-                   let dailyCap = license.currentUser?.dailyCap {
-                    Divider()
-                    settingsRow(
-                        label: language.text("account.daily_usage_label"),
-                        value: "\(dailyUsed) / \(dailyCap)",
-                        icon: "shield.checkered"
-                    )
+                if let storeURL = URL(string: "https://totorox.io.vn") {
+                    Button {
+                        openURL(storeURL)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(language.text("account.wallet_topup_short"))
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(TotoroxTheme.mintAccent.opacity(0.12))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
 
             Divider()
 
-            // Redeem Code Button
+            accountActivationBox
+
+            Divider()
+
+            if license.isDeviceVerified {
+                // Device Real Hardware UDID (2 dòng + Sao chép)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "cpu")
+                            .font(.system(size: 16))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .frame(width: 24)
+
+                        Text(language.text("activation.device_udid"))
+                            .font(.system(size: 14))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+
+                        Spacer()
+
+                        copyBadgeButton(
+                            copied: didCopyUDID,
+                            copiedLabel: language.text("activation.copied_udid")
+                        ) {
+                            copyToClipboard(license.deviceIdentifier)
+                        }
+                    }
+
+                    Text(license.deviceIdentifier)
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .padding(.leading, 34)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 2)
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: license.isServerUDIDVerifiedMissingLocalDevice ? "arrow.triangle.2.circlepath.circle.fill" : "exclamationmark.shield.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.orange)
+                        .frame(width: 24)
+                    Text(language.text(license.isServerUDIDVerifiedMissingLocalDevice ? "udid.resync.not_verified_short" : "udid.verify.not_verified_short"))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.orange)
+                    Spacer()
+                }
+                .padding(.vertical, 2)
+            }
+
+            Divider()
+
             Button {
-                showRedeemSheet = true
+                Task { await license.refresh() }
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "ticket.fill")
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                        .frame(width: 24)
-                    Text(license.hasActivePackage
-                         ? language.text("account.redeem_more_button")
-                         : language.text("account.redeem_button"))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
+                    if license.isRefreshing {
+                        ProgressView()
+                            .frame(width: 24)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .frame(width: 24)
+                    }
+                    Text(language.text("settings.license_refresh_btn"))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
                     Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12))
-                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
                 }
                 .padding(.vertical, 4)
             }
-
-            if license.hasActivePackage {
-                Divider()
-
-                if license.isDeviceVerified {
-                    // Device Real Hardware UDID
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "cpu")
-                                .font(.system(size: 16))
-                                .foregroundStyle(TotoroxTheme.mintAccent)
-                                .frame(width: 24)
-
-                            Text(language.text("activation.device_udid"))
-                                .font(.system(size: 14))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
-
-                            Spacer()
-
-                            copyBadgeButton(
-                                copied: didCopyUDID,
-                                copiedLabel: language.text("activation.copied_udid")
-                            ) {
-                                copyToClipboard(license.deviceIdentifier)
-                            }
-                        }
-
-                        Text(license.deviceIdentifier)
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .padding(.leading, 34)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        Text(language.text("settings.udid_verified_profile"))
-                            .font(.system(size: 11))
-                            .foregroundStyle(TotoroxTheme.mintAccent)
-                            .padding(.leading, 34)
-                    }
-                    .padding(.vertical, 2)
-                } else {
-                    HStack(spacing: 10) {
-                        Image(systemName: license.isServerUDIDVerifiedMissingLocalDevice ? "arrow.triangle.2.circlepath.circle.fill" : "exclamationmark.shield.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(Color.orange)
-                            .frame(width: 24)
-                        Text(language.text(license.isServerUDIDVerifiedMissingLocalDevice ? "udid.resync.not_verified_short" : "udid.verify.not_verified_short"))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color.orange)
-                        Spacer()
-                    }
-                    .padding(.vertical, 2)
-                }
-
-                Divider()
-
-                Button {
-                    Task { await license.refresh() }
-                } label: {
-                    HStack(spacing: 12) {
-                        if license.isRefreshing {
-                            ProgressView()
-                                .frame(width: 24)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .foregroundStyle(TotoroxTheme.mintAccent)
-                                .frame(width: 24)
-                        }
-                        Text(language.text("settings.license_refresh_btn"))
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                        Spacer()
-                    }
-                    .padding(.vertical, 4)
-                }
-                .disabled(license.isRefreshing)
-            }
+            .disabled(license.isRefreshing)
 
             Divider()
 
@@ -635,6 +694,274 @@ struct SettingsView: View {
             }
         }
         .totoroxCard()
+    }
+
+    private var primaryPlanOption: StorePlanOption {
+        license.storePlans.first
+            ?? bootstrap.storePlans.first
+            ?? StorePlanOption.fallbackDefault
+    }
+
+    private func localizedPlanName(_ plan: StorePlanOption) -> String {
+        if plan.id == "plan_30d" {
+            return language.text("account.plan_30d_name_fmt", plan.days)
+        }
+        return plan.name
+    }
+
+    private var accountActivationBox: some View {
+        let isActive = license.hasActivePackage
+        let statusColor: Color = isActive ? TotoroxTheme.mintAccent : Color.orange
+        let plan = primaryPlanOption
+        let planTitle = localizedPlanName(plan)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            // Trạng thái tài khoản (Chưa kích hoạt / Đã kích hoạt)
+            HStack(spacing: 10) {
+                Image(systemName: isActive ? "checkmark.seal.fill" : "exclamationmark.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(statusColor)
+                    .frame(width: 24)
+
+                Text(language.text("account.activation_status_label"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 6.5, height: 6.5)
+                    Text(language.text(isActive ? "account.status_active_plan" : "account.status_no_plan"))
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(statusColor)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(statusColor.opacity(0.14))
+                .clipShape(Capsule())
+            }
+
+            if isActive {
+                Divider()
+                    .opacity(0.6)
+
+                settingsRow(
+                    label: language.text("settings.license_expires_label"),
+                    value: license.formattedExpiry(language: language, short: false),
+                    icon: "calendar.badge.clock",
+                    isVertical: true
+                )
+
+                settingsRow(
+                    label: language.text("settings.license_remaining_label"),
+                    value: license.formattedRemainingUses(language: language),
+                    icon: "speedometer",
+                    isAccent: true
+                )
+
+                if license.isUnlimited,
+                   let dailyUsed = license.currentUser?.dailyUsed,
+                   let dailyCap = license.currentUser?.dailyCap {
+                    settingsRow(
+                        label: language.text("account.daily_usage_label"),
+                        value: "\(dailyUsed) / \(dailyCap)",
+                        icon: "shield.checkered"
+                    )
+                }
+            } else {
+                Text(language.text("account.activation_inactive_hint"))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // Hai thao tác gộp trực quan: Mua / Gia hạn bằng ví + Nhập mã kích hoạt
+            VStack(spacing: 8) {
+                Button {
+                    triggerPlanPurchaseFlow(plan: plan)
+                } label: {
+                    HStack(spacing: 10) {
+                        if isPurchasingPlan {
+                            ProgressView()
+                                .tint(.white)
+                                .frame(width: 20)
+                        } else {
+                            Image(systemName: "bag.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(width: 20)
+                        }
+
+                        Text(
+                            isActive
+                            ? language.text("account.renew_plan_wallet_fmt", planTitle)
+                            : language.text("account.buy_plan_wallet_fmt", planTitle)
+                        )
+                        .font(.system(size: 13.5, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+
+                        Spacer(minLength: 6)
+
+                        Text(TotoroxCurrency.formatVND(plan.amountVnd))
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.22))
+                            .clipShape(Capsule())
+                    }
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity)
+                    .background(TotoroxTheme.mintAccent)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(isPurchasingPlan)
+
+                Button {
+                    showRedeemSheet = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "ticket.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .frame(width: 20)
+
+                        Text(isActive
+                             ? language.text("account.redeem_more_button")
+                             : language.text("account.redeem_button"))
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+
+                        Spacer()
+
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.mintAccent.opacity(0.7))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity)
+                    .background(TotoroxTheme.mintAccent.opacity(0.10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(TotoroxTheme.mintAccent.opacity(0.28), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .background(statusColor.opacity(0.06))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(statusColor.opacity(0.20), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func triggerPlanPurchaseFlow(plan: StorePlanOption) {
+        if !license.isDeviceVerified {
+            planActionNotice = .udidRequired
+            return
+        }
+        if let user = license.currentUser, user.isWalletProtectedLocked {
+            planActionNotice = .walletLocked(Self.formatSecurityTimestamp(user.walletLockedDate))
+            return
+        }
+        if license.balanceVnd < plan.amountVnd {
+            planActionNotice = .insufficientBalance(
+                planName: localizedPlanName(plan),
+                requiredVnd: plan.amountVnd,
+                shortfallVnd: plan.amountVnd - license.balanceVnd
+            )
+            return
+        }
+        pendingPlanPurchase = plan
+    }
+
+    private func executePlanPurchase(_ plan: StorePlanOption) async {
+        guard !isPurchasingPlan else { return }
+        isPurchasingPlan = true
+        defer { isPurchasingPlan = false }
+
+        switch await license.purchasePlan(packageId: plan.id) {
+        case .success(let resp):
+            purchaseSuccessMessage = language.text(
+                "account.plan_purchase_success_fmt",
+                localizedPlanName(plan),
+                resp.daysAdded,
+                TotoroxCurrency.formatVND(resp.paidVnd)
+            )
+        case .failure(let err):
+            planActionNotice = .purchaseFailed(err.localizedDescription)
+        }
+    }
+
+    @ViewBuilder
+    private func planNoticeDialog(for notice: SettingsPlanActionNotice) -> some View {
+        switch notice {
+        case .udidRequired:
+            TotoroxDialogCard(
+                icon: "exclamationmark.shield.fill",
+                tone: .warning,
+                title: language.text("account.plan_udid_required_title"),
+                message: language.text("account.plan_udid_required_msg"),
+                primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                    planActionNotice = nil
+                },
+                onDismiss: { planActionNotice = nil }
+            )
+        case .walletLocked(let until):
+            TotoroxDialogCard(
+                icon: "lock.shield.fill",
+                tone: .warning,
+                title: language.text("account.wallet_lock_title"),
+                message: language.text("account.wallet_lock_desc_fmt", until),
+                primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                    planActionNotice = nil
+                },
+                onDismiss: { planActionNotice = nil }
+            )
+        case .insufficientBalance(let planName, let requiredVnd, let shortfallVnd):
+            TotoroxDialogCard(
+                icon: "wallet.pass.fill",
+                tone: .warning,
+                title: language.text("account.insufficient_balance_title"),
+                message: language.text(
+                    "account.insufficient_balance_msg_fmt",
+                    planName,
+                    TotoroxCurrency.formatVND(requiredVnd),
+                    TotoroxCurrency.formatVND(license.balanceVnd),
+                    TotoroxCurrency.formatVND(shortfallVnd)
+                ),
+                primaryAction: TotoroxDialogAction(title: language.text("account.topup_web_button")) {
+                    planActionNotice = nil
+                    if let url = URL(string: "https://totorox.io.vn") {
+                        openURL(url)
+                    }
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.close")) {
+                    planActionNotice = nil
+                },
+                onDismiss: { planActionNotice = nil }
+            )
+        case .purchaseFailed(let errMsg):
+            TotoroxDialogCard(
+                icon: "xmark.octagon.fill",
+                tone: .destructive,
+                title: language.text("account.plan_purchase_failed_title"),
+                message: errMsg,
+                primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                    planActionNotice = nil
+                },
+                onDismiss: { planActionNotice = nil }
+            )
+        }
     }
 
     private func copyBadgeButton(copied: Bool, copiedLabel: String, action: @escaping () -> Void) -> some View {
