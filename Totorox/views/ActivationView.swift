@@ -1,6 +1,14 @@
 import SwiftUI
 import UIKit
 
+private struct ActivationLinkHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 /// Màn hình Đăng nhập / Đăng ký tài khoản — hiện khi `LicenseManager.status.isAuthenticated == false`.
 struct ActivationView: View {
     private enum AuthMode: String, CaseIterable, Identifiable {
@@ -8,18 +16,29 @@ struct ActivationView: View {
         case register
 
         var id: String { rawValue }
+
+        func title(for language: AppLanguage) -> String {
+            switch self {
+            case .login: return language.text("auth.mode_login")
+            case .register: return language.text("auth.mode_register")
+            }
+        }
     }
 
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @Environment(\.appLanguage) private var language
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var authMode: AuthMode = .login
     @State private var usernameInput: String = ""
     @State private var passwordInput: String = ""
     @State private var confirmPasswordInput: String = ""
-    @State private var showPassword: Bool = false
     @State private var localError: String? = nil
+
+    @FocusState private var isUsernameFocused: Bool
+    @FocusState private var isPasswordFocused: Bool
+    @FocusState private var isConfirmFocused: Bool
 
     private var isBusy: Bool {
         if case .authenticating = license.status { return true }
@@ -38,31 +57,10 @@ struct ActivationView: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 16) {
+            VStack(spacing: 18) {
                 HStack {
-                    Spacer()
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        themeManager.toggle()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: themeManager.mode.iconName)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(TotoroxTheme.mintAccent)
-                            Text(themeManager.mode.displayTitle(for: language))
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(TotoroxTheme.cardBackground)
-                        .overlay(
-                            Capsule()
-                                .stroke(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
-                        )
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
+                    Spacer(minLength: 0)
+                    themeToggleButton
                 }
 
                 headerSection
@@ -71,179 +69,152 @@ struct ActivationView: View {
 
                 ActivationSupportLinksSection()
             }
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
             .padding(.top, 10)
-            .padding(.bottom, 16)
+            .padding(.bottom, 28)
         }
         .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .background(TotoroxTheme.pageBackground.ignoresSafeArea())
         .preferredColorScheme(themeManager.mode.colorScheme)
-        .onChange(of: authMode) { _ in
+        .tint(NeoStyle.accent)
+        .onChange(of: authMode) { newMode in
             localError = nil
+            if newMode == .login && isConfirmFocused {
+                isConfirmFocused = false
+            }
         }
+    }
+
+    private var themeToggleButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            themeManager.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: themeManager.mode.iconName)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(NeoStyle.accent)
+                Text(themeManager.mode.displayTitle(for: language))
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .buttonStyle(NeoPressStyle(density: .compact, padding: 0))
     }
 
     // MARK: - Header
 
     private var headerSection: some View {
-        VStack(spacing: 8) {
-            AppLogo(size: 62)
-                .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
+        VStack(spacing: 10) {
+            AppLogo(size: 72)
 
             Text(authMode == .login ? language.text("auth.title_login") : language.text("auth.title_register"))
-                .font(.system(size: 22, weight: .bold))
+                .font(.title2.weight(.bold))
                 .foregroundStyle(TotoroxTheme.textPrimary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
             Text(authMode == .login ? language.text("auth.subtitle_login") : language.text("auth.subtitle_register"))
-                .font(.system(size: 13.5))
+                .font(.subheadline)
                 .foregroundStyle(TotoroxTheme.textSecondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
         }
-        .padding(.top, 4)
+        .padding(.top, 2)
     }
 
     // MARK: - Login / Register Card
 
     private var authCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Picker("", selection: $authMode) {
-                Text(language.text("auth.mode_login")).tag(AuthMode.login)
-                Text(language.text("auth.mode_register")).tag(AuthMode.register)
+        VStack(alignment: .leading, spacing: 14) {
+            NeoSegmentedControl(
+                items: AuthMode.allCases,
+                selection: $authMode,
+                title: { $0.title(for: language) },
+                accentColor: NeoStyle.accent,
+                density: .compact
+            )
+
+            NeoField(
+                label: language.text("auth.username_label"),
+                placeholder: language.text("auth.username_placeholder"),
+                text: $usernameInput,
+                icon: "person.fill",
+                textContentType: .username,
+                autocapitalization: .never,
+                autocorrectionDisabled: true,
+                submitLabel: .next,
+                focus: $isUsernameFocused
+            ) {
+                isPasswordFocused = true
             }
-            .pickerStyle(.segmented)
 
-            // Username
-            VStack(alignment: .leading, spacing: 6) {
-                Text(language.text("auth.username_label"))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
-
-                HStack(spacing: 10) {
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                    TextField(
-                        "",
-                        text: $usernameInput,
-                        prompt: Text(language.text("auth.username_placeholder"))
-                            .foregroundColor(TotoroxTheme.textSecondary)
-                    )
-                    .font(.system(size: 15))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .tint(TotoroxTheme.mintAccent)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.next)
+            NeoField(
+                label: language.text("auth.password_label"),
+                placeholder: language.text("auth.password_placeholder"),
+                text: $passwordInput,
+                icon: "lock.fill",
+                isSecure: true,
+                textContentType: authMode == .login ? .password : .newPassword,
+                autocapitalization: .never,
+                autocorrectionDisabled: true,
+                submitLabel: authMode == .login ? .go : .next,
+                focus: $isPasswordFocused
+            ) {
+                if authMode == .register {
+                    isConfirmFocused = true
+                } else if canSubmit && !isBusy {
+                    submitAuth()
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .background(TotoroxTheme.searchBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            // Password
-            VStack(alignment: .leading, spacing: 6) {
-                Text(language.text("auth.password_label"))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
-
-                HStack(spacing: 10) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                    Group {
-                        if showPassword {
-                            TextField(
-                                "",
-                                text: $passwordInput,
-                                prompt: Text(language.text("auth.password_placeholder"))
-                                    .foregroundColor(TotoroxTheme.textSecondary)
-                            )
-                        } else {
-                            SecureField(
-                                "",
-                                text: $passwordInput,
-                                prompt: Text(language.text("auth.password_placeholder"))
-                                    .foregroundColor(TotoroxTheme.textSecondary)
-                            )
-                        }
-                    }
-                    .font(.system(size: 15))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .tint(TotoroxTheme.mintAccent)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                    Button {
-                        showPassword.toggle()
-                    } label: {
-                        Image(systemName: showPassword ? "eye.slash.fill" : "eye.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .background(TotoroxTheme.searchBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-
-            // Confirm Password (Register only)
             if authMode == .register {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(language.text("auth.confirm_password_label"))
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.shield.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(TotoroxTheme.mintAccent)
-                        Group {
-                            if showPassword {
-                                TextField(
-                                    "",
-                                    text: $confirmPasswordInput,
-                                    prompt: Text(language.text("auth.confirm_password_placeholder"))
-                                        .foregroundColor(TotoroxTheme.textSecondary)
-                                )
-                            } else {
-                                SecureField(
-                                    "",
-                                    text: $confirmPasswordInput,
-                                    prompt: Text(language.text("auth.confirm_password_placeholder"))
-                                        .foregroundColor(TotoroxTheme.textSecondary)
-                                )
-                            }
-                        }
-                        .font(.system(size: 15))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                        .tint(TotoroxTheme.mintAccent)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                NeoField(
+                    label: language.text("auth.confirm_password_label"),
+                    placeholder: language.text("auth.confirm_password_placeholder"),
+                    text: $confirmPasswordInput,
+                    icon: "checkmark.shield.fill",
+                    isSecure: true,
+                    textContentType: .newPassword,
+                    autocapitalization: .never,
+                    autocorrectionDisabled: true,
+                    submitLabel: .go,
+                    focus: $isConfirmFocused
+                ) {
+                    if canSubmit && !isBusy {
+                        submitAuth()
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
-                    .background(TotoroxTheme.searchBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
 
             if let errorMessage = activeErrorMessage {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(Color.red)
                     Text(errorMessage)
-                        .font(.system(size: 13))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.red)
                         .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
-                .padding(.vertical, 4)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color.red.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: NeoStyle.innerCornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: NeoStyle.innerCornerRadius, style: .continuous)
+                        .strokeBorder(Color.red, lineWidth: 1.5)
+                )
             }
 
-            TotoroxPrimaryButton(
+            NeoPrimaryButton(
                 title: authMode == .login ? language.text("auth.login_button") : language.text("auth.register_button"),
                 icon: authMode == .login ? "arrow.right.circle.fill" : "person.badge.plus",
                 isLoading: isBusy,
@@ -251,8 +222,16 @@ struct ActivationView: View {
             ) {
                 submitAuth()
             }
+            .padding(.top, 2)
         }
-        .totoroxCard()
+        .animation(reduceMotion ? nil : .easeOut(duration: NeoStyle.pressDuration), value: authMode)
+        .neoCard(
+            background: TotoroxTheme.cardBackground,
+            density: .regular,
+            padding: NeoStyle.cardPadding,
+            expandWidth: true,
+            alignment: .leading
+        )
     }
 
     private var canSubmit: Bool {
@@ -282,6 +261,10 @@ struct ActivationView: View {
             return
         }
 
+        isUsernameFocused = false
+        isPasswordFocused = false
+        isConfirmFocused = false
+
         Task {
             if authMode == .login {
                 _ = await license.login(username: cleanUser, password: passwordInput)
@@ -295,13 +278,24 @@ struct ActivationView: View {
 /// Thẻ liên kết Web Store & Telegram dùng chung cho màn hình Đăng nhập và Modal Kích hoạt gói.
 private struct ActivationSupportLinksSection: View {
     @Environment(\.appLanguage) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.openURL) private var openURL
+    @State private var cardHeight: CGFloat = 86
+
+    private var columns: [GridItem] {
+        let count = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+        return Array(
+            repeating: GridItem(.flexible(), spacing: NeoStyle.gridSpacing, alignment: .top),
+            count: count
+        )
+    }
 
     var body: some View {
-        VStack(spacing: 10) {
+        LazyVGrid(columns: columns, spacing: NeoStyle.gridSpacing) {
             supportLinkCard(
                 url: URL(string: "https://totorox.io.vn")!,
                 icon: "globe",
-                accentColor: TotoroxTheme.mintAccent,
+                iconTint: NeoStyle.accent,
                 title: language.text("activation.web_store_title"),
                 subtitle: language.text("activation.web_store_subtitle")
             )
@@ -309,53 +303,92 @@ private struct ActivationSupportLinksSection: View {
             supportLinkCard(
                 url: URL(string: "https://t.me/milototoro")!,
                 icon: "paperplane.fill",
-                accentColor: .blue,
+                iconTint: TotoroxTheme.textPrimary,
                 title: language.text("activation.buy_support_title"),
                 subtitle: language.text("activation.buy_support_subtitle")
             )
+        }
+        .onPreferenceChange(ActivationLinkHeightPreferenceKey.self) { measured in
+            let target = max(86, measured)
+            if abs(cardHeight - target) > 0.5 {
+                cardHeight = target
+            }
         }
     }
 
     private func supportLinkCard(
         url: URL,
         icon: String,
-        accentColor: Color,
+        iconTint: Color,
         title: String,
         subtitle: String
     ) -> some View {
-        Link(destination: url) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(accentColor.opacity(0.14))
-                        .frame(width: 36, height: 36)
+        let iconShape = RoundedRectangle(cornerRadius: NeoStyle.fieldIconCornerRadius, style: .continuous)
+
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            openURL(url)
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center) {
                     Image(systemName: icon)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(accentColor)
-                }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(iconTint)
+                        .frame(width: 32, height: 32)
+                        .background(
+                            iconShape.fill(
+                                iconTint == NeoStyle.accent
+                                    ? NeoStyle.accent.opacity(0.16)
+                                    : TotoroxTheme.searchBackground
+                            )
+                        )
+                        .overlay(
+                            iconShape.strokeBorder(NeoStyle.borderColor, lineWidth: NeoStyle.innerBorderWidth)
+                        )
+                        .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(subtitle)
-                        .font(.system(size: 11.5))
+                    Spacer(minLength: 6)
+
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(TotoroxTheme.textSecondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
                 }
 
-                Spacer(minLength: 8)
-
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
+                Text(title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.82)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .totoroxCard(padding: 12)
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: ActivationLinkHeightPreferenceKey.self,
+                        value: proxy.size.height + 24
+                    )
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(
+            NeoPressStyle(
+                background: TotoroxTheme.cardBackground,
+                density: .compact,
+                padding: 12,
+                minHeight: cardHeight,
+                expandWidth: true,
+                expandHeight: true,
+                alignment: .topLeading
+            )
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isLink)
+        .accessibilityLabel(title)
+        .accessibilityHint(subtitle)
     }
 }
 
@@ -369,98 +402,123 @@ struct RedeemCodeSheet: View {
     @State private var isRedeeming: Bool = false
     @State private var errorMessage: String? = nil
     @State private var successMessage: String? = nil
+    @FocusState private var isCodeFocused: Bool
+
+    private var canRedeem: Bool {
+        license.isDeviceVerified
+            && !isRedeeming
+            && !codeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
+        let iconShape = RoundedRectangle(cornerRadius: NeoStyle.innerCornerRadius, style: .continuous)
+
         NavigationStack {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 10) {
                             Image(systemName: "ticket.fill")
-                                .font(.system(size: 22))
-                                .foregroundStyle(TotoroxTheme.mintAccent)
+                                .font(.body.weight(.bold))
+                                .foregroundStyle(NeoStyle.accent)
+                                .frame(width: 36, height: 36)
+                                .background(iconShape.fill(NeoStyle.accent.opacity(0.16)))
+                                .overlay(
+                                    iconShape.strokeBorder(NeoStyle.borderColor, lineWidth: NeoStyle.innerBorderWidth)
+                                )
+                                .accessibilityHidden(true)
+
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(language.text("redeem.title"))
-                                    .font(.system(size: 18, weight: .bold))
+                                    .font(.headline.weight(.bold))
                                     .foregroundStyle(TotoroxTheme.textPrimary)
                                 Text("@\(license.username)")
-                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(TotoroxTheme.mintAccent)
+                                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                                    .foregroundStyle(NeoStyle.accent)
                             }
+
+                            Spacer(minLength: 0)
                         }
 
                         Text(language.text("redeem.subtitle"))
-                            .font(.system(size: 13))
+                            .font(.caption)
                             .foregroundStyle(TotoroxTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .totoroxCard()
+                    .neoCard(
+                        background: TotoroxTheme.cardBackground,
+                        density: .compact,
+                        padding: 14,
+                        expandWidth: true,
+                        alignment: .leading
+                    )
 
                     if !license.isDeviceVerified {
                         DeviceVerificationCard(compact: false)
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
 
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(language.text("redeem.input_label"))
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-
-                        TextField(
-                            "",
+                    VStack(alignment: .leading, spacing: 14) {
+                        NeoField(
+                            label: language.text("redeem.input_label"),
+                            placeholder: language.text("redeem.input_placeholder"),
                             text: $codeInput,
-                            prompt: Text(language.text("redeem.input_placeholder"))
-                                .foregroundColor(TotoroxTheme.textSecondary)
-                        )
-                        .font(.system(size: 16, weight: .medium, design: .monospaced))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                        .tint(TotoroxTheme.mintAccent)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .background(TotoroxTheme.searchBackground)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            icon: "ticket.fill",
+                            autocapitalization: .characters,
+                            autocorrectionDisabled: true,
+                            submitLabel: .go,
+                            inputFont: .system(.body, design: .monospaced).weight(.semibold),
+                            focus: $isCodeFocused
+                        ) {
+                            if canRedeem {
+                                submitRedeem()
+                            }
+                        }
 
                         if let errorMessage {
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(Color.red)
-                                Text(errorMessage)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Color.red)
-                            }
+                            statusBanner(
+                                icon: "exclamationmark.triangle.fill",
+                                text: errorMessage,
+                                tint: Color.red,
+                                textColor: Color.red
+                            )
                         }
 
                         if let successMessage {
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(TotoroxTheme.mintAccent)
-                                Text(successMessage)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(TotoroxTheme.mintAccent)
-                            }
+                            statusBanner(
+                                icon: "checkmark.circle.fill",
+                                text: successMessage,
+                                tint: NeoStyle.accent,
+                                textColor: TotoroxTheme.textPrimary
+                            )
                         }
 
-                        TotoroxPrimaryButton(
+                        NeoPrimaryButton(
                             title: language.text("redeem.submit_button"),
                             icon: "bolt.shield.fill",
                             isLoading: isRedeeming,
-                            isEnabled: license.isDeviceVerified
-                                && !isRedeeming
-                                && !codeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            isEnabled: canRedeem
                         ) {
                             submitRedeem()
                         }
                     }
-                    .totoroxCard()
+                    .neoCard(
+                        background: TotoroxTheme.cardBackground,
+                        density: .regular,
+                        padding: NeoStyle.cardPadding,
+                        expandWidth: true,
+                        alignment: .leading
+                    )
 
                     ActivationSupportLinksSection()
                 }
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
                 .padding(18)
                 .animation(.easeInOut(duration: 0.2), value: license.isDeviceVerified)
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .background(TotoroxTheme.pageBackground.ignoresSafeArea())
             .navigationTitle(language.text("redeem.nav_title"))
             .navigationBarTitleDisplayMode(.inline)
@@ -479,9 +537,31 @@ struct RedeemCodeSheet: View {
         }
     }
 
+    private func statusBanner(icon: String, text: String, tint: Color, textColor: Color) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(tint)
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(textColor)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(tint.opacity(0.12))
+        .clipShape(RoundedRectangle(cornerRadius: NeoStyle.innerCornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: NeoStyle.innerCornerRadius, style: .continuous)
+                .strokeBorder(tint, lineWidth: 1.5)
+        )
+    }
+
     private func submitRedeem() {
         let clean = codeInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
+        isCodeFocused = false
         isRedeeming = true
         errorMessage = nil
         successMessage = nil

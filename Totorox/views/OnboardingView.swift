@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private enum OnboardingStep: Int, CaseIterable {
     case language = 0
@@ -13,17 +14,64 @@ private enum OnboardingNavigationDirection {
     case backward
 }
 
+// MARK: - Onboarding Layout Metrics
+
+private enum OnboardingMetrics {
+    static let languageCardMinHeight: CGFloat = 112
+    static let versionCardMinHeight: CGFloat = 128
+}
+
+private struct BentoHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct SupportedIOSVersionItem: Identifiable {
+    let id: String
+    let title: String
+    let rangeText: String?
+    let isFullBadge: Bool
+}
+
+// MARK: - OnboardingView
+
 struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.systemDefault.rawValue
     @State private var step: OnboardingStep = .language
     @State private var navigationDirection: OnboardingNavigationDirection = .forward
+    @State private var languageRowHeight: CGFloat = OnboardingMetrics.languageCardMinHeight
+    @State private var versionRowHeight: CGFloat = OnboardingMetrics.versionCardMinHeight
     var onComplete: () -> Void
 
     private var language: AppLanguage { AppLanguage(rawValue: languageCode) ?? .english }
     private var motionAnimation: Animation? {
         reduceMotion ? nil : .easeInOut(duration: 0.24)
     }
+
+    private var gridColumns: [GridItem] {
+        let count = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+        return Array(
+            repeating: GridItem(.flexible(), spacing: NeoStyle.gridSpacing, alignment: .top),
+            count: count
+        )
+    }
+
+    private var accentForegroundColor: Color {
+        NeoStyle.accentForeground(for: colorScheme)
+    }
+
+    private let supportedVersions: [SupportedIOSVersionItem] = [
+        SupportedIOSVersionItem(id: "ios16", title: "iOS 16", rangeText: nil, isFullBadge: true),
+        SupportedIOSVersionItem(id: "ios17", title: "iOS 17", rangeText: "17.0 – 17.7", isFullBadge: false),
+        SupportedIOSVersionItem(id: "ios18", title: "iOS 18", rangeText: "18.0 – 18.7.1", isFullBadge: false),
+        SupportedIOSVersionItem(id: "ios26", title: "iOS 26+", rangeText: "26.0 – 27.3 Beta 1", isFullBadge: false)
+    ]
 
     var body: some View {
         ZStack {
@@ -41,24 +89,39 @@ struct OnboardingView: View {
         .tint(AppTheme.accent)
     }
 
-    // MARK: - Progress (2 bars only)
+    // MARK: - Progress Header (01 / 02 + 2 Neo segments)
 
     private var header: some View {
-        HStack(spacing: 8) {
-            ForEach(OnboardingStep.allCases, id: \.rawValue) { s in
-                Capsule()
-                    .fill(s.rawValue <= step.rawValue ? AppTheme.accent : TotoroxTheme.textSecondary.opacity(0.22))
-                    .frame(height: 4)
-                    .frame(maxWidth: s == step ? 36 : 22)
-                    .animation(motionAnimation, value: step)
-                    .accessibilityHidden(true)
+        let stepBadge = String(format: "%02d / %02d", step.rawValue + 1, OnboardingStep.allCases.count)
+        let segmentShape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+
+        return HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                ForEach(OnboardingStep.allCases, id: \.rawValue) { s in
+                    let isReached = s.rawValue <= step.rawValue
+                    segmentShape
+                        .fill(isReached ? AppTheme.accent : Color.clear)
+                        .overlay(
+                            segmentShape.strokeBorder(TotoroxTheme.textPrimary, lineWidth: NeoStyle.borderWidth)
+                        )
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 10)
+                        .animation(motionAnimation, value: step)
+                }
             }
+
+            Text(stepBadge)
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .foregroundStyle(TotoroxTheme.textPrimary)
+                .fixedSize()
         }
-        .frame(maxWidth: 200)
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 20)
         .padding(.top, 18)
-        .padding(.bottom, 6)
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
         .background(AppTheme.pageBackground)
+        .accessibilityHidden(true)
     }
 
     // MARK: - Pages
@@ -103,10 +166,10 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: - Step 1: Language
+    // MARK: - Step 1: Language Bento Grid
 
     private var languagePage: some View {
-        VStack(spacing: 26) {
+        VStack(spacing: 24) {
             AppLogo(size: 72)
 
             VStack(spacing: 8) {
@@ -122,47 +185,83 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(spacing: 12) {
+            LazyVGrid(columns: gridColumns, spacing: NeoStyle.gridSpacing) {
                 ForEach(AppLanguage.allCases) { option in
-                    let isSelected = languageCode == option.rawValue
-                    Button {
-                        languageCode = option.rawValue
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text(option.displayName)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer()
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(isSelected ? AppTheme.accent : TotoroxTheme.textSecondary.opacity(0.5))
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 56)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(TotoroxTheme.cardBackground)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(isSelected ? AppTheme.accent : TotoroxTheme.cardBorderColor, lineWidth: 1)
-                                )
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .animation(motionAnimation, value: languageCode)
+                    languageBentoTile(for: option)
+                }
+            }
+            .onPreferenceChange(BentoHeightPreferenceKey.self) { measured in
+                let target = max(OnboardingMetrics.languageCardMinHeight, measured)
+                if abs(languageRowHeight - target) > 0.5 {
+                    languageRowHeight = target
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
-    // MARK: - Step 2: Supported iOS
+    private func languageBentoTile(for option: AppLanguage) -> some View {
+        let isSelected = languageCode == option.rawValue
+
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(motionAnimation) {
+                languageCode = option.rawValue
+            }
+        } label: {
+            ZStack(alignment: .bottomLeading) {
+                VStack {
+                    HStack {
+                        Spacer(minLength: 0)
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(AppTheme.accent)
+                            .opacity(isSelected ? 1 : 0)
+                            .accessibilityHidden(true)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                Text(option.displayName)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 28)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: BentoHeightPreferenceKey.self,
+                                value: proxy.size.height + NeoStyle.cardPadding * 2
+                            )
+                        }
+                    )
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        }
+        .buttonStyle(
+            NeoPressStyle(
+                background: TotoroxTheme.cardBackground,
+                tint: isSelected ? AppTheme.accent.opacity(0.14) : nil,
+                padding: NeoStyle.cardPadding,
+                minHeight: languageRowHeight,
+                expandWidth: true,
+                expandHeight: true,
+                alignment: .topLeading
+            )
+        )
+        .accessibilityLabel(option.displayName)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .animation(motionAnimation, value: languageCode)
+    }
+
+    // MARK: - Step 2: Supported iOS Bento Grid (2x2)
 
     private var versionsPage: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 22) {
             VStack(spacing: 8) {
                 Text(language.text("onboarding.versions_title"))
                     .font(.title2.weight(.bold))
@@ -176,29 +275,21 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(spacing: 0) {
-                versionRow(title: "iOS 16", value: "Full", badge: true)
-                Divider().overlay(TotoroxTheme.dividerColor)
-                versionRow(title: "iOS 17", value: "17.0 – 17.7")
-                Divider().overlay(TotoroxTheme.dividerColor)
-                versionRow(title: "iOS 18", value: "18.0 – 18.7.1")
-                Divider().overlay(TotoroxTheme.dividerColor)
-                versionRow(title: "iOS 26+", value: "26.0 – 27.3 Beta 1")
+            LazyVGrid(columns: gridColumns, spacing: NeoStyle.gridSpacing) {
+                ForEach(supportedVersions) { item in
+                    versionBentoTile(for: item)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(TotoroxTheme.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(TotoroxTheme.cardBorderColor, lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.04), radius: 8, y: 3)
+            .onPreferenceChange(BentoHeightPreferenceKey.self) { measured in
+                let target = max(OnboardingMetrics.versionCardMinHeight, measured)
+                if abs(versionRowHeight - target) > 0.5 {
+                    versionRowHeight = target
+                }
+            }
 
             Text(language.text("onboarding.versions_footer"))
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(TotoroxTheme.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
@@ -206,51 +297,75 @@ struct OnboardingView: View {
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
-    private func versionRow(title: String, value: String, badge: Bool = false) -> some View {
-        HStack(spacing: 10) {
+    private func versionBentoTile(for item: SupportedIOSVersionItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             Image(systemName: "checkmark.circle.fill")
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppTheme.accent)
-                .font(.body.weight(.semibold))
                 .accessibilityHidden(true)
-            Text(title)
-                .font(.body.weight(.semibold))
+
+            Text(item.title)
+                .font(.title3.weight(.bold))
                 .foregroundStyle(TotoroxTheme.textPrimary)
-            Spacer(minLength: 8)
-            if badge {
-                Text(value == "Full" ? language.text("onboarding.full") : value)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+
+            if item.isFullBadge {
+                Text(language.text("onboarding.full"))
+                    .font(.system(.caption, design: .monospaced).weight(.bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(AppTheme.accent.opacity(0.12), in: Capsule())
-            } else {
-                Text(value)
-                    .font(.subheadline.monospaced())
+                    .padding(.vertical, 3)
+                    .background(AppTheme.accent.opacity(0.14), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(TotoroxTheme.textPrimary, lineWidth: 1.5)
+                    )
+            } else if let rangeText = item.rangeText {
+                Text(rangeText)
+                    .font(.system(.caption, design: .monospaced).weight(.medium))
                     .foregroundStyle(TotoroxTheme.textSecondary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: BentoHeightPreferenceKey.self,
+                    value: proxy.size.height + NeoStyle.cardPadding * 2
+                )
+            }
+        )
+        .neoCard(
+            background: TotoroxTheme.cardBackground,
+            padding: NeoStyle.cardPadding,
+            minHeight: versionRowHeight,
+            expandWidth: true,
+            expandHeight: true,
+            alignment: .topLeading
+        )
+        .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Controls
+    // MARK: - Bottom Navigation Controls (Transparent inset)
 
     private var controls: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                controlButtons
-            }
-            .frame(maxWidth: 560)
-            .padding(.horizontal, 20)
+        HStack(spacing: NeoStyle.gridSpacing) {
+            controlButtons
         }
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 14)
         .frame(maxWidth: .infinity)
-        .background(TotoroxTheme.cardBackground)
-        .overlay(alignment: .top) {
-            Divider().overlay(TotoroxTheme.dividerColor)
-        }
+        .background(Color.clear)
     }
 
     @ViewBuilder
@@ -258,16 +373,31 @@ struct OnboardingView: View {
         if step != .language {
             Button {
                 guard let previousStep = step.prev else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 navigate(to: previousStep, direction: .backward)
             } label: {
                 Text(language.text("common.back"))
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .buttonStyle(
+                NeoPressStyle(
+                    background: TotoroxTheme.cardBackground,
+                    padding: 12,
+                    minHeight: NeoStyle.ctaMinHeight,
+                    expandWidth: true,
+                    expandHeight: true,
+                    alignment: .center
+                )
+            )
         }
 
         Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
             if let nextStep = step.next {
                 navigate(to: nextStep, direction: .forward)
             } else {
@@ -275,10 +405,23 @@ struct OnboardingView: View {
             }
         } label: {
             Text(language.text(step == .versions ? "onboarding.get_started" : "onboarding.continue"))
+                .font(.body.weight(.bold))
+                .foregroundStyle(accentForegroundColor)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
+        .buttonStyle(
+            NeoPressStyle(
+                background: AppTheme.accent,
+                padding: 12,
+                minHeight: NeoStyle.ctaMinHeight,
+                expandWidth: true,
+                expandHeight: true,
+                alignment: .center
+            )
+        )
     }
 
     private func navigate(to destination: OnboardingStep, direction: OnboardingNavigationDirection) {
