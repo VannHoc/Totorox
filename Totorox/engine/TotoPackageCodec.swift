@@ -529,6 +529,16 @@ private extension Data {
         return val
     }
 
+    mutating func appendUInt16LE(_ value: UInt16) {
+        var le = value.littleEndian
+        Swift.withUnsafeBytes(of: &le) { append(contentsOf: $0) }
+    }
+
+    mutating func appendUInt32LE(_ value: UInt32) {
+        var le = value.littleEndian
+        Swift.withUnsafeBytes(of: &le) { append(contentsOf: $0) }
+    }
+
     mutating func appendUInt64LE(_ value: UInt64) {
         var le = value.littleEndian
         Swift.withUnsafeBytes(of: &le) { append(contentsOf: $0) }
@@ -1402,5 +1412,445 @@ public final class TotoReader {
             try? fm.removeItem(at: stagingDirectory)
             throw error
         }
+    }
+}
+
+// MARK: - Streaming Writer (v1 Plain / Unsigned On-Device)
+
+public final class TotoPackageWriter {
+    public struct Options: Sendable {
+        public let name: String
+        public let author: String
+        public let bundleIDs: [String]
+        public let rootAnchor: TotoRootAnchor
+        public let installMode: TotoInstallMode
+        public let replaceDirs: [String]
+        public let backupBeforeWrite: Bool
+        public let minAppVersion: String?
+        public let appKind: String?
+        public let createdAt: String?
+        public let chunkSize: UInt32
+
+        public init(
+            name: String,
+            author: String = "Totorox",
+            bundleIDs: [String] = ["com.garena.game.kgvn"],
+            rootAnchor: TotoRootAnchor = .documents,
+            installMode: TotoInstallMode = .mergeOverwrite,
+            replaceDirs: [String] = [],
+            backupBeforeWrite: Bool = true,
+            minAppVersion: String? = nil,
+            appKind: String? = nil,
+            createdAt: String? = nil,
+            chunkSize: UInt32 = TotoConstants.defaultChunkSize
+        ) {
+            self.name = name
+            self.author = author
+            self.bundleIDs = bundleIDs
+            self.rootAnchor = rootAnchor
+            self.installMode = installMode
+            self.replaceDirs = replaceDirs
+            self.backupBeforeWrite = backupBeforeWrite
+            self.minAppVersion = minAppVersion
+            self.appKind = appKind
+            self.createdAt = createdAt
+            self.chunkSize = chunkSize
+        }
+    }
+
+    private let destinationURL: URL
+    private let options: Options
+    private let fileManager: FileManager
+    private let spoolURL: URL
+    private var spoolHandle: FileHandle?
+    private var recordedEntries: [TotoEntry] = []
+    private var seenFoldedPaths = Set<String>()
+    private var runningOffset: UInt64 = 0
+    private var finished = false
+
+    public var totalEntriesWritten: Int {
+        recordedEntries.count
+    }
+
+    public init(destinationURL: URL, options: Options, fileManager: FileManager = .default) throws {
+        guard options.chunkSize >= TotoConstants.minChunkSize && options.chunkSize <= TotoConstants.maxChunkSize else {
+            throw TotoError(.badHeader, "chunk_size out of range")
+        }
+        let parentDir = destinationURL.deletingLastPathComponent()
+        if !fileManager.fileExists(atPath: parentDir.path) {
+            try fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
+        }
+        let spool = parentDir.appendingPathComponent(".toto-spool-\(UUID().uuidString).tmp")
+        if fileManager.fileExists(atPath: spool.path) {
+            try? fileManager.removeItem(at: spool)
+        }
+        guard fileManager.createFile(atPath: spool.path, contents: nil) else {
+            throw TotoError(.noSpace, "unable to create temporary .toto payload spool file")
+        }
+        do {
+            self.spoolHandle = try FileHandle(forWritingTo: spool)
+        } catch {
+            try? fileManager.removeItem(at: spool)
+            throw error
+        }
+        self.destinationURL = destinationURL
+        self.options = options
+        self.fileManager = fileManager
+        self.spoolURL = spool
+    }
+
+    deinit {
+        cancel()
+    }
+
+    public static func normalizeRelativePath(_ rawPath: String) -> String {
+        let stripped = rawPath
+            .replacingOccurrences(of: "\\", with: "/")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let cleaned = stripped
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
+            .joined(separator: "/")
+        return cleaned.precomposedStringWithCanonicalMapping
+    }
+
+    public func add(path rawPath: String, data: Data) throws {
+        try appendStreamedEntry(path: rawPath, expectedBytes: UInt64(data.count)) { consume in
+            if !data.isEmpty {
+                try consume(data)
+            }
+        }
+    }
+
+    public func addFile(path rawPath: String, from fileURL: URL) throws {
+        let attrs = try fileManager.attributesOfItem(atPath: fileURL.path)
+        let byteCount = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+        let srcHandle = try FileHandle(forReadingFrom: fileURL)
+        defer { try? srcHandle.close() }
+
+        try appendStreamedEntry(path: rawPath, expectedBytes: byteCount) { consume in
+            var remaining = byteCount
+            let bufSize = 256 * 1024
+            while remaining > 0 {
+                let toRead = Int(min(remaining, UInt64(bufSize)))
+                let chunk = try srcHandle.read(upToCount: toRead) ?? Data()
+                if chunk.isEmpty { break }
+                try consume(chunk)
+                remaining -= UInt64(chunk.count)
+            }
+        }
+    }
+
+    public func addZipEntry(
+        path rawPath: String,
+        header: PatchZipConverter.ZipArchiveEntryHeader,
+        from archiveHandle: FileHandle,
+        archiveURL: URL,
+        password: String? = nil
+    ) throws {
+        let expected = UInt64(header.uncompressedSize)
+        if !header.isEncrypted && header.compressionMethod == 0 {
+            try archiveHandle.seek(toOffset: header.payloadOffset)
+            try appendStreamedEntry(path: rawPath, expectedBytes: expected) { consume in
+                var remaining = expected
+                let bufSize = 256 * 1024
+                while remaining > 0 {
+                    let toRead = Int(min(remaining, UInt64(bufSize)))
+                    let chunk = try archiveHandle.read(upToCount: toRead) ?? Data()
+                    if chunk.isEmpty {
+                        throw TotoError(.sizeMismatch, "truncated stored ZIP entry: \(rawPath)")
+                    }
+                    try consume(chunk)
+                    remaining -= UInt64(chunk.count)
+                }
+            }
+            return
+        }
+
+        if !header.isEncrypted && header.compressionMethod == 8 {
+            if expected == 0 && header.compressedSize == 0 {
+                try add(path: rawPath, data: Data())
+                return
+            }
+            let tmpEntryURL = spoolURL.deletingLastPathComponent()
+                .appendingPathComponent(".toto-zentry-\(UUID().uuidString).tmp")
+            defer { try? fileManager.removeItem(at: tmpEntryURL) }
+            if ZIPArchiveExtractor.extractSingleEntry(
+                archiveURL: archiveURL,
+                payloadOffset: header.payloadOffset,
+                compressedSize: UInt64(header.compressedSize),
+                compressionMethod: header.compressionMethod,
+                expectedSize: expected,
+                expectedCRC32: header.crc32,
+                to: tmpEntryURL
+            ) {
+                try addFile(path: rawPath, from: tmpEntryURL)
+                return
+            }
+        }
+
+        let extractedData: Data = try autoreleasepool {
+            try PatchZipConverter.shared.extractZipEntry(
+                header: header,
+                from: archiveURL,
+                password: password
+            )
+        }
+        try add(path: rawPath, data: extractedData)
+    }
+
+    private func appendStreamedEntry(
+        path rawPath: String,
+        expectedBytes: UInt64,
+        producer: ((Data) throws -> Void) throws -> Void
+    ) throws {
+        guard !finished, let outHandle = spoolHandle else {
+            throw TotoError(.badJournal, "TotoPackageWriter already finished or cancelled")
+        }
+        guard recordedEntries.count < TotoConstants.maxTOCEntries else {
+            throw TotoError(.limitExceeded, "too many TOC entries")
+        }
+        guard expectedBytes <= TotoConstants.maxFileRawSize else {
+            throw TotoError(.limitExceeded, "entry exceeds max_file_raw_size")
+        }
+
+        let normPath = Self.normalizeRelativePath(rawPath)
+        let cleanPath = try TotoValidator.validateRelativePath(normPath)
+        let folded = cleanPath.folding(options: .caseInsensitive, locale: nil)
+        guard seenFoldedPaths.insert(folded).inserted else {
+            throw TotoError(.badPath, "duplicate path (case-insensitive): '\(cleanPath)'")
+        }
+
+        var hasher = SHA256()
+        var actualWritten: UInt64 = 0
+        try producer { chunk in
+            guard !chunk.isEmpty else { return }
+            let nextTotal = actualWritten + UInt64(chunk.count)
+            guard nextTotal <= expectedBytes else {
+                throw TotoError(.sizeMismatch, "\(cleanPath): streamed payload larger than expected")
+            }
+            try outHandle.write(contentsOf: chunk)
+            hasher.update(data: chunk)
+            actualWritten = nextTotal
+        }
+        guard actualWritten == expectedBytes else {
+            throw TotoError(.sizeMismatch, "\(cleanPath): streamed payload truncated")
+        }
+
+        let digestHex: String = actualWritten == 0
+            ? TotoConstants.emptySHA256
+            : hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        let entry = TotoEntry(
+            path: cleanPath,
+            op: .put,
+            compression: .none,
+            offset: runningOffset,
+            rawSize: actualWritten,
+            storedSize: actualWritten,
+            sha256: digestHex
+        )
+        recordedEntries.append(entry)
+        runningOffset += actualWritten
+    }
+
+    @discardableResult
+    public func finish() throws -> Int64 {
+        guard !finished else {
+            let sz = (try? destinationURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return Int64(sz)
+        }
+        guard let outSpool = spoolHandle else {
+            throw TotoError(.badJournal, "TotoPackageWriter already cancelled")
+        }
+        try outSpool.synchronize()
+        try outSpool.close()
+        spoolHandle = nil
+
+        try TotoValidator.checkPathConflicts(recordedEntries)
+
+        let trimmedName = String(
+            (options.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Totorox Mod"
+                : options.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            ).unicodeScalars.prefix(200)
+        )
+        let trimmedAuthor = String(
+            options.author.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.prefix(200)
+        )
+        let cleanBundles: [String] = {
+            var unique: [String] = []
+            var seen = Set<String>()
+            for raw in options.bundleIDs {
+                let bid = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !bid.isEmpty, bid != "*", seen.insert(bid).inserted {
+                    unique.append(bid)
+                }
+            }
+            return Array((unique.isEmpty ? ["com.garena.game.kgvn"] : unique).prefix(32))
+        }()
+        let cleanCreatedAt: String = {
+            if let existing = options.createdAt?.trimmingCharacters(in: .whitespacesAndNewlines), !existing.isEmpty {
+                return existing
+            }
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            fmt.timeZone = TimeZone(secondsFromGMT: 0)
+            fmt.dateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
+            return fmt.string(from: Date())
+        }()
+
+        var metaDict: [String: Any] = [
+            "name": trimmedName,
+            "author": trimmedAuthor,
+            "created_at": cleanCreatedAt,
+        ]
+        if let appKind = options.appKind?.trimmingCharacters(in: .whitespacesAndNewlines), !appKind.isEmpty {
+            metaDict["app_kind"] = appKind
+        }
+
+        var targetDict: [String: Any] = [
+            "bundle_ids": cleanBundles,
+            "root_anchor": options.rootAnchor.rawValue,
+            "install_mode": options.installMode.rawValue,
+            "backup_before_write": options.backupBeforeWrite,
+        ]
+        if options.installMode == .replaceDir && !options.replaceDirs.isEmpty {
+            targetDict["replace_dirs"] = options.replaceDirs
+        }
+        if let minVer = options.minAppVersion?.trimmingCharacters(in: .whitespacesAndNewlines), !minVer.isEmpty {
+            targetDict["min_app_version"] = minVer
+        }
+
+        let manifestDict: [String: Any] = [
+            "format": "toto",
+            "version": 1,
+            "meta": metaDict,
+            "target": targetDict,
+            "security": ["cipher": "none"],
+        ]
+        let manifestData = try JSONSerialization.data(
+            withJSONObject: manifestDict,
+            options: [.sortedKeys, .withoutEscapingSlashes]
+        )
+        guard manifestData.count <= TotoConstants.maxManifestLength else {
+            throw TotoError(.limitExceeded, "manifest exceeds max length")
+        }
+
+        let parsedManifest = try TotoValidator.parseManifest(
+            manifestData,
+            header: TotoHeader(
+                formatVersion: 1,
+                minReaderVersion: 1,
+                flags: 0,
+                reserved: 0,
+                packageUUID: Data(count: 16),
+                chunkSize: options.chunkSize,
+                noncePrefix: Data(count: 4),
+                totalChunks: 0,
+                manifestLen: UInt32(manifestData.count),
+                tocLen: 1,
+                payloadStoredLen: 0,
+                headerCRC64: 0
+            )
+        )
+        try TotoValidator.checkAnchorPaths(manifest: parsedManifest, entries: recordedEntries)
+
+        let tocEntriesArray: [[String: Any]] = recordedEntries.map { entry in
+            [
+                "path": entry.path,
+                "op": entry.op.rawValue,
+                "compression": entry.compression.rawValue,
+                "offset": entry.offset,
+                "raw_size": entry.rawSize,
+                "stored_size": entry.storedSize,
+                "sha256": entry.sha256,
+            ]
+        }
+        let tocData = try JSONSerialization.data(
+            withJSONObject: ["entries": tocEntriesArray],
+            options: [.sortedKeys, .withoutEscapingSlashes]
+        )
+        guard tocData.count <= TotoConstants.maxTOCLength else {
+            throw TotoError(.limitExceeded, "TOC exceeds max length")
+        }
+
+        let cs = UInt64(options.chunkSize)
+        let totalChunks: UInt64 = runningOffset == 0 ? 0 : (runningOffset + cs - 1) / cs
+        let pkgUUID: Data = withUnsafeBytes(of: UUID().uuid) { Data($0) }
+
+        var headerPrefix = Data()
+        headerPrefix.reserveCapacity(TotoConstants.headerLength)
+        headerPrefix.append(TotoConstants.magic)
+        headerPrefix.appendUInt16LE(TotoConstants.formatVersion)
+        headerPrefix.appendUInt16LE(TotoConstants.readerVersion)
+        headerPrefix.appendUInt16LE(0) // unsigned, unencrypted
+        headerPrefix.appendUInt16LE(0) // reserved
+        headerPrefix.append(pkgUUID)
+        headerPrefix.appendUInt32LE(options.chunkSize)
+        headerPrefix.append(Data(count: 4)) // zero nonce prefix when unencrypted
+        headerPrefix.appendUInt64LE(totalChunks)
+        headerPrefix.appendUInt32LE(UInt32(manifestData.count))
+        headerPrefix.appendUInt32LE(UInt32(tocData.count))
+        headerPrefix.appendUInt64LE(runningOffset)
+        let crc64 = TotoPrimitives.crc64WE(headerPrefix)
+        var fullHeader = headerPrefix
+        fullHeader.appendUInt64LE(crc64)
+
+        let stagingURL = destinationURL.deletingLastPathComponent()
+            .appendingPathComponent(".toto-stage-\(UUID().uuidString).tmp")
+        if fileManager.fileExists(atPath: stagingURL.path) {
+            try? fileManager.removeItem(at: stagingURL)
+        }
+        guard fileManager.createFile(atPath: stagingURL.path, contents: nil) else {
+            throw TotoError(.noSpace, "unable to create .toto staging output file")
+        }
+        defer { try? fileManager.removeItem(at: stagingURL) }
+
+        do {
+            let finalHandle = try FileHandle(forWritingTo: stagingURL)
+            var finalClosed = false
+            defer {
+                if !finalClosed { try? finalHandle.close() }
+            }
+            try finalHandle.write(contentsOf: fullHeader)
+            try finalHandle.write(contentsOf: manifestData)
+            try finalHandle.write(contentsOf: tocData)
+
+            if runningOffset > 0 {
+                let spoolRead = try FileHandle(forReadingFrom: spoolURL)
+                defer { try? spoolRead.close() }
+                while true {
+                    let chunk = try spoolRead.read(upToCount: 1024 * 1024) ?? Data()
+                    if chunk.isEmpty { break }
+                    try finalHandle.write(contentsOf: chunk)
+                }
+            }
+            try finalHandle.synchronize()
+            try finalHandle.close()
+            finalClosed = true
+
+            try? fileManager.removeItem(at: spoolURL)
+            if fileManager.fileExists(atPath: destinationURL.path) {
+                try fileManager.removeItem(at: destinationURL)
+            }
+            try fileManager.moveItem(at: stagingURL, to: destinationURL)
+            finished = true
+
+            let finalSize = (try? destinationURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return Int64(finalSize)
+        } catch {
+            try? fileManager.removeItem(at: stagingURL)
+            throw error
+        }
+    }
+
+    public func cancel() {
+        guard !finished else { return }
+        if let h = spoolHandle {
+            try? h.close()
+            spoolHandle = nil
+        }
+        try? fileManager.removeItem(at: spoolURL)
+        finished = true
     }
 }

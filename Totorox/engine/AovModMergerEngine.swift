@@ -54,6 +54,20 @@ public struct AovModSummary: Identifiable, Equatable, Sendable {
     }
 }
 
+public enum AovMergeOutputFormat: String, CaseIterable, Identifiable, Sendable {
+    case zip
+    case toto
+
+    public var id: String { rawValue }
+    public var fileExtension: String { rawValue }
+    public var badgeTitle: String {
+        switch self {
+        case .zip: return ".ZIP"
+        case .toto: return ".TOTO"
+        }
+    }
+}
+
 public struct AovMergeResult: Equatable, Sendable {
     public let outputZipURL: URL
     public let outputFileSize: Int64
@@ -110,7 +124,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
 
     private init() {}
 
-    /// Đọc và xác thực chặt chẽ gói mod `.zip` trước khi cho phép thêm vào danh sách gộp.
+    /// Đọc và xác thực chặt chẽ gói mod (`.zip` hoặc `.toto`) trước khi cho phép thêm vào danh sách gộp.
     private static func validatedHeadersAndSummary(at url: URL) throws -> (summary: AovModSummary, headers: [String: PatchZipConverter.ZipArchiveEntryHeader]) {
         guard url.pathExtension.lowercased() != "3105" else {
             throw AovModMergerError.invalidArchive(
@@ -132,10 +146,45 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 AppLanguage.current.text("merge.error.open_source_mod", url.lastPathComponent)
             )
         }
-        let magic = (try? handle.read(upToCount: 4)) ?? Data()
+        let magic = (try? handle.read(upToCount: 8)) ?? Data()
         try? handle.close()
-        let isLocalZipMagic = magic.count == 4 && magic == Data([0x50, 0x4B, 0x03, 0x04])
-        let isEmptyZipMagic = magic.count == 4 && magic == Data([0x50, 0x4B, 0x05, 0x06])
+
+        if magic == TotoConstants.magic || url.pathExtension.lowercased() == "toto" {
+            let reader: TotoReader
+            do {
+                reader = try TotoReader.open(url: url)
+            } catch {
+                throw AovModMergerError.invalidArchive("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+            defer { reader.close() }
+            guard !reader.header.isEncrypted else {
+                throw AovModMergerError.invalidArchive(
+                    AppLanguage.current.text("merge.error.encrypted_zip", url.lastPathComponent)
+                )
+            }
+            let anchor = reader.manifest.target.rootAnchor
+            let entryNames: [String] = reader.entries.compactMap { entry in
+                guard entry.op == .put else { return nil }
+                if anchor == .containerRoot, entry.path.lowercased().hasPrefix("documents/") {
+                    return String(entry.path.dropFirst("documents/".count))
+                }
+                return entry.path
+            }
+            guard !entryNames.isEmpty else {
+                throw AovModMergerError.invalidArchive(
+                    AppLanguage.current.text("merge.error.empty_zip", url.lastPathComponent)
+                )
+            }
+            let summary = Self.summary(url: url, fileSize: fileSize, entryNames: entryNames)
+            let fallbackVersion = summary.resourceVersion ?? "0.0.0"
+            guard entryNames.contains(where: { Self.normalizeAovPath($0, fallbackVersion: fallbackVersion) != nil }) else {
+                throw AovModMergerError.missingResourceStructure(url.lastPathComponent)
+            }
+            return (summary, [:])
+        }
+
+        let isLocalZipMagic = magic.count >= 4 && magic.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04])
+        let isEmptyZipMagic = magic.count >= 4 && magic.prefix(4) == Data([0x50, 0x4B, 0x05, 0x06])
         guard isLocalZipMagic || isEmptyZipMagic else {
             throw AovModMergerError.invalidArchive(
                 AppLanguage.current.text("merge.error.not_valid_zip_entry", url.lastPathComponent)
@@ -187,6 +236,48 @@ public final class AovModMergerEngine: @unchecked Sendable {
     /// Đọc metadata nhẹ (số tướng, phiên bản Resources) để hiển thị trong danh sách chọn mod.
     public func inspectModArchive(at url: URL) throws -> AovModSummary {
         try Self.validatedHeadersAndSummary(at: url).summary
+    }
+
+    /// Giải gói `.toto` thành tệp `.zip` (ZIP_STORED 256 KiB streaming) để nạp đồng nhất vào Merger / Updater.
+    public static func materializeTotoAsStoredZip(at totoURL: URL, into directory: URL) throws -> URL {
+        let fm = FileManager.default
+        let hasScope = totoURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasScope { totoURL.stopAccessingSecurityScopedResource() }
+        }
+
+        let reader = try TotoReader.open(url: totoURL)
+        guard !reader.header.isEncrypted else {
+            reader.close()
+            throw AovModMergerError.invalidArchive(
+                AppLanguage.current.text("merge.error.encrypted_zip", totoURL.lastPathComponent)
+            )
+        }
+        let anchor = reader.manifest.target.rootAnchor
+        let putEntries = reader.entries.filter { $0.op == .put }
+        let stageDir = directory.appendingPathComponent(".toto-mat-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: stageDir) }
+        try reader.extract(to: stageDir)
+        reader.close()
+
+        let stem = totoURL.deletingPathExtension().lastPathComponent
+        let destZipURL = directory.appendingPathComponent("\(stem.isEmpty ? "mod" : stem)_\(UUID().uuidString.prefix(8)).zip")
+        let writer = try PatchZipConverter.ZipArchiveWriter(destinationURL: destZipURL, fileManager: fm)
+        defer { writer.cancel() }
+
+        for entry in putEntries {
+            let srcFile = try TotoValidator.safeJoin(base: stageDir, relativePath: entry.path)
+            let zipPath: String
+            if anchor == .containerRoot, entry.path.lowercased().hasPrefix("documents/") {
+                zipPath = String(entry.path.dropFirst("documents/".count))
+            } else {
+                zipPath = entry.path
+            }
+            guard !zipPath.isEmpty else { continue }
+            try writer.addFile(path: zipPath, from: srcFile)
+        }
+        try writer.finish()
+        return destZipURL
     }
 
     /// Nếu người dùng chọn một file `.zip` bọc ngoài (ví dụ `IOS-Cam xa 20%.zip` chứa `mod_.../Resources.zip`),
@@ -311,6 +402,8 @@ public final class AovModMergerEngine: @unchecked Sendable {
     ///   trực tiếp từ file mod gốc sang file zip kết quả mà KHÔNG cần giải nén hay nén lại.
     public func mergeModArchives(
         inputURLs: [URL],
+        outputFormat: AovMergeOutputFormat = .zip,
+        totoAuthor: String = "Totorox",
         gateID: String? = nil,
         progress: @escaping @Sendable (String, Double) -> Void
     ) async throws -> AovMergeResult {
@@ -321,14 +414,49 @@ public final class AovModMergerEngine: @unchecked Sendable {
         // BƯỚC 1: Đọc nhanh danh mục Central Directory của tất cả các gói mod (< 5ms mỗi gói)
         progress(AppLanguage.current.text("merge.progress.reading_catalog"), 0.05)
 
-        let modMetas: [ModMetadata] = try await Task.detached(priority: .userInitiated) { () -> [ModMetadata] in
+        let fmPrepare = FileManager.default
+        let materializedDir = fmPrepare.temporaryDirectory
+            .appendingPathComponent("TotoroxMergeInputs_\(UUID().uuidString)", isDirectory: true)
+        try fmPrepare.createDirectory(at: materializedDir, withIntermediateDirectories: true)
+        defer { try? fmPrepare.removeItem(at: materializedDir) }
+
+        let preparedInputs: (effectiveURLs: [URL], modMetas: [ModMetadata]) = try await Task.detached(priority: .userInitiated) {
+            var effURLs: [URL] = []
             var items: [ModMetadata] = []
             for url in inputURLs {
-                let inspected = try Self.validatedHeadersAndSummary(at: url)
-                items.append(ModMetadata(summary: inspected.summary, headers: inspected.headers))
+                let isTotoInput: Bool = {
+                    let hasScope = url.startAccessingSecurityScopedResource()
+                    defer { if hasScope { url.stopAccessingSecurityScopedResource() } }
+                    if url.pathExtension.lowercased() == "toto" { return true }
+                    guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+                    let m = (try? h.read(upToCount: 8)) ?? Data()
+                    try? h.close()
+                    return m == TotoConstants.magic
+                }()
+                let workingURL = isTotoInput
+                    ? try Self.materializeTotoAsStoredZip(at: url, into: materializedDir)
+                    : url
+                let inspected = try Self.validatedHeadersAndSummary(at: workingURL)
+                let preservedSummary = isTotoInput
+                    ? AovModSummary(
+                        url: url,
+                        fileName: url.lastPathComponent,
+                        fileSize: inspected.summary.fileSize,
+                        heroID: inspected.summary.heroID,
+                        skinID: inspected.summary.skinID,
+                        resourceVersion: inspected.summary.resourceVersion,
+                        heroIDs: inspected.summary.heroIDs,
+                        skinIDs: inspected.summary.skinIDs
+                    )
+                    : inspected.summary
+                effURLs.append(workingURL)
+                items.append(ModMetadata(summary: preservedSummary, headers: inspected.headers))
             }
-            return items
+            return (effURLs, items)
         }.value
+
+        let effectiveInputURLs = preparedInputs.effectiveURLs
+        let modMetas = preparedInputs.modMetas
 
         let summaries = modMetas.map(\.summary)
         let logs = summaries.map { AppLanguage.current.text("merge.log.read_archive", $0.fileName, $0.fileSize) }
@@ -473,7 +601,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
                     }
                     continue
                 }
-                let modURL = inputURLs[ref.modIndex]
+                let modURL = effectiveInputURLs[ref.modIndex]
                 let fileData = try PatchZipConverter.shared.extractZipEntry(header: ref.header, from: modURL)
                 firstBlobSourceBySignature[signature] = (modIndex: ref.modIndex, path: normalizedForServer)
                 configBundleEntries.append((path: "mod_\(ref.modIndex)/\(normalizedForServer)", data: fileData))
@@ -615,7 +743,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
             buildInfoByModIndex[modIdx] = resolved
         }
 
-        // BƯỚC 6: Tạo file .zip kết quả với tốc độ cao (Streaming Copy)
+        // BƯỚC 6: Tạo file kết quả (.zip hoặc .toto) với tốc độ cao (Streaming Copy)
         let fileManager = FileManager.default
         let outDir = fileManager.temporaryDirectory
             .appendingPathComponent("TotoroxMergedMods", isDirectory: true)
@@ -623,16 +751,18 @@ public final class AovModMergerEngine: @unchecked Sendable {
 
         let serverOutName = plan.mergePlan?.outputFilename.flatMap { raw -> String? in
             let sanitized = (raw as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
-            return (!sanitized.isEmpty && sanitized.lowercased().hasSuffix(".zip")) ? sanitized : nil
+            guard !sanitized.isEmpty else { return nil }
+            let stem = URL(fileURLWithPath: sanitized).deletingPathExtension().lastPathComponent
+            return stem.isEmpty ? nil : "\(stem).\(outputFormat.fileExtension)"
         }
         let outName = serverOutName ?? Self.makeMergedOutputFilename(
             loadedModsWithHeroes: summaries.map { (heroIDs: $0.heroIDs, fileName: $0.fileName) },
-            fileExtension: "zip"
+            fileExtension: outputFormat.fileExtension
         )
         let outURL = Self.uniqueOutputURL(in: outDir, preferredName: outName, fileManager: fileManager)
 
         var modHandles: [FileHandle?] = []
-        for url in inputURLs {
+        for url in effectiveInputURLs {
             _ = url.startAccessingSecurityScopedResource()
             let handle = try? FileHandle(forReadingFrom: url)
             modHandles.append(handle)
@@ -640,18 +770,43 @@ public final class AovModMergerEngine: @unchecked Sendable {
         defer {
             for (idx, handle) in modHandles.enumerated() {
                 try? handle?.close()
-                inputURLs[idx].stopAccessingSecurityScopedResource()
+                effectiveInputURLs[idx].stopAccessingSecurityScopedResource()
             }
         }
 
         do {
-            let writer = try PatchZipConverter.ZipArchiveWriter(destinationURL: outURL)
-            defer { writer.cancel() }
+            let zipWriter: PatchZipConverter.ZipArchiveWriter? = outputFormat == .zip
+                ? try PatchZipConverter.ZipArchiveWriter(destinationURL: outURL)
+                : nil
+            let packageTitle = outURL.deletingPathExtension().lastPathComponent
+            let totoWriter: TotoPackageWriter? = outputFormat == .toto
+                ? try TotoPackageWriter(
+                    destinationURL: outURL,
+                    options: TotoPackageWriter.Options(
+                        name: packageTitle,
+                        author: totoAuthor,
+                        bundleIDs: ["com.garena.game.kgvn"],
+                        rootAnchor: .documents,
+                        installMode: .mergeOverwrite,
+                        backupBeforeWrite: true,
+                        minAppVersion: targetVersion,
+                        appKind: "aov"
+                    )
+                )
+                : nil
+            defer {
+                zipWriter?.cancel()
+                totoWriter?.cancel()
+            }
 
             // 1. Ghi các file cấu hình server đã merge
             for path in serverMergedEntries.keys.sorted() {
                 guard let data = serverMergedEntries[path] else { continue }
-                try writer.add(path: path, data: data)
+                if let zw = zipWriter {
+                    try zw.add(path: path, data: data)
+                } else if let tw = totoWriter {
+                    try tw.add(path: path, data: data)
+                }
             }
 
             // 2. Ghi toàn bộ các file còn lại (cấu hình không xung đột + tài nguyên nặng)
@@ -707,7 +862,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 }
                 guard let sourceHandle = modHandles[winner.modIndex] else {
                     throw AovModMergerError.invalidArchive(
-                        AppLanguage.current.text("merge.error.open_source_mod", inputURLs[winner.modIndex].lastPathComponent)
+                        AppLanguage.current.text("merge.error.open_source_mod", summaries[winner.modIndex].fileName)
                     )
                 }
 
@@ -716,30 +871,51 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 if normalizedKey.hasSuffix(".pkg.bytes") {
                     let rawPkgData = try PatchZipConverter.shared.extractZipEntry(
                         header: winner.header,
-                        from: inputURLs[winner.modIndex]
+                        from: effectiveInputURLs[winner.modIndex]
                     )
                     let normalizedPkgData = Self.ensurePkgArchiveStored(rawPkgData)
+                    if let tw = totoWriter {
+                        try tw.add(path: winner.remappedPath, data: normalizedPkgData)
+                        continue
+                    }
                     if winner.header.compressionMethod != 0 || normalizedPkgData != rawPkgData {
-                        try writer.add(path: winner.remappedPath, data: normalizedPkgData)
+                        try zipWriter?.add(path: winner.remappedPath, data: normalizedPkgData)
                         continue
                     }
                 }
 
-                try writer.copyRawEntry(
-                    destinationPath: winner.remappedPath,
-                    from: sourceHandle,
-                    payloadOffset: winner.header.payloadOffset,
-                    compressedSize: winner.header.compressedSize,
-                    uncompressedSize: winner.header.uncompressedSize,
-                    compressionMethod: winner.header.compressionMethod,
-                    crc32: winner.header.crc32
-                )
+                if let zw = zipWriter {
+                    try zw.copyRawEntry(
+                        destinationPath: winner.remappedPath,
+                        from: sourceHandle,
+                        payloadOffset: winner.header.payloadOffset,
+                        compressedSize: winner.header.compressedSize,
+                        uncompressedSize: winner.header.uncompressedSize,
+                        compressionMethod: winner.header.compressionMethod,
+                        crc32: winner.header.crc32
+                    )
+                } else if let tw = totoWriter {
+                    try tw.addZipEntry(
+                        path: winner.remappedPath,
+                        header: winner.header,
+                        from: sourceHandle,
+                        archiveURL: effectiveInputURLs[winner.modIndex]
+                    )
+                }
             }
 
-            try writer.finish()
+            let totalFiles: Int
+            if let zw = zipWriter {
+                try zw.finish()
+                totalFiles = zw.totalEntriesWritten
+            } else if let tw = totoWriter {
+                _ = try tw.finish()
+                totalFiles = tw.totalEntriesWritten
+            } else {
+                totalFiles = 0
+            }
 
             let outputSize = Int64((try? outURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-            let totalFiles = writer.totalEntriesWritten
             let mergedConflicts = plan.mergePlan?.conflicts ?? detectedConflicts
             let serverFilesCount = serverMergedEntries.count
 

@@ -397,4 +397,137 @@ final class TotoFlowTests: XCTestCase {
         }
         XCTAssertNoThrow(try cache.validateDownloadedFile(at: signedURL, for: item, trustedPublicKeys: [pubKeyData]))
     }
+
+    func testTotoPackageWriterRoundTripAndPolicyCompliance() throws {
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("TotoWriterTest_\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        let largePayload = Data(repeating: 0x5A, count: 3 * 1024 * 1024 + 137) // spans > 1 default 2 MiB chunk
+        let diskSourceURL = tmpDir.appendingPathComponent("source_blob.bin")
+        try largePayload.write(to: diskSourceURL)
+
+        let textPayload = Data("1.64.1.14|1810130\n".utf8)
+        let unicodeRel = "Resources/1.64.1/Tiếng Việt/data.bin"
+        let outTotoURL = tmpDir.appendingPathComponent("export_check.toto")
+
+        let writer = try TotoPackageWriter(
+            destinationURL: outTotoURL,
+            options: TotoPackageWriter.Options(
+                name: "Writer Test Pack",
+                author: "Totorox Tester",
+                bundleIDs: ["com.garena.game.kgvn"],
+                rootAnchor: .documents,
+                installMode: .mergeOverwrite,
+                backupBeforeWrite: true,
+                minAppVersion: "1.64.1",
+                appKind: "aov"
+            )
+        )
+        defer { writer.cancel() }
+
+        try writer.add(path: "Resources/1.64.1/version.txt", data: textPayload)
+        try writer.add(path: "Resources/1.64.1/empty.flag", data: Data())
+        try writer.addFile(path: unicodeRel, from: diskSourceURL)
+        let writtenBytes = try writer.finish()
+        XCTAssertGreaterThan(writtenBytes, Int64(largePayload.count))
+
+        let reader = try TotoReader.open(url: outTotoURL)
+        defer { reader.close() }
+        XCTAssertFalse(reader.trusted)
+        XCTAssertFalse(reader.header.isEncrypted)
+        XCTAssertEqual(reader.manifest.meta.name, "Writer Test Pack")
+        XCTAssertEqual(reader.manifest.meta.author, "Totorox Tester")
+        XCTAssertEqual(reader.manifest.target.rootAnchor, .documents)
+        XCTAssertEqual(reader.manifest.target.installMode, .mergeOverwrite)
+        XCTAssertEqual(reader.manifest.target.minAppVersion, "1.64.1")
+        XCTAssertEqual(reader.entries.count, 3)
+
+        let decision = try TotoPolicy.check(
+            reader: reader,
+            targetBundleID: "com.garena.game.kgvn",
+            allowedBundleIDs: TotoAppWhitelist.defaultAllowedBundleIDs
+        )
+        XCTAssertTrue(decision.needsConfirmation.isEmpty)
+
+        let extractDir = tmpDir.appendingPathComponent("extracted", isDirectory: true)
+        let extractResult = try reader.extract(to: extractDir)
+        XCTAssertEqual(extractResult.files.count, 3)
+        XCTAssertEqual(
+            try Data(contentsOf: extractDir.appendingPathComponent("Resources/1.64.1/version.txt")),
+            textPayload
+        )
+        XCTAssertEqual(
+            try Data(contentsOf: extractDir.appendingPathComponent("Resources/1.64.1/empty.flag")),
+            Data()
+        )
+        XCTAssertEqual(
+            try Data(contentsOf: extractDir.appendingPathComponent(unicodeRel)),
+            largePayload
+        )
+    }
+
+    func testPatchZipConverterZipTotoRoundTripAndAovMaterialization() async throws {
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("ZipTotoRoundTrip_\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        let versionBytes = Data("1.64.1.14|1810130\n".utf8)
+        let bundleBytes = Data("UnityFS_fake_stream_payload_".utf8) + Data(repeating: 0x3C, count: 64 * 1024)
+        let pkgBytes = try PatchZipConverter.shared.buildZipArchive(
+            entries: [("PassiveResource/junglemark.xml", Data("<Project/>".utf8))],
+            compress: false
+        )
+
+        let srcZipURL = tmpDir.appendingPathComponent("Wrapped_AOV_Mod.zip")
+        let srcZipData = try PatchZipConverter.shared.buildZipArchive(
+            entries: [
+                ("ModWrapper/Resources/1.64.1/Ages/Prefab_Characters/Prefab_Hero/CommonActions.pkg.bytes", pkgBytes),
+                ("ModWrapper/Resources/1.64.1/AssetBundle/custom_test.assetbundle", bundleBytes),
+                ("ModWrapper/Resources/1.64.1/version.txt", versionBytes),
+            ],
+            compress: true
+        )
+        try srcZipData.write(to: srcZipURL)
+
+        let totoURL = tmpDir.appendingPathComponent("Converted_Mod.toto")
+        try await PatchZipConverter.shared.convertZipToToto(
+            zipURL: srcZipURL,
+            destinationTotoURL: totoURL,
+            customName: "Nakroth Export Test",
+            customAuthor: "Totorox Author"
+        )
+
+        let reader = try TotoReader.open(url: totoURL)
+        XCTAssertEqual(reader.manifest.meta.name, "Nakroth Export Test")
+        XCTAssertEqual(reader.manifest.meta.author, "Totorox Author")
+        XCTAssertEqual(reader.manifest.target.minAppVersion, "1.64.1")
+        XCTAssertEqual(reader.manifest.meta.appKind, "aov")
+        XCTAssertEqual(reader.manifest.target.bundleIDs, ["com.garena.game.kgvn"])
+        XCTAssertTrue(reader.entries.contains { $0.path == "Resources/1.64.1/version.txt" })
+        XCTAssertTrue(reader.entries.contains { $0.path == "Resources/1.64.1/AssetBundle/custom_test.assetbundle" })
+        reader.close()
+
+        let roundTripZipURL = tmpDir.appendingPathComponent("RoundTrip.zip")
+        try await PatchZipConverter.shared.convertTotoToZip(
+            totoURL: totoURL,
+            destinationZipURL: roundTripZipURL
+        )
+
+        let parsedRoundTrip = try PatchZipConverter.shared.parseZipArchive(Data(contentsOf: roundTripZipURL))
+        XCTAssertEqual(parsedRoundTrip["Resources/1.64.1/version.txt"], versionBytes)
+        XCTAssertEqual(parsedRoundTrip["Resources/1.64.1/AssetBundle/custom_test.assetbundle"], bundleBytes)
+        XCTAssertEqual(
+            parsedRoundTrip["Resources/1.64.1/Ages/Prefab_Characters/Prefab_Hero/CommonActions.pkg.bytes"],
+            pkgBytes
+        )
+
+        let materializedZipURL = try AovModMergerEngine.materializeTotoAsStoredZip(at: totoURL, into: tmpDir)
+        let matHeaders = try PatchZipConverter.shared.readZipArchiveHeaders(from: materializedZipURL)
+        XCTAssertEqual(matHeaders.count, 3)
+        XCTAssertTrue(matHeaders.values.allSatisfy { $0.compressionMethod == 0 })
+    }
 }
+

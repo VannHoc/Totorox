@@ -240,15 +240,25 @@
 "error.popup.ok" = "OK";
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
-"converter.header.title" = "Two-Way .3105 ⇄ .zip Converter";
-"converter.header.subtitle" = "Convert .3105 to .zip or package .zip to .3105 with custom output name and password";
+"converter.header.title" = "Convert .zip ⇄ .3105 ⇄ .toto";
+"converter.header.subtitle" = "Convert seamlessly between .zip, .3105, and .toto directly on device.";
+"converter.label.source_format" = "Source";
+"converter.label.target_format" = "Output";
 "converter.dir.zip_to_patch" = ".zip ➔ .3105";
 "converter.dir.patch_to_zip" = ".3105 ➔ .zip";
 "converter.badge.zip_source" = "Source .zip";
 "converter.badge.3105_source" = "Source .3105";
+"converter.badge.toto_source" = "Source .toto";
 "converter.button.change_file" = "Change File";
-"converter.dropzone.pick_zip" = "Select a .zip archive to package into .3105";
-"converter.dropzone.pick_3105" = "Select a .3105 package to convert into .zip";
+"converter.dropzone.pick_zip" = "Select a .zip archive to convert";
+"converter.dropzone.pick_3105" = "Select a .3105 package to convert";
+"converter.dropzone.pick_toto" = "Select a .toto package to convert";
+"converter.label.toto_author" = "Author Name (.toto)";
+"converter.placeholder.toto_author" = "e.g. Totorox";
+"converter.summary.toto_valid" = "Package .toto: %@ • Author: %@ • %lld files • %@ • Target: %@";
+"converter.summary.toto_signed" = "Signed & Verified";
+"converter.summary.toto_unsigned" = "Local Package";
+"converter.summary.toto_invalid" = "Unable to read .toto package (%@)";
 "converter.dropzone.subtitle" = "Automatically detects encryption and inspects metadata locally";
 "converter.section.source_password" = "Source Unlock Password";
 "converter.badge.required" = "Required";
@@ -326,12 +336,13 @@
 "error.patch_converter.payload_decrypt_failed" = "Failed to decrypt package payload.";
 
 /* --- Tab 4: AoV Mod Merger UI & Engine --- */
-"merge.header.subtitle" = "Merge multiple .zip mod archives while preserving original effects.";
-"merge.list.title" = "Mod Archives (.zip)";
+"merge.header.subtitle" = "Merge multiple .zip or .toto mod archives while preserving original effects.";
+"merge.list.title" = "Mod Archives (.zip / .toto)";
 "merge.list.file_count" = "%lld files";
-"merge.list.empty_hint" = "Select 2 or more hero .zip mod packs to merge into one complete archive.";
-"merge.button.add_first" = "Select .zip Mod Files";
-"merge.button.add_more" = "Add More .zip Mod Files";
+"merge.list.empty_hint" = "Select 2 or more hero .zip or .toto mod packs to merge into one complete archive.";
+"merge.button.add_first" = "Select Mod Files (.zip / .toto)";
+"merge.button.add_more" = "Add More Mod Files";
+"merge.output_format.title" = "Output format:";
 "merge.button.importing" = "Loading mod files...";
 "merge.button.clear_all" = "Clear All";
 "merge.button.merging" = "Merging mod files...";
@@ -654,13 +665,14 @@
 "modupdater.step1.scan_game" = "Scan on Device";
 "modupdater.step1.pick_zip" = "Choose ZIP";
 "modupdater.step2.title" = "Old Mod File to Update";
-"modupdater.step2.pick_button" = "Select Old Mod (.zip or .3105)";
+"modupdater.step2.pick_button" = "Select Old Mod (.zip, .3105 or .toto)";
 "modupdater.step2.change" = "Change";
 "modupdater.step2.password_placeholder" = "Decryption password (if locked .3105)";
 "modupdater.step2.upgrade_features" = "Restore full Sound, Recall & Buttons";
 "modupdater.step2.inspect_btn" = "Inspect Heroes & Skins in Old Mod";
 "modupdater.inspect.bundles" = "Preserves %lld 3D/Sound bundles";
 "modupdater.step3.title" = "Update & Export New Mod";
+"modupdater.step3.output_format" = "Output format:";
 "modupdater.step3.run_button" = "Update Mod Skin Now";
 "modupdater.result.ready" = "Updated Mod Package Ready!";
 "modupdater.result.overwrite_now" = "Overwrite Now";

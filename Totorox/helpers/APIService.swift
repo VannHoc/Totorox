@@ -2765,6 +2765,7 @@ struct ModUpdaterUpdateResponse: Codable, Equatable, Sendable {
     let ok: Bool
     let resultID: String
     let filename: String
+    let outputFormat: String?
     let sizeBytes: Int64
     let sha256: String
     let engineTier: String?
@@ -2777,6 +2778,7 @@ struct ModUpdaterUpdateResponse: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case ok, filename, sha256, inspection, user
         case resultID = "result_id"
+        case outputFormat = "output_format"
         case sizeBytes = "size_bytes"
         case engineTier = "engine_tier"
         case targetGameVersion = "target_game_version"

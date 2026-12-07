@@ -1,23 +1,51 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum ConverterDirection: String, CaseIterable, Identifiable {
-    case zipToPatch = "ZIP ➔ .3105"
-    case patchToZip = ".3105 ➔ ZIP"
+enum ConverterFormat: String, CaseIterable, Identifiable {
+    case zip
+    case patch3105 = "3105"
+    case toto
 
     var id: String { rawValue }
+    var fileExtension: String { rawValue }
 
-    var outputExtension: String {
+    var label: String {
         switch self {
-        case .zipToPatch: return "3105"
-        case .patchToZip: return "zip"
+        case .zip: return ".zip"
+        case .patch3105: return ".3105"
+        case .toto: return ".toto"
         }
     }
 
-    func displayTitle(language: AppLanguage) -> String {
+    var badgeKey: String {
         switch self {
-        case .zipToPatch: return language.text("converter.dir.zip_to_patch")
-        case .patchToZip: return language.text("converter.dir.patch_to_zip")
+        case .zip: return "converter.badge.zip_source"
+        case .patch3105: return "converter.badge.3105_source"
+        case .toto: return "converter.badge.toto_source"
+        }
+    }
+
+    var pickPromptKey: String {
+        switch self {
+        case .zip: return "converter.dropzone.pick_zip"
+        case .patch3105: return "converter.dropzone.pick_3105"
+        case .toto: return "converter.dropzone.pick_toto"
+        }
+    }
+
+    var sourceIcon: String {
+        switch self {
+        case .zip: return "doc.zipper"
+        case .patch3105: return "archivebox.fill"
+        case .toto: return "checkmark.shield.fill"
+        }
+    }
+
+    var allowedContentTypes: [UTType] {
+        switch self {
+        case .zip: return TotoUTTypes.zipPickerTypes
+        case .patch3105: return TotoUTTypes.patch3105PickerTypes
+        case .toto: return TotoUTTypes.totoPickerTypes
         }
     }
 }
@@ -40,7 +68,8 @@ struct PatchConverterView: View {
     @Environment(\.appLanguage) private var language
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
-    @State private var direction: ConverterDirection = .zipToPatch
+    @State private var sourceFormat: ConverterFormat = .zip
+    @State private var targetFormat: ConverterFormat = .patch3105
     @State private var selectedSourceURL: URL? = nil
     @State private var sourceFileSizeText: String = ""
     @State private var sourceMetadataSummary: String? = nil
@@ -52,6 +81,7 @@ struct PatchConverterView: View {
 
     // Output customization
     @State private var outputFileNameText: String = ""
+    @State private var outputAuthorText: String = "Totorox"
     @State private var outputPasswordText: String = ""
     @State private var showOutputPassword: Bool = false
 
@@ -64,7 +94,8 @@ struct PatchConverterView: View {
     @State private var errorPresentation: AppErrorPresentation? = nil
     @State private var convertedFileURL: URL? = nil
     @State private var convertedFileSizeText: String = ""
-    @Namespace private var directionPillNamespace
+    @Namespace private var sourcePillNamespace
+    @Namespace private var targetPillNamespace
 
     // UI sheets
     @State private var showFilePicker: Bool = false
@@ -95,47 +126,108 @@ struct PatchConverterView: View {
                             .multilineTextAlignment(.center)
                     }
 
-                    // Direction Pill Switcher
-                    HStack(spacing: 8) {
-                        ForEach(ConverterDirection.allCases) { dir in
-                            let isSelected = (direction == dir)
-                            Button {
-                                TotoroxHaptics.lightTap()
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                    direction = dir
-                                    inspectGeneration = UUID()
-                                    selectedSourceURL = nil
-                                    sourceMetadataSummary = nil
-                                    isSourceValid = false
-                                    isSourcePasswordProtected = false
-                                    sourcePasswordText = ""
-                                    outputFileNameText = ""
-                                    outputPasswordText = ""
-                                    convertedFileURL = nil
-                                    errorPresentation = nil
-                                }
-                            } label: {
-                                Text(dir.displayTitle(language: language))
-                                    .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                                    .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.78)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 10)
-                                    .background {
-                                        if isSelected {
-                                            Capsule()
-                                                .fill(TotoroxTheme.mintAccent)
-                                                .matchedGeometryEffect(id: "converterDirPill", in: directionPillNamespace)
-                                        } else {
-                                            Capsule()
-                                                .fill(TotoroxTheme.searchBackground)
+                    // Source ➔ Target Format Switcher (.zip ⇄ .3105 ⇄ .toto)
+                    VStack(spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text(language.text("converter.label.source_format"))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .frame(width: 68, alignment: .leading)
+
+                            ForEach(ConverterFormat.allCases) { fmt in
+                                let isSelected = (sourceFormat == fmt)
+                                Button {
+                                    TotoroxHaptics.lightTap()
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                        if sourceFormat != fmt {
+                                            if targetFormat == fmt {
+                                                targetFormat = sourceFormat
+                                            }
+                                            sourceFormat = fmt
+                                            inspectGeneration = UUID()
+                                            selectedSourceURL = nil
+                                            sourceMetadataSummary = nil
+                                            isSourceValid = false
+                                            isSourcePasswordProtected = false
+                                            sourcePasswordText = ""
+                                            outputFileNameText = ""
+                                            outputPasswordText = ""
+                                            convertedFileURL = nil
+                                            errorPresentation = nil
                                         }
                                     }
+                                } label: {
+                                    Text(fmt.label)
+                                        .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .monospaced))
+                                        .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 8)
+                                        .background {
+                                            if isSelected {
+                                                Capsule()
+                                                    .fill(TotoroxTheme.mintAccent)
+                                                    .matchedGeometryEffect(id: "converterSourcePill", in: sourcePillNamespace)
+                                            } else {
+                                                Capsule()
+                                                    .fill(TotoroxTheme.searchBackground)
+                                            }
+                                        }
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        }
+
+                        HStack(spacing: 8) {
+                            Text(language.text("converter.label.target_format"))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .frame(width: 68, alignment: .leading)
+
+                            ForEach(ConverterFormat.allCases) { fmt in
+                                let isSelected = (targetFormat == fmt)
+                                Button {
+                                    TotoroxHaptics.lightTap()
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                        if fmt == sourceFormat {
+                                            let oldTarget = targetFormat
+                                            targetFormat = fmt
+                                            sourceFormat = oldTarget
+                                            inspectGeneration = UUID()
+                                            selectedSourceURL = nil
+                                            sourceMetadataSummary = nil
+                                            isSourceValid = false
+                                            isSourcePasswordProtected = false
+                                            sourcePasswordText = ""
+                                            outputFileNameText = ""
+                                        } else {
+                                            targetFormat = fmt
+                                        }
+                                        outputPasswordText = ""
+                                        convertedFileURL = nil
+                                        errorPresentation = nil
+                                    }
+                                } label: {
+                                    Text(fmt.label)
+                                        .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .monospaced))
+                                        .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 8)
+                                        .background {
+                                            if isSelected {
+                                                Capsule()
+                                                    .fill(TotoroxTheme.mintAccent)
+                                                    .matchedGeometryEffect(id: "converterTargetPill", in: targetPillNamespace)
+                                            } else {
+                                                Capsule()
+                                                    .fill(TotoroxTheme.searchBackground)
+                                            }
+                                        }
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
+                    .totoroxCard(cornerRadius: 16, padding: 12)
 
                     // Dropzone / File Picker Card
                     if let source = selectedSourceURL {
@@ -145,7 +237,7 @@ struct PatchConverterView: View {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .fill(TotoroxTheme.mintAccent.opacity(0.12))
                                         .frame(width: 48, height: 48)
-                                    Image(systemName: direction == .zipToPatch ? "doc.zipper" : "archivebox.fill")
+                                    Image(systemName: sourceFormat.sourceIcon)
                                         .font(.system(size: 22))
                                         .foregroundStyle(TotoroxTheme.mintAccent)
                                 }
@@ -165,7 +257,7 @@ struct PatchConverterView: View {
                                             .fixedSize(horizontal: true, vertical: false)
 
                                         TotoroxBadge(
-                                            title: language.text(direction == .zipToPatch ? "converter.badge.zip_source" : "converter.badge.3105_source"),
+                                            title: language.text(sourceFormat.badgeKey),
                                             isAccent: true
                                         )
                                     }
@@ -216,7 +308,7 @@ struct PatchConverterView: View {
                                         .foregroundStyle(TotoroxTheme.mintAccent)
                                 }
 
-                                Text(language.text(direction == .zipToPatch ? "converter.dropzone.pick_zip" : "converter.dropzone.pick_3105"))
+                                Text(language.text(sourceFormat.pickPromptKey))
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(TotoroxTheme.textPrimary)
                                     .multilineTextAlignment(.center)
@@ -245,7 +337,7 @@ struct PatchConverterView: View {
                         let trimmedSourcePwd = sourcePasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
                         let needsRequiredPassword = trimmedSourcePwd.isEmpty
                         let srcPwdPrompt = language.text(
-                            direction == .patchToZip
+                            sourceFormat == .patch3105
                                 ? "converter.placeholder.source_password_3105"
                                 : "converter.placeholder.source_password_zip"
                         )
@@ -369,7 +461,7 @@ struct PatchConverterView: View {
                                         .buttonStyle(.plain)
                                     }
 
-                                    Text(".\(direction.outputExtension)")
+                                    Text(".\(targetFormat.fileExtension)")
                                         .font(.system(size: 13, weight: .bold, design: .monospaced))
                                         .foregroundStyle(TotoroxTheme.mintAccent)
                                         .padding(.horizontal, 8)
@@ -383,12 +475,41 @@ struct PatchConverterView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                             }
 
-                            // Output Password (optional for both .zip -> .3105 and .3105 -> .zip)
-                            let outPwdPrompt = language.text(
-                                direction == .zipToPatch
-                                    ? "converter.placeholder.output_password_3105"
-                                    : "converter.placeholder.output_password_zip"
-                            )
+                            if targetFormat == .toto {
+                                // Author for .toto manifest
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(language.text("converter.label.toto_author"))
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(TotoroxTheme.textSecondary)
+
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "person.text.rectangle.fill")
+                                            .font(.system(size: 14))
+                                            .foregroundStyle(TotoroxTheme.mintAccent)
+
+                                        TextField(
+                                            "",
+                                            text: $outputAuthorText,
+                                            prompt: Text(language.text("converter.placeholder.toto_author"))
+                                                .foregroundColor(TotoroxTheme.textSecondary)
+                                        )
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(TotoroxTheme.textPrimary)
+                                        .tint(TotoroxTheme.mintAccent)
+                                        .autocorrectionDisabled(true)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 44)
+                                    .background(TotoroxTheme.searchBackground)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                }
+                            } else {
+                                // Output Password (optional for .3105 and .zip)
+                                let outPwdPrompt = language.text(
+                                    targetFormat == .patch3105
+                                        ? "converter.placeholder.output_password_3105"
+                                        : "converter.placeholder.output_password_zip"
+                                )
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(language.text("converter.label.output_password"))
                                     .font(.system(size: 12, weight: .semibold))
@@ -431,8 +552,9 @@ struct PatchConverterView: View {
                                 }
                                 .padding(.horizontal, 12)
                                 .frame(height: 44)
-                                .background(TotoroxTheme.searchBackground)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    .background(TotoroxTheme.searchBackground)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                }
                             }
                         }
                         .totoroxCard()
@@ -577,9 +699,7 @@ struct PatchConverterView: View {
         }
         .sheet(isPresented: $showFilePicker) {
             DocumentPickerWrapper(
-                allowedContentTypes: direction == .zipToPatch
-                    ? [UTType.zip]
-                    : [UTType(filenameExtension: "3105") ?? .data, .data, .item]
+                allowedContentTypes: sourceFormat.allowedContentTypes
             ) { picked in
                 inspectSourceFile(picked, keepCustomInputs: false)
             }
@@ -594,7 +714,7 @@ struct PatchConverterView: View {
 
     private static func sanitizedOutputStem(from rawText: String, fallback: String) -> String {
         var stem = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        for ext in [".3105", ".zip", ".ZIP"] where stem.hasSuffix(ext) {
+        for ext in [".3105", ".zip", ".ZIP", ".toto", ".TOTO"] where stem.hasSuffix(ext) {
             stem = String(stem.dropLast(ext.count)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let invalidChars = CharacterSet(charactersIn: "/\\:*?\"<>|\0")
@@ -624,7 +744,7 @@ struct PatchConverterView: View {
             outputFileNameText = initialStem
         }
 
-        let currentDirection = direction
+        let currentSourceFormat = sourceFormat
         let trimmedSourcePwd = keepCustomInputs
             ? sourcePasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
             : ""
@@ -645,8 +765,10 @@ struct PatchConverterView: View {
             var detectedProtected = false
             var detectedValid = false
             var suggestedStem: String? = nil
+            var detectedAuthor: String? = nil
             let summary: String
-            if currentDirection == .zipToPatch {
+            switch currentSourceFormat {
+            case .zip:
                 if PatchPackageLimits.exceedsExpandedLimit(size) {
                     summary = activeLanguage.text("converter.summary.zip_too_large")
                 } else {
@@ -677,7 +799,7 @@ struct PatchConverterView: View {
                         summary = activeLanguage.text("converter.summary.zip_invalid", error.localizedDescription)
                     }
                 }
-            } else {
+            case .patch3105:
                 if PatchPackageLimits.exceedsExpandedLimit(size) {
                     summary = activeLanguage.text("converter.summary.3105_too_large")
                 } else if let pkgSummary = try? await PatchZipConverter.shared.inspect(patchURL: url) {
@@ -691,6 +813,9 @@ struct PatchConverterView: View {
                         detectedValid = true
                         if !project.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             suggestedStem = Self.sanitizedOutputStem(from: project.name, fallback: initialStem)
+                        }
+                        if !project.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            detectedAuthor = project.author
                         }
                         summary = activeLanguage.text(
                             "converter.summary.3105_project",
@@ -708,12 +833,37 @@ struct PatchConverterView: View {
                 } else {
                     summary = activeLanguage.text("converter.summary.3105_invalid_header")
                 }
+            case .toto:
+                do {
+                    let reader = try TotoReader.open(url: url)
+                    defer { reader.close() }
+                    let manifest = reader.manifest
+                    let fileCount = reader.entries.filter { $0.op == .put }.count
+                    let trustLabel = activeLanguage.text(reader.trusted ? "converter.summary.toto_signed" : "converter.summary.toto_unsigned")
+                    detectedValid = true
+                    if !manifest.meta.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        suggestedStem = Self.sanitizedOutputStem(from: manifest.meta.name, fallback: initialStem)
+                    }
+                    if !manifest.meta.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        detectedAuthor = manifest.meta.author
+                    }
+                    summary = activeLanguage.text(
+                        "converter.summary.toto_valid",
+                        manifest.meta.name,
+                        manifest.meta.author.isEmpty ? "Totorox" : manifest.meta.author,
+                        fileCount,
+                        trustLabel,
+                        manifest.target.bundleIDs.joined(separator: ", ")
+                    )
+                } catch {
+                    summary = activeLanguage.text("converter.summary.toto_invalid", error.localizedDescription)
+                }
             }
 
             await MainActor.run {
                 guard self.inspectGeneration == inspectionToken,
                       self.selectedSourceURL == url,
-                      self.direction == currentDirection else { return }
+                      self.sourceFormat == currentSourceFormat else { return }
                 self.sourceFileSizeText = sizeStr
                 self.sourceMetadataSummary = summary
                 self.isSourceValid = detectedValid
@@ -722,13 +872,18 @@ struct PatchConverterView: View {
                    (!keepCustomInputs || self.outputFileNameText == initialStem) {
                     self.outputFileNameText = suggested
                 }
+                if let auth = detectedAuthor, !auth.isEmpty, !keepCustomInputs {
+                    self.outputAuthorText = auth
+                }
             }
         }
     }
 
     private func performConversion() {
         guard let source = selectedSourceURL else { return }
-        let currentDirection = direction
+        let srcFormat = sourceFormat
+        let dstFormat = targetFormat
+        guard srcFormat != dstFormat else { return }
         let trimmedSourcePwd = sourcePasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
         let sourcePassword = trimmedSourcePwd.isEmpty ? nil : trimmedSourcePwd
         guard isSourceValid || (isSourcePasswordProtected && sourcePassword != nil) else {
@@ -742,7 +897,7 @@ struct PatchConverterView: View {
         if isSourcePasswordProtected && sourcePassword == nil {
             errorPresentation = AppErrorPresentation.message(
                 language.text(
-                    currentDirection == .patchToZip
+                    srcFormat == .patch3105
                         ? "converter.error.source_password_required_3105"
                         : "converter.error.source_password_required_zip"
                 ),
@@ -759,6 +914,9 @@ struct PatchConverterView: View {
             fallback: "ConvertedPatch"
         )
         let outputStem = Self.sanitizedOutputStem(from: outputFileNameText, fallback: fallbackStem)
+        let resolvedAuthor = outputAuthorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Totorox"
+            : outputAuthorText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         isConverting = true
         isCancellingConversion = false
@@ -784,7 +942,7 @@ struct PatchConverterView: View {
 
             let outURL = AovModMergerEngine.uniqueOutputURL(
                 in: tempDir,
-                preferredName: "\(outputStem).\(currentDirection.outputExtension)"
+                preferredName: "\(outputStem).\(dstFormat.fileExtension)"
             )
 
             do {
@@ -794,7 +952,8 @@ struct PatchConverterView: View {
                         self.conversionProgressFraction = frac
                     }
                 }
-                if currentDirection == .zipToPatch {
+                switch (srcFormat, dstFormat) {
+                case (.zip, .patch3105):
                     try await converter.convertZipToPatch(
                         zipURL: source,
                         destinationPatchURL: outURL,
@@ -803,7 +962,16 @@ struct PatchConverterView: View {
                         customProjectName: outputStem,
                         progressHandler: onProgress
                     )
-                } else {
+                case (.zip, .toto):
+                    try await converter.convertZipToToto(
+                        zipURL: source,
+                        destinationTotoURL: outURL,
+                        sourcePassword: sourcePassword,
+                        customName: outputStem,
+                        customAuthor: resolvedAuthor,
+                        progressHandler: onProgress
+                    )
+                case (.patch3105, .zip):
                     try await converter.convertPatchToZip(
                         patchURL: source,
                         destinationZipURL: outURL,
@@ -811,6 +979,32 @@ struct PatchConverterView: View {
                         outputPassword: outputPassword,
                         progressHandler: onProgress
                     )
+                case (.patch3105, .toto):
+                    try await converter.convertPatchToToto(
+                        patchURL: source,
+                        destinationTotoURL: outURL,
+                        sourcePassword: sourcePassword,
+                        customName: outputStem,
+                        customAuthor: resolvedAuthor,
+                        progressHandler: onProgress
+                    )
+                case (.toto, .zip):
+                    try await converter.convertTotoToZip(
+                        totoURL: source,
+                        destinationZipURL: outURL,
+                        outputPassword: outputPassword,
+                        progressHandler: onProgress
+                    )
+                case (.toto, .patch3105):
+                    try await converter.convertTotoToPatch(
+                        totoURL: source,
+                        destinationPatchURL: outURL,
+                        password: outputPassword,
+                        customProjectName: outputStem,
+                        progressHandler: onProgress
+                    )
+                case (.zip, .zip), (.patch3105, .patch3105), (.toto, .toto):
+                    break
                 }
                 let attrs = try FileManager.default.attributesOfItem(atPath: outURL.path)
                 let outSize = (attrs[.size] as? NSNumber)?.int64Value ?? 0
@@ -855,7 +1049,7 @@ struct PatchConverterView: View {
                         action: "patch_convert",
                         endpoint: "local/converter",
                         context: [
-                            "direction": currentDirection.rawValue,
+                            "direction": "\(srcFormat.rawValue)_to_\(dstFormat.rawValue)",
                             "file": source.lastPathComponent
                         ]
                     )

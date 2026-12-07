@@ -43,6 +43,7 @@ struct UpdateModSkinView: View {
     @State private var progressValue: Double = 0.0
     @State private var activeTask: Task<Void, Never>? = nil
     @State private var updatedOutput: UpdatedModOutput? = nil
+    @State private var outputFormat: ModUpdaterOutputFormat = .zip
 
     @State private var activeSheet: ModUpdaterPickerMode? = nil
     @State private var alertMessage: String? = nil
@@ -56,15 +57,7 @@ struct UpdateModSkinView: View {
     }
 
     private static var oldModContentTypes: [UTType] {
-        var types: [UTType] = [UTType.zip, UTType.archive]
-        if let patchExported = UTType("com.totorox.patch-package") {
-            types.append(patchExported)
-        }
-        if let patchExt = UTType(filenameExtension: "3105") {
-            types.append(patchExt)
-        }
-        types.append(contentsOf: [UTType.data, UTType.content])
-        return types
+        TotoUTTypes.oldModPickerTypes
     }
 
     var body: some View {
@@ -454,6 +447,32 @@ struct UpdateModSkinView: View {
                 isReady: updatedOutput != nil
             )
 
+            HStack(spacing: 8) {
+                Text(language.text("modupdater.step3.output_format"))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+
+                Spacer(minLength: 4)
+
+                ForEach(ModUpdaterOutputFormat.allCases) { fmt in
+                    let isSelected = (outputFormat == fmt)
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        outputFormat = fmt
+                    } label: {
+                        Text(fmt.badgeTitle)
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(isSelected ? .white : TotoroxTheme.textPrimary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(isSelected ? updaterAccent : TotoroxTheme.searchBackground)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isWorking || isPreparingResources || isImportingOldMod)
+                }
+            }
+
             if isWorking || isPreparingResources {
                 TotoroxProgressCard(
                     title: statusMessage.isEmpty ? language.text("common.loading") : statusMessage,
@@ -728,19 +747,22 @@ struct UpdateModSkinView: View {
                 }
 
                 var is3105 = stagedURL.pathExtension.lowercased() == "3105"
+                var isToto = stagedURL.pathExtension.lowercased() == "toto"
                 var isZip = false
                 if let h = try? FileHandle(forReadingFrom: stagedURL) {
                     let head = (try? h.read(upToCount: 10)) ?? Data()
                     try? h.close()
                     if head.starts(with: Data("3105PATCH\0".utf8)) {
                         is3105 = true
+                    } else if head.count >= TotoConstants.magic.count && head.prefix(TotoConstants.magic.count) == TotoConstants.magic {
+                        isToto = true
                     } else if head.count >= 4 {
                         let m4 = head.prefix(4)
                         isZip = (m4 == Data([0x50, 0x4B, 0x03, 0x04]) || m4 == Data([0x50, 0x4B, 0x05, 0x06]))
                     }
                 }
 
-                guard is3105 || isZip else {
+                guard is3105 || isZip || isToto else {
                     try? FileManager.default.removeItem(at: stagedURL)
                     throw AovModUpdaterError.invalidOldModArchive(
                         activeLanguage.text("overwrite.error_invalid_archive")
@@ -810,6 +832,7 @@ struct UpdateModSkinView: View {
         statusMessage = language.text("modupdater.progress.checking_server_cache")
         let pw = inputPassword
         let upg = upgradeMissingFeatures
+        let selectedOutFormat = outputFormat
         let gateAccent = updaterAccent
         let gateTitle = language.text("catalog.sub.update_mod")
 
@@ -825,6 +848,7 @@ struct UpdateModSkinView: View {
                     oldModURL: modURL,
                     inputPassword: pw,
                     upgradeMissingFeatures: upg,
+                    outputFormat: selectedOutFormat,
                     gateID: verifiedGateID
                 ) { msg, frac in
                     Task { @MainActor in

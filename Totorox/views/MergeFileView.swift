@@ -62,6 +62,7 @@ struct MergeFileView: View {
     @State private var showLogsDetail: Bool = false
     @State private var errorPresentation: AppErrorPresentation? = nil
     @State private var mergeHistory: [MergeHistoryItem] = []
+    @State private var outputFormat: AovMergeOutputFormat = .zip
 
     private static let maximumRetainedMerges = 10
     private static let historyStorageKey = "totorox.merge.history.v1"
@@ -121,9 +122,9 @@ struct MergeFileView: View {
             palette: .blazingGold
         ) {
             HStack(spacing: 4) {
-                Image(systemName: "doc.zipper")
+                Image(systemName: outputFormat == .toto ? "checkmark.shield.fill" : "doc.zipper")
                     .font(.system(size: 10.5, weight: .bold))
-                Text(".ZIP")
+                Text(outputFormat.badgeTitle)
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
             }
             .foregroundStyle(Color.white)
@@ -349,6 +350,44 @@ struct MergeFileView: View {
 
     private var mergeActionCard: some View {
         VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Text(language.text("merge.output_format.title"))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(cardTextSecondary)
+
+                Spacer(minLength: 4)
+
+                ForEach(AovMergeOutputFormat.allCases) { fmt in
+                    let isSelected = (outputFormat == fmt)
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        outputFormat = fmt
+                    } label: {
+                        Text(fmt.badgeTitle)
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(isSelected ? .white : cardTextPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background {
+                                if isSelected {
+                                    mergePalette.primaryButtonGradient
+                                } else {
+                                    cardInnerSurface
+                                }
+                            }
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    isSelected ? Color.clear : mergePalette.glassCardBorder(isDark: isDarkMode),
+                                    lineWidth: 0.8
+                                )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isMerging || isImportingMods)
+                }
+            }
+
             if isMerging {
                 TotoroxProgressCard(
                     title: progressStatus.isEmpty ? language.text("merge.button.merging") : progressStatus,
@@ -849,6 +888,7 @@ struct MergeFileView: View {
     private func executeSmartMerge() {
         let urls = selectedMods.map(\.url)
         guard urls.count >= 2 else { return }
+        let selectedFormat = outputFormat
 
         let activeLanguage = language
         loadPersistedHistory()
@@ -866,6 +906,7 @@ struct MergeFileView: View {
                 )
                 let res = try await AovModMergerEngine.shared.mergeModArchives(
                     inputURLs: urls,
+                    outputFormat: selectedFormat,
                     gateID: verifiedGateID
                 ) { status, pct in
                     Task { @MainActor in
@@ -987,7 +1028,7 @@ private struct MultiZipDocumentPicker: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let picker = UIDocumentPickerViewController(
-            forOpeningContentTypes: [UTType.zip, UTType.archive],
+            forOpeningContentTypes: TotoUTTypes.modMergePickerTypes,
             asCopy: true
         )
         picker.allowsMultipleSelection = true

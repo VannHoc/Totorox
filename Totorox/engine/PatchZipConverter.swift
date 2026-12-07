@@ -772,6 +772,372 @@ public final class PatchZipConverter {
         progressHandler?(destinationPatchURL.lastPathComponent, 1.0)
     }
 
+    // MARK: - .toto Two-Way Conversion
+
+    public func convertZipToToto(
+        zipURL: URL,
+        destinationTotoURL: URL,
+        sourcePassword: String? = nil,
+        customName: String? = nil,
+        customAuthor: String? = nil,
+        bundleIDs: [String]? = nil,
+        progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
+    ) async throws {
+        try Task.checkCancellation()
+        progressHandler?(zipURL.lastPathComponent, 0.08)
+        guard fileManager.fileExists(atPath: zipURL.path) else {
+            throw PatchZipConverterError.ioFailure(AppLanguage.current.text("error.patch_converter.missing_source_zip"))
+        }
+        let hasScope = zipURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasScope { zipURL.stopAccessingSecurityScopedResource() }
+        }
+
+        let cleanSourcePwd = sourcePassword.flatMap { $0.isEmpty ? nil : $0 }
+        let workDir = fileManager.temporaryDirectory
+            .appendingPathComponent("TotoroxZip2Toto_\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: workDir) }
+
+        let effectiveZipURL = (try? AovModMergerEngine.unwrapNestedModArchiveIfNeeded(at: zipURL, into: workDir)) ?? zipURL
+        let effectiveHasScope = effectiveZipURL != zipURL && effectiveZipURL.startAccessingSecurityScopedResource()
+        defer {
+            if effectiveHasScope { effectiveZipURL.stopAccessingSecurityScopedResource() }
+        }
+
+        let headers = try readZipArchiveHeaders(from: effectiveZipURL)
+        let activeEntries: [(origPath: String, parts: [String], header: ZipArchiveEntryHeader)] = headers.keys.sorted().compactMap { key in
+            guard let hdr = headers[key] else { return nil }
+            let cleaned = key.replacingOccurrences(of: "\\", with: "/")
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let parts = cleaned.split(separator: "/").map(String.init)
+            guard !parts.isEmpty else { return nil }
+            if parts.contains(where: { $0.caseInsensitiveCompare("__MACOSX") == .orderedSame }) { return nil }
+            if let last = parts.last, last == ".DS_Store" || last.hasPrefix("._") { return nil }
+            return (origPath: key, parts: parts, header: hdr)
+        }
+        guard !activeEntries.isEmpty else {
+            throw PatchZipConverterError.corruptedArchive(AppLanguage.current.text("converter.summary.zip_empty"))
+        }
+
+        let inspectInfo = (try? inspectZipMetadata(at: effectiveZipURL, password: cleanSourcePwd))
+        let resolvedName = customName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            ? customName!.trimmingCharacters(in: .whitespacesAndNewlines)
+            : (inspectInfo?.suggestedName ?? zipURL.deletingPathExtension().lastPathComponent)
+        let resolvedAuthor = customAuthor?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            ? customAuthor!.trimmingCharacters(in: .whitespacesAndNewlines)
+            : "Totorox"
+
+        let detectedBundle: String = {
+            if let explicit = bundleIDs?.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0 != "*" }) {
+                return explicit.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if let det = inspectInfo?.detectedTarget?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !det.isEmpty, det != "*" {
+                return det
+            }
+            return "com.garena.game.kgvn"
+        }()
+
+        let mappedPairs = Self.mapZipEntriesForToto(activeEntries)
+        let detectedVersion = mappedPairs.detectedVersion
+        let writer = try TotoPackageWriter(
+            destinationURL: destinationTotoURL,
+            options: TotoPackageWriter.Options(
+                name: resolvedName,
+                author: resolvedAuthor,
+                bundleIDs: bundleIDs?.filter { !$0.isEmpty && $0 != "*" }.isEmpty == false
+                    ? bundleIDs!.filter { !$0.isEmpty && $0 != "*" }
+                    : [detectedBundle],
+                rootAnchor: mappedPairs.rootAnchor,
+                installMode: .mergeOverwrite,
+                backupBeforeWrite: true,
+                minAppVersion: detectedVersion,
+                appKind: Self.isAovBundleID(detectedBundle) ? "aov" : nil
+            ),
+            fileManager: fileManager
+        )
+        defer { writer.cancel() }
+
+        let srcHandle = try FileHandle(forReadingFrom: effectiveZipURL)
+        defer { try? srcHandle.close() }
+
+        var writtenCount = 0
+        var seenFolded = Set<String>()
+        let total = max(mappedPairs.entries.count, 1)
+        for item in mappedPairs.entries {
+            try Task.checkCancellation()
+            let normRel = TotoPackageWriter.normalizeRelativePath(item.destPath)
+            guard !normRel.isEmpty else { continue }
+            let folded = normRel.folding(options: .caseInsensitive, locale: nil)
+            guard seenFolded.insert(folded).inserted else { continue }
+            try writer.addZipEntry(
+                path: normRel,
+                header: item.header,
+                from: srcHandle,
+                archiveURL: effectiveZipURL,
+                password: cleanSourcePwd
+            )
+            writtenCount += 1
+            if writtenCount == 1 || writtenCount == total || writtenCount % 16 == 0 {
+                let frac = 0.15 + 0.72 * (Double(writtenCount) / Double(total))
+                progressHandler?(normRel, frac)
+            }
+        }
+        guard writtenCount > 0 else {
+            throw PatchZipConverterError.corruptedArchive(AppLanguage.current.text("converter.summary.zip_empty"))
+        }
+
+        try Task.checkCancellation()
+        progressHandler?(destinationTotoURL.lastPathComponent, 0.92)
+        try writer.finish()
+        progressHandler?(destinationTotoURL.lastPathComponent, 1.0)
+    }
+
+    public func convertPatchToToto(
+        patchURL: URL,
+        destinationTotoURL: URL,
+        sourcePassword: String? = nil,
+        customName: String? = nil,
+        customAuthor: String? = nil,
+        progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
+    ) async throws {
+        try Task.checkCancellation()
+        let workDir = fileManager.temporaryDirectory
+            .appendingPathComponent("TotoroxPatch2Toto_\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: workDir) }
+
+        let hasScope = patchURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasScope { patchURL.stopAccessingSecurityScopedResource() }
+        }
+        let projectMeta = inspectProjectMetadataLocally(patchURL: patchURL, password: sourcePassword)
+
+        let tmpZipURL = workDir.appendingPathComponent("decoded_intermediate.zip")
+        try await convertPatchToZip(
+            patchURL: patchURL,
+            destinationZipURL: tmpZipURL,
+            password: sourcePassword,
+            outputPassword: nil
+        ) { stage, frac in
+            progressHandler?(stage, frac * 0.55)
+        }
+
+        let resolvedName = customName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            ? customName
+            : (projectMeta?.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                ? projectMeta?.name
+                : patchURL.deletingPathExtension().lastPathComponent)
+        let resolvedAuthor = customAuthor?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            ? customAuthor
+            : (projectMeta?.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                ? projectMeta?.author
+                : "Totorox")
+
+        try await convertZipToToto(
+            zipURL: tmpZipURL,
+            destinationTotoURL: destinationTotoURL,
+            sourcePassword: nil,
+            customName: resolvedName,
+            customAuthor: resolvedAuthor,
+            bundleIDs: projectMeta?.bundleIdentifiers
+        ) { stage, frac in
+            progressHandler?(stage, 0.55 + frac * 0.45)
+        }
+    }
+
+    public func convertTotoToZip(
+        totoURL: URL,
+        destinationZipURL: URL,
+        outputPassword: String? = nil,
+        progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
+    ) async throws {
+        try Task.checkCancellation()
+        progressHandler?(totoURL.lastPathComponent, 0.08)
+        guard fileManager.fileExists(atPath: totoURL.path) else {
+            throw PatchZipConverterError.ioFailure(AppLanguage.current.text("error.patch_converter.missing_source_3105"))
+        }
+        let hasScope = totoURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasScope { totoURL.stopAccessingSecurityScopedResource() }
+        }
+
+        let workDir = fileManager.temporaryDirectory
+            .appendingPathComponent("TotoroxToto2Zip_\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: workDir) }
+
+        let stagingDir = workDir.appendingPathComponent("extracted", isDirectory: true)
+        let reader = try TotoReader.open(url: totoURL)
+        let manifest = reader.manifest
+        let entries = reader.entries
+
+        progressHandler?(totoURL.lastPathComponent, 0.25)
+        try reader.extract(to: stagingDir)
+        reader.close()
+
+        try Task.checkCancellation()
+        let anchorPrefix: String
+        switch manifest.target.rootAnchor {
+        case .libraryCaches:
+            anchorPrefix = "Library/Caches/"
+        case .libraryApplicationSupport:
+            anchorPrefix = "Library/Application Support/"
+        case .documents, .containerRoot:
+            anchorPrefix = ""
+        }
+
+        let writer = try ZipArchiveWriter(destinationURL: destinationZipURL, fileManager: fileManager)
+        defer { writer.cancel() }
+
+        let cleanPassword = outputPassword.flatMap { $0.isEmpty ? nil : $0 }
+        let putEntries = entries.filter { $0.op == .put }.sorted { $0.path < $1.path }
+        let total = max(putEntries.count, 1)
+        for (idx, entry) in putEntries.enumerated() {
+            try Task.checkCancellation()
+            let srcFile = try TotoValidator.safeJoin(base: stagingDir, relativePath: entry.path)
+            let zipPath: String = {
+                if manifest.target.rootAnchor == .containerRoot,
+                   entry.path.lowercased().hasPrefix("documents/") {
+                    return String(entry.path.dropFirst("documents/".count))
+                }
+                return anchorPrefix + entry.path
+            }()
+            guard !zipPath.isEmpty else { continue }
+            try writer.addFile(path: zipPath, from: srcFile, password: cleanPassword)
+            if idx == 0 || idx + 1 == total || idx % 16 == 0 {
+                progressHandler?(zipPath, 0.35 + 0.60 * (Double(idx + 1) / Double(total)))
+            }
+        }
+
+        try writer.finish()
+        progressHandler?(destinationZipURL.lastPathComponent, 1.0)
+    }
+
+    public func convertTotoToPatch(
+        totoURL: URL,
+        destinationPatchURL: URL,
+        password: String? = nil,
+        customProjectName: String? = nil,
+        progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
+    ) async throws {
+        try Task.checkCancellation()
+        let workDir = fileManager.temporaryDirectory
+            .appendingPathComponent("TotoroxToto2Patch_\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: workDir) }
+
+        let hasScope = totoURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasScope { totoURL.stopAccessingSecurityScopedResource() }
+        }
+        let manifestName: String? = (try? TotoReader.open(url: totoURL).manifest.meta.name)
+        let tmpZipURL = workDir.appendingPathComponent("intermediate.zip")
+        try await convertTotoToZip(
+            totoURL: totoURL,
+            destinationZipURL: tmpZipURL,
+            outputPassword: nil
+        ) { stage, frac in
+            progressHandler?(stage, frac * 0.50)
+        }
+
+        let resolvedName = customNameTrimmed(customProjectName) ?? customNameTrimmed(manifestName)
+        try await convertZipToPatch(
+            zipURL: tmpZipURL,
+            destinationPatchURL: destinationPatchURL,
+            password: password,
+            sourcePassword: nil,
+            customProjectName: resolvedName
+        ) { stage, frac in
+            progressHandler?(stage, 0.50 + frac * 0.50)
+        }
+    }
+
+    private func customNameTrimmed(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    private static func isAovBundleID(_ bundleID: String) -> Bool {
+        let low = bundleID.lowercased()
+        return low.contains("garena.game.kg") || low.contains("ngame") || low.contains("allstar")
+    }
+
+    private static func mapZipEntriesForToto(
+        _ activeEntries: [(origPath: String, parts: [String], header: ZipArchiveEntryHeader)]
+    ) -> (rootAnchor: TotoRootAnchor, detectedVersion: String?, entries: [(destPath: String, header: ZipArchiveEntryHeader)]) {
+        let rawPaths = activeEntries.map { $0.parts.joined(separator: "/") }
+        let allDocs = rawPaths.allSatisfy { $0.lowercased().hasPrefix("documents/") }
+        let allCaches = rawPaths.allSatisfy { $0.lowercased().hasPrefix("library/caches/") }
+        let allAppSupport = rawPaths.allSatisfy { $0.lowercased().hasPrefix("library/application support/") }
+
+        var rootAnchor: TotoRootAnchor = .documents
+        var detectedVersion: String? = nil
+
+        if allCaches {
+            rootAnchor = .libraryCaches
+            let mapped = activeEntries.map { item -> (destPath: String, header: ZipArchiveEntryHeader) in
+                let stripped = String(item.parts.joined(separator: "/").dropFirst("library/caches/".count))
+                return (destPath: stripped, header: item.header)
+            }
+            return (rootAnchor, nil, mapped)
+        }
+        if allAppSupport {
+            rootAnchor = .libraryApplicationSupport
+            let mapped = activeEntries.map { item -> (destPath: String, header: ZipArchiveEntryHeader) in
+                let stripped = String(item.parts.joined(separator: "/").dropFirst("library/application support/".count))
+                return (destPath: stripped, header: item.header)
+            }
+            return (rootAnchor, nil, mapped)
+        }
+
+        // Phát hiện xem có cấu trúc `Resources/<ver>/...` (kể cả nằm trong thư mục bọc ngoài hoặc `Documents/Resources/<ver>/...`)
+        for item in activeEntries {
+            if let resIdx = item.parts.firstIndex(where: { $0.caseInsensitiveCompare("Resources") == .orderedSame }),
+               resIdx + 2 < item.parts.count,
+               isVersionSegment(item.parts[resIdx + 1]) {
+                detectedVersion = item.parts[resIdx + 1]
+                break
+            }
+        }
+
+        let commonWrapperPrefix: String? = {
+            if allDocs { return nil }
+            guard let firstTop = activeEntries.first?.parts.first,
+                  activeEntries.allSatisfy({ $0.parts.first == firstTop && $0.parts.count >= 2 }) else {
+                return nil
+            }
+            let topLow = firstTop.lowercased()
+            if ["resources", "databin", "ages", "thanos", "prefab_characters", "assetbundle", "assetrefs", "languages", "vanhoc_milo", "totorox_mod", "vannhoc_mod"].contains(topLow) {
+                return nil
+            }
+            return firstTop + "/"
+        }()
+
+        let verFallback = detectedVersion ?? "1.64.1"
+        let mapped: [(destPath: String, header: ZipArchiveEntryHeader)] = activeEntries.compactMap { item in
+            let fullRel = item.parts.joined(separator: "/")
+            var rel = fullRel
+            if allDocs && rel.lowercased().hasPrefix("documents/") {
+                rel = String(rel.dropFirst("documents/".count))
+            } else if let wrapper = commonWrapperPrefix, rel.hasPrefix(wrapper) {
+                rel = String(rel.dropFirst(wrapper.count))
+            }
+            if let normAov = AovModMergerEngine.normalizeAovPath(fullRel, fallbackVersion: verFallback) {
+                return (destPath: normAov, header: item.header)
+            }
+            let cleanLower = rel.lowercased()
+            if cleanLower == "patch.json" || cleanLower == "manifest.json" || cleanLower == "settings.json" {
+                return nil
+            }
+            return (destPath: rel, header: item.header)
+        }
+        return (rootAnchor, detectedVersion, mapped)
+    }
+
     public func convertZipDataToPatchData(
         _ zipData: Data,
         password: String? = nil,
@@ -1018,6 +1384,101 @@ public final class PatchZipConverter {
             centralCount += 1
         }
 
+        /// Stream tệp từ đĩa vào ZIP theo buffer 256 KiB (hỗ trợ tùy chọn ZipCrypto password).
+        func addFile(path: String, from sourceURL: URL, password: String? = nil) throws {
+            let pathBytes = Data(path.utf8)
+            guard pathBytes.count <= UInt16.max else {
+                throw PatchZipConverterError.corruptedArchive("Filename too long in archive: \(path)")
+            }
+            guard centralCount < UInt16.max else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+
+            let stats = try PatchZipConverter.crc32Checksum(streamFrom: sourceURL)
+            guard stats.byteCount <= UInt64(UInt32.max) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+            let (sum, overflow) = totalBytes.addingReportingOverflow(Int64(stats.byteCount))
+            guard !overflow, !PatchPackageLimits.exceedsExpandedLimit(sum) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+            guard offset <= UInt64(UInt32.max) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+
+            let cleanPassword = password.flatMap { $0.isEmpty ? nil : $0 }
+            let compressedCount64 = stats.byteCount + UInt64(cleanPassword != nil ? 12 : 0)
+            guard compressedCount64 <= UInt64(UInt32.max) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+
+            totalBytes = sum
+            let bitFlags: UInt16 = cleanPassword != nil ? ((1 << 11) | 0x0001) : (1 << 11)
+            let localHeaderOffset = UInt32(offset)
+            let entryCRC = stats.crc32
+            let uncompressedSize = UInt32(stats.byteCount)
+            let compressedSize = UInt32(compressedCount64)
+
+            var header = Data()
+            header.appendUInt32(0x04034b50)
+            header.appendUInt16(20)
+            header.appendUInt16(bitFlags)
+            header.appendUInt16(0)
+            header.appendUInt16(0)
+            header.appendUInt16(0x0021)
+            header.appendUInt32(entryCRC)
+            header.appendUInt32(compressedSize)
+            header.appendUInt32(uncompressedSize)
+            header.appendUInt16(UInt16(pathBytes.count))
+            header.appendUInt16(0)
+            header.append(pathBytes)
+            try write(header)
+
+            let srcHandle = try FileHandle(forReadingFrom: sourceURL)
+            defer { try? srcHandle.close() }
+            if let zipPassword = cleanPassword {
+                var cryptoState = ZipCryptoCodec(password: zipPassword)
+                let cryptoHeader = cryptoState.makeEncryptionHeader(crc32: entryCRC)
+                try write(cryptoHeader)
+                while true {
+                    let chunk = try srcHandle.read(upToCount: 256 * 1024) ?? Data()
+                    if chunk.isEmpty { break }
+                    var enc = Data(capacity: chunk.count)
+                    for b in chunk {
+                        enc.append(cryptoState.encryptByte(b))
+                    }
+                    try write(enc)
+                }
+            } else {
+                while true {
+                    let chunk = try srcHandle.read(upToCount: 256 * 1024) ?? Data()
+                    if chunk.isEmpty { break }
+                    try write(chunk)
+                }
+            }
+
+            centralDirectory.appendUInt32(0x02014b50)
+            centralDirectory.appendUInt16(20)
+            centralDirectory.appendUInt16(20)
+            centralDirectory.appendUInt16(bitFlags)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0x0021)
+            centralDirectory.appendUInt32(entryCRC)
+            centralDirectory.appendUInt32(compressedSize)
+            centralDirectory.appendUInt32(uncompressedSize)
+            centralDirectory.appendUInt16(UInt16(pathBytes.count))
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt32(0)
+            centralDirectory.appendUInt32(localHeaderOffset)
+            centralDirectory.append(pathBytes)
+
+            centralCount += 1
+        }
+
         /// Sao chép thẳng luồng dữ liệu (đã nén Deflate hoặc STORE) từ FileHandle nguồn
         /// mà KHÔNG giải nén và KHÔNG nén lại, đạt tốc độ I/O đĩa tối đa.
         func copyRawEntry(
@@ -1096,6 +1557,101 @@ public final class PatchZipConverter {
             centralCount += 1
         }
 
+        /// Stream tệp từ đĩa vào ZIP theo buffer 256 KiB (hỗ trợ tùy chọn ZipCrypto password).
+        func addFile(path: String, from sourceURL: URL, password: String? = nil) throws {
+            let pathBytes = Data(path.utf8)
+            guard pathBytes.count <= UInt16.max else {
+                throw PatchZipConverterError.corruptedArchive("Filename too long in archive: \(path)")
+            }
+            guard centralCount < UInt16.max else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+
+            let stats = try PatchZipConverter.crc32Checksum(streamFrom: sourceURL)
+            guard stats.byteCount <= UInt64(UInt32.max) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+            let (sum, overflow) = totalBytes.addingReportingOverflow(Int64(stats.byteCount))
+            guard !overflow, !PatchPackageLimits.exceedsExpandedLimit(sum) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+            guard offset <= UInt64(UInt32.max) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+
+            let cleanPassword = password.flatMap { $0.isEmpty ? nil : $0 }
+            let compressedCount64 = stats.byteCount + UInt64(cleanPassword != nil ? 12 : 0)
+            guard compressedCount64 <= UInt64(UInt32.max) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+
+            totalBytes = sum
+            let bitFlags: UInt16 = cleanPassword != nil ? ((1 << 11) | 0x0001) : (1 << 11)
+            let localHeaderOffset = UInt32(offset)
+            let entryCRC = stats.crc32
+            let uncompressedSize = UInt32(stats.byteCount)
+            let compressedSize = UInt32(compressedCount64)
+
+            var header = Data()
+            header.appendUInt32(0x04034b50)
+            header.appendUInt16(20)
+            header.appendUInt16(bitFlags)
+            header.appendUInt16(0)
+            header.appendUInt16(0)
+            header.appendUInt16(0x0021)
+            header.appendUInt32(entryCRC)
+            header.appendUInt32(compressedSize)
+            header.appendUInt32(uncompressedSize)
+            header.appendUInt16(UInt16(pathBytes.count))
+            header.appendUInt16(0)
+            header.append(pathBytes)
+            try write(header)
+
+            let srcHandle = try FileHandle(forReadingFrom: sourceURL)
+            defer { try? srcHandle.close() }
+            if let zipPassword = cleanPassword {
+                var cryptoState = ZipCryptoCodec(password: zipPassword)
+                let cryptoHeader = cryptoState.makeEncryptionHeader(crc32: entryCRC)
+                try write(cryptoHeader)
+                while true {
+                    let chunk = try srcHandle.read(upToCount: 256 * 1024) ?? Data()
+                    if chunk.isEmpty { break }
+                    var enc = Data(capacity: chunk.count)
+                    for b in chunk {
+                        enc.append(cryptoState.encryptByte(b))
+                    }
+                    try write(enc)
+                }
+            } else {
+                while true {
+                    let chunk = try srcHandle.read(upToCount: 256 * 1024) ?? Data()
+                    if chunk.isEmpty { break }
+                    try write(chunk)
+                }
+            }
+
+            centralDirectory.appendUInt32(0x02014b50)
+            centralDirectory.appendUInt16(20)
+            centralDirectory.appendUInt16(20)
+            centralDirectory.appendUInt16(bitFlags)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0x0021)
+            centralDirectory.appendUInt32(entryCRC)
+            centralDirectory.appendUInt32(compressedSize)
+            centralDirectory.appendUInt32(uncompressedSize)
+            centralDirectory.appendUInt16(UInt16(pathBytes.count))
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt32(0)
+            centralDirectory.appendUInt32(localHeaderOffset)
+            centralDirectory.append(pathBytes)
+
+            centralCount += 1
+        }
+
         /// Ghi raw payload có sẵn trong bộ nhớ mà không giải nén hay nén lại
         func addRaw(
             path: String,
@@ -1147,6 +1703,101 @@ public final class PatchZipConverter {
             centralDirectory.appendUInt16(0)
             centralDirectory.appendUInt16(0x0021)
             centralDirectory.appendUInt32(crc32)
+            centralDirectory.appendUInt32(compressedSize)
+            centralDirectory.appendUInt32(uncompressedSize)
+            centralDirectory.appendUInt16(UInt16(pathBytes.count))
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt32(0)
+            centralDirectory.appendUInt32(localHeaderOffset)
+            centralDirectory.append(pathBytes)
+
+            centralCount += 1
+        }
+
+        /// Stream tệp từ đĩa vào ZIP theo buffer 256 KiB (hỗ trợ tùy chọn ZipCrypto password).
+        func addFile(path: String, from sourceURL: URL, password: String? = nil) throws {
+            let pathBytes = Data(path.utf8)
+            guard pathBytes.count <= UInt16.max else {
+                throw PatchZipConverterError.corruptedArchive("Filename too long in archive: \(path)")
+            }
+            guard centralCount < UInt16.max else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+
+            let stats = try PatchZipConverter.crc32Checksum(streamFrom: sourceURL)
+            guard stats.byteCount <= UInt64(UInt32.max) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+            let (sum, overflow) = totalBytes.addingReportingOverflow(Int64(stats.byteCount))
+            guard !overflow, !PatchPackageLimits.exceedsExpandedLimit(sum) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+            guard offset <= UInt64(UInt32.max) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+
+            let cleanPassword = password.flatMap { $0.isEmpty ? nil : $0 }
+            let compressedCount64 = stats.byteCount + UInt64(cleanPassword != nil ? 12 : 0)
+            guard compressedCount64 <= UInt64(UInt32.max) else {
+                throw PatchZipConverterError.sizeLimitExceeded
+            }
+
+            totalBytes = sum
+            let bitFlags: UInt16 = cleanPassword != nil ? ((1 << 11) | 0x0001) : (1 << 11)
+            let localHeaderOffset = UInt32(offset)
+            let entryCRC = stats.crc32
+            let uncompressedSize = UInt32(stats.byteCount)
+            let compressedSize = UInt32(compressedCount64)
+
+            var header = Data()
+            header.appendUInt32(0x04034b50)
+            header.appendUInt16(20)
+            header.appendUInt16(bitFlags)
+            header.appendUInt16(0)
+            header.appendUInt16(0)
+            header.appendUInt16(0x0021)
+            header.appendUInt32(entryCRC)
+            header.appendUInt32(compressedSize)
+            header.appendUInt32(uncompressedSize)
+            header.appendUInt16(UInt16(pathBytes.count))
+            header.appendUInt16(0)
+            header.append(pathBytes)
+            try write(header)
+
+            let srcHandle = try FileHandle(forReadingFrom: sourceURL)
+            defer { try? srcHandle.close() }
+            if let zipPassword = cleanPassword {
+                var cryptoState = ZipCryptoCodec(password: zipPassword)
+                let cryptoHeader = cryptoState.makeEncryptionHeader(crc32: entryCRC)
+                try write(cryptoHeader)
+                while true {
+                    let chunk = try srcHandle.read(upToCount: 256 * 1024) ?? Data()
+                    if chunk.isEmpty { break }
+                    var enc = Data(capacity: chunk.count)
+                    for b in chunk {
+                        enc.append(cryptoState.encryptByte(b))
+                    }
+                    try write(enc)
+                }
+            } else {
+                while true {
+                    let chunk = try srcHandle.read(upToCount: 256 * 1024) ?? Data()
+                    if chunk.isEmpty { break }
+                    try write(chunk)
+                }
+            }
+
+            centralDirectory.appendUInt32(0x02014b50)
+            centralDirectory.appendUInt16(20)
+            centralDirectory.appendUInt16(20)
+            centralDirectory.appendUInt16(bitFlags)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0)
+            centralDirectory.appendUInt16(0x0021)
+            centralDirectory.appendUInt32(entryCRC)
             centralDirectory.appendUInt32(compressedSize)
             centralDirectory.appendUInt32(uncompressedSize)
             centralDirectory.appendUInt16(UInt16(pathBytes.count))
@@ -1270,6 +1921,17 @@ public final class PatchZipConverter {
 
         static func encrypt(_ plaintext: Data, crc32: UInt32, password: String) -> Data {
             var codec = ZipCryptoCodec(password: password)
+            let header = codec.makeEncryptionHeader(crc32: crc32)
+
+            var output = Data(capacity: header.count + plaintext.count)
+            output.append(header)
+            for byte in plaintext {
+                output.append(codec.encryptByte(byte))
+            }
+            return output
+        }
+
+        mutating func makeEncryptionHeader(crc32: UInt32) -> Data {
             var header = [UInt8](repeating: 0, count: 12)
             if SecRandomCopyBytes(kSecRandomDefault, 11, &header) != errSecSuccess {
                 var rng = SystemRandomNumberGenerator()
@@ -1278,15 +1940,11 @@ public final class PatchZipConverter {
                 }
             }
             header[11] = UInt8((crc32 >> 24) & 0xFF)
-
-            var output = Data(capacity: 12 + plaintext.count)
+            var out = Data(capacity: 12)
             for byte in header {
-                output.append(codec.encryptByte(byte))
+                out.append(encryptByte(byte))
             }
-            for byte in plaintext {
-                output.append(codec.encryptByte(byte))
-            }
-            return output
+            return out
         }
 
         static func verifyHeaderOnly(
@@ -2115,6 +2773,25 @@ public final class PatchZipConverter {
             }
             return crc ^ 0xFFFFFFFF
         }
+    }
+
+    public static func crc32Checksum(streamFrom url: URL) throws -> (crc32: UInt32, byteCount: UInt64) {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var crc: UInt32 = 0xFFFFFFFF
+        var total: UInt64 = 0
+        while true {
+            let chunk = try handle.read(upToCount: 256 * 1024) ?? Data()
+            if chunk.isEmpty { break }
+            total += UInt64(chunk.count)
+            chunk.withUnsafeBytes { buffer in
+                guard let ptr = buffer.bindMemory(to: UInt8.self).baseAddress else { return }
+                for i in 0..<buffer.count {
+                    crc = (crc >> 8) ^ crcTable[Int((crc ^ UInt32(ptr[i])) & 0xFF)]
+                }
+            }
+        }
+        return (crc ^ 0xFFFFFFFF, total)
     }
 
     private func crc32Checksum(_ data: Data) -> UInt32 {

@@ -1,5 +1,36 @@
 import Foundation
 import UIKit
+import UniformTypeIdentifiers
+
+public enum TotoUTTypes {
+    public static var totoPackage: UTType {
+        UTType("com.totorox.toto-package") ?? UTType(filenameExtension: "toto") ?? .data
+    }
+
+    public static var patch3105Package: UTType {
+        UTType("com.totorox.patch-package") ?? UTType(filenameExtension: "3105") ?? .data
+    }
+
+    public static var zipPickerTypes: [UTType] {
+        [UTType.zip, UTType.archive]
+    }
+
+    public static var totoPickerTypes: [UTType] {
+        [totoPackage, UTType.data, UTType.content]
+    }
+
+    public static var patch3105PickerTypes: [UTType] {
+        [patch3105Package, UTType.data, UTType.item]
+    }
+
+    public static var modMergePickerTypes: [UTType] {
+        [UTType.zip, UTType.archive, totoPackage]
+    }
+
+    public static var oldModPickerTypes: [UTType] {
+        [UTType.zip, UTType.archive, patch3105Package, totoPackage, UTType.data, UTType.content]
+    }
+}
 
 /// Danh sách Bundle ID trò chơi được app chính thức hỗ trợ cho gói `.toto` chưa ký.
 public enum TotoAppWhitelist {

@@ -240,15 +240,25 @@
 "error.popup.ok" = "OK";
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
-"converter.header.title" = ".3105 ⇄ .zip 双向转换器";
-"converter.header.subtitle" = "将 .3105 解密为 .zip 或将 .zip 打包为 .3105，支持自定义文件名与密码";
+"converter.header.title" = ".zip ⇄ .3105 ⇄ .toto 互转";
+"converter.header.subtitle" = "在设备上快速实现 .zip、.3105 与 .toto 格式互转并自定义输出。";
+"converter.label.source_format" = "源文件";
+"converter.label.target_format" = "输出为";
 "converter.dir.zip_to_patch" = ".zip ➔ .3105";
 "converter.dir.patch_to_zip" = ".3105 ➔ .zip";
 "converter.badge.zip_source" = "源 .zip 文件";
 "converter.badge.3105_source" = "源 .3105 文件";
+"converter.badge.toto_source" = "源 .toto 文件";
 "converter.button.change_file" = "更换文件";
-"converter.dropzone.pick_zip" = "选择要打包为 .3105 的 .zip 文件";
-"converter.dropzone.pick_3105" = "选择要转换为 .zip 的 .3105 文件";
+"converter.dropzone.pick_zip" = "选择要转换的 .zip 文件";
+"converter.dropzone.pick_3105" = "选择要转换的 .3105 文件";
+"converter.dropzone.pick_toto" = "选择要转换的 .toto 文件";
+"converter.label.toto_author" = "作者名称 (.toto)";
+"converter.placeholder.toto_author" = "例如：Totorox";
+"converter.summary.toto_valid" = ".toto 文件包：%@ • 作者：%@ • %lld 个文件 • %@ • 目标：%@";
+"converter.summary.toto_signed" = "已签名验证";
+"converter.summary.toto_unsigned" = "本地封装包";
+"converter.summary.toto_invalid" = "无法读取 .toto 文件包（%@）";
 "converter.dropzone.subtitle" = "支持自动检测密码并免费本地校验文件结构";
 "converter.section.source_password" = "源文件解锁密码";
 "converter.badge.required" = "必填";
@@ -326,12 +336,13 @@
 "error.patch_converter.payload_decrypt_failed" = "载荷数据解密失败。";
 
 /* --- 标签 4：传说对决模组合并 UI 与引擎 --- */
-"merge.header.subtitle" = "合并多个 .zip Mod 压缩包，完整保留原版特效。";
-"merge.list.title" = "Mod 压缩包列表 (.zip)";
+"merge.header.subtitle" = "合并多个 .zip 或 .toto Mod 文件包，完整保留原版特效。";
+"merge.list.title" = "Mod 文件包列表 (.zip / .toto)";
 "merge.list.file_count" = "%lld 个文件";
-"merge.list.empty_hint" = "请选择至少 2 个英雄 .zip Mod 文件以合并为一个完整包。";
-"merge.button.add_first" = "选择 .zip Mod 文件";
-"merge.button.add_more" = "添加更多 .zip Mod 文件";
+"merge.list.empty_hint" = "请选择至少 2 个英雄 .zip 或 .toto Mod 文件以合并为一个完整包。";
+"merge.button.add_first" = "选择 Mod 文件 (.zip / .toto)";
+"merge.button.add_more" = "添加更多 Mod 文件";
+"merge.output_format.title" = "输出格式：";
 "merge.button.importing" = "正在导入 Mod 文件...";
 "merge.button.clear_all" = "清空全部";
 "merge.button.merging" = "正在合并 Mod 文件...";
@@ -654,13 +665,14 @@
 "modupdater.step1.scan_game" = "本机扫描";
 "modupdater.step1.pick_zip" = "选择 ZIP";
 "modupdater.step2.title" = "待升级的旧模组文件";
-"modupdater.step2.pick_button" = "选择旧模组（.zip 或 .3105）";
+"modupdater.step2.pick_button" = "选择旧模组（.zip、.3105 或 .toto）";
 "modupdater.step2.change" = "更换";
 "modupdater.step2.password_placeholder" = "解密密码（若 .3105 已加密）";
 "modupdater.step2.upgrade_features" = "自动补全语音、回城与专属按键";
 "modupdater.step2.inspect_btn" = "识别旧模组中的英雄与皮肤";
 "modupdater.inspect.bundles" = "保留 %lld 个 3D/音效包";
 "modupdater.step3.title" = "点击升级并导出新包";
+"modupdater.step3.output_format" = "输出格式：";
 "modupdater.step3.run_button" = "立即升级 Mod Skin";
 "modupdater.result.ready" = "新版模组导出成功！";
 "modupdater.result.overwrite_now" = "立即覆盖至游戏";

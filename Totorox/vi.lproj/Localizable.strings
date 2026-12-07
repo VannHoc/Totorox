@@ -240,15 +240,25 @@
 "error.popup.ok" = "OK";
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
-"converter.header.title" = "Chuyển đổi .3105 ⇄ .zip";
-"converter.header.subtitle" = "Giải mã, đóng gói và tùy chỉnh mật khẩu tệp xuất.";
+"converter.header.title" = "Chuyển đổi .zip ⇄ .3105 ⇄ .toto";
+"converter.header.subtitle" = "Chuyển đổi linh hoạt giữa .zip, .3105 và .toto ngay trên iPhone.";
+"converter.label.source_format" = "Tệp nguồn";
+"converter.label.target_format" = "Xuất ra";
 "converter.dir.zip_to_patch" = ".zip ➔ .3105";
 "converter.dir.patch_to_zip" = ".3105 ➔ .zip";
 "converter.badge.zip_source" = "Tệp nguồn .zip";
 "converter.badge.3105_source" = "Tệp nguồn .3105";
+"converter.badge.toto_source" = "Tệp nguồn .toto";
 "converter.button.change_file" = "Đổi tệp";
-"converter.dropzone.pick_zip" = "Chọn tệp .zip để đóng gói";
-"converter.dropzone.pick_3105" = "Chọn tệp .3105 để giải mã";
+"converter.dropzone.pick_zip" = "Chọn tệp .zip để chuyển đổi";
+"converter.dropzone.pick_3105" = "Chọn tệp .3105 để chuyển đổi";
+"converter.dropzone.pick_toto" = "Chọn tệp .toto để chuyển đổi";
+"converter.label.toto_author" = "Tên tác giả (.toto)";
+"converter.placeholder.toto_author" = "Ví dụ: Totorox";
+"converter.summary.toto_valid" = "Gói .toto: %@ • Tác giả: %@ • %lld tệp • %@ • Đích: %@";
+"converter.summary.toto_signed" = "Đã ký xác thực";
+"converter.summary.toto_unsigned" = "Gói cục bộ";
+"converter.summary.toto_invalid" = "Không thể đọc gói .toto (%@)";
 "converter.dropzone.subtitle" = "Tự động nhận diện mật khẩu & kiểm tra cấu trúc tệp.";
 "converter.section.source_password" = "Mật khẩu mở tệp nguồn";
 "converter.badge.required" = "Bắt buộc";
@@ -326,12 +336,13 @@
 "error.patch_converter.payload_decrypt_failed" = "Giải mã payload thất bại.";
 
 /* --- Tab 4: AoV Mod Merger UI & Engine --- */
-"merge.header.subtitle" = "Hợp nhất nhiều tệp mod .zip, giữ trọn vẹn hiệu ứng gốc.";
-"merge.list.title" = "Danh sách tệp Mod (.zip)";
+"merge.header.subtitle" = "Hợp nhất nhiều tệp mod (.zip/.toto), giữ trọn vẹn hiệu ứng gốc.";
+"merge.list.title" = "Danh sách tệp Mod (.zip / .toto)";
 "merge.list.file_count" = "%lld tệp";
-"merge.list.empty_hint" = "Chọn từ 2 tệp mod (.zip) trở lên để bắt đầu gộp.";
-"merge.button.add_first" = "Thêm tệp mod (.zip)";
-"merge.button.add_more" = "Thêm tệp mod (.zip)";
+"merge.list.empty_hint" = "Chọn từ 2 tệp mod (.zip hoặc .toto) trở lên để bắt đầu gộp.";
+"merge.button.add_first" = "Thêm tệp mod (.zip / .toto)";
+"merge.button.add_more" = "Thêm tệp mod";
+"merge.output_format.title" = "Định dạng xuất:";
 "merge.button.importing" = "Đang nạp tệp mod...";
 "merge.button.clear_all" = "Xóa hết";
 "merge.button.merging" = "Đang gộp tệp mod...";
@@ -654,13 +665,14 @@
 "modupdater.step1.scan_game" = "Quét trên máy";
 "modupdater.step1.pick_zip" = "Chọn ZIP";
 "modupdater.step2.title" = "File Mod Cũ Cần Update";
-"modupdater.step2.pick_button" = "Chọn tệp Mod cũ (.zip hoặc .3105)";
+"modupdater.step2.pick_button" = "Chọn tệp Mod cũ (.zip, .3105 hoặc .toto)";
 "modupdater.step2.change" = "Đổi tệp";
 "modupdater.step2.password_placeholder" = "Mật khẩu giải mã (nếu tệp .3105 có khóa)";
 "modupdater.step2.upgrade_features" = "Bổ sung đủ Âm thanh, Biến về & Nút bấm";
 "modupdater.step2.inspect_btn" = "Nhận diện Tướng & Skin trong Mod cũ";
 "modupdater.inspect.bundles" = "Giữ %lld bundle 3D/Sound";
 "modupdater.step3.title" = "Ấn Update & Xuất File Mới";
+"modupdater.step3.output_format" = "Định dạng xuất:";
 "modupdater.step3.run_button" = "Update Mod Skin Ngay";
 "modupdater.result.ready" = "Đã xuất gói Mod mới thành công!";
 "modupdater.result.overwrite_now" = "Đè vào Game ngay";

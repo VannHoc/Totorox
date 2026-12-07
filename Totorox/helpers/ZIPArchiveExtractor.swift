@@ -253,6 +253,33 @@ enum ZIPArchiveExtractor {
         return extractedFiles
     }
 
+    static func extractSingleEntry(
+        archiveURL: URL,
+        payloadOffset: UInt64,
+        compressedSize: UInt64,
+        compressionMethod: UInt16,
+        expectedSize: UInt64,
+        expectedCRC32: UInt32,
+        to destinationURL: URL
+    ) -> Bool {
+        let archive = archiveURL.standardizedFileURL
+        let dest = destinationURL.standardizedFileURL
+        let status = archive.path.withCString { archivePath in
+            dest.path.withCString { destPath in
+                browserZIPExtractEntry(
+                    archivePath,
+                    payloadOffset,
+                    compressedSize,
+                    compressionMethod,
+                    destPath,
+                    expectedSize,
+                    expectedCRC32
+                )
+            }
+        }
+        return status == 0
+    }
+
     private static let maximumCentralDirectoryBytes: UInt64 = 64 * 1_024 * 1_024
 
     private static func readEntriesForFlatExtraction(

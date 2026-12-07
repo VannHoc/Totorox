@@ -28,6 +28,22 @@ public struct CachedResourcesSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+public enum ModUpdaterOutputFormat: String, CaseIterable, Identifiable, Sendable {
+    case zip
+    case patch3105 = "3105"
+    case toto
+
+    public var id: String { rawValue }
+    public var fileExtension: String { rawValue }
+    public var badgeTitle: String {
+        switch self {
+        case .zip: return ".ZIP"
+        case .patch3105: return ".3105"
+        case .toto: return ".TOTO"
+        }
+    }
+}
+
 public struct UpdatedModOutput: Equatable, Sendable {
     public let outputURL: URL
     public let fileName: String
@@ -726,8 +742,14 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             )
         }
 
-        // Bóc tự động nếu là `.zip` bọc ngoài (chứa `Resources.zip` bên trong)
-        let effectiveZipURL = try AovModMergerEngine.unwrapNestedModArchiveIfNeeded(at: oldModURL, into: workDir)
+        // Bóc tự động nếu là `.toto` hoặc `.zip` bọc ngoài (chứa `Resources.zip` bên trong)
+        let isTotoMagic = magic.count >= TotoConstants.magic.count && magic.prefix(TotoConstants.magic.count) == TotoConstants.magic
+        let effectiveZipURL: URL
+        if isTotoMagic || oldModURL.pathExtension.lowercased() == "toto" {
+            effectiveZipURL = try AovModMergerEngine.materializeTotoAsStoredZip(at: oldModURL, into: workDir)
+        } else {
+            effectiveZipURL = try AovModMergerEngine.unwrapNestedModArchiveIfNeeded(at: oldModURL, into: workDir)
+        }
         let headers = try PatchZipConverter.shared.readZipArchiveHeaders(from: effectiveZipURL)
         guard !headers.isEmpty else {
             throw AovModUpdaterError.invalidOldModArchive(
@@ -853,6 +875,8 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         oldModURL: URL,
         inputPassword: String?,
         upgradeMissingFeatures: Bool,
+        outputFormat: ModUpdaterOutputFormat = .zip,
+        totoAuthor: String = "Totorox",
         gateID: String? = nil,
         progress: @escaping @Sendable (String, Double) -> Void
     ) async throws -> UpdatedModOutput {
@@ -876,10 +900,14 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         var optsDict: [String: Any] = [
             "upgrade_missing_features": upgradeMissingFeatures,
             "preserve_custom_assetbundles": true,
-            "output_format": "zip",
+            "output_format": outputFormat.rawValue,
         ]
         if let pw = inputPassword?.trimmingCharacters(in: .whitespacesAndNewlines), !pw.isEmpty {
             optsDict["input_password"] = pw
+        }
+        let cleanAuthor = totoAuthor.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanAuthor.isEmpty {
+            optsDict["toto_author"] = cleanAuthor
         }
         let optsData = try JSONSerialization.data(withJSONObject: optsDict, options: [])
         let optsJSON = String(data: optsData, encoding: .utf8) ?? "{}"
@@ -937,19 +965,26 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         let outDir = try outputDirectoryURL()
         Self.pruneOldOutputs(in: outDir)
 
-        let safeName = (response.filename as NSString).lastPathComponent
-        let finalURL = outDir.appendingPathComponent(safeName.isEmpty ? "Updated_Mod.zip" : safeName)
+        let rawSafeName = (response.filename as NSString).lastPathComponent
+        let baseName = rawSafeName.isEmpty ? "Updated_Mod.\(outputFormat.fileExtension)" : rawSafeName
+        let stemName = URL(fileURLWithPath: baseName).deletingPathExtension().lastPathComponent
+        let finalFileName = outputFormat == .toto
+            ? "\(stemName.isEmpty ? "Updated_Mod" : stemName).toto"
+            : baseName
+        let finalURL = outDir.appendingPathComponent(finalFileName)
         if FileManager.default.fileExists(atPath: finalURL.path) {
             try? FileManager.default.removeItem(at: finalURL)
         }
 
         let repackRels = response.clientRepackBundlePaths ?? []
         let targetVer = response.targetGameVersion ?? snapshot.meta.gameVersion
+        let serverReturnedToto = (response.outputFormat?.lowercased() == "toto")
+            || rawSafeName.lowercased().hasSuffix(".toto")
 
         if !repackRels.isEmpty,
            let localZipURL = slice.unwrappedZipURL,
            !slice.localHeavyHeadersByRelLower.isEmpty {
-            // Ghép luồng không giải nén: toàn bộ entry từ `serverZipURL` + các `.assetbundle`/`.bnk` tùy biến trên máy
+            // Ghép luồng O(1) RAM: toàn bộ entry từ `serverZipURL` + các `.assetbundle`/`.bnk` tùy biến trên máy
             try await Task.detached(priority: .userInitiated) {
                 let hasScope = oldModURL.startAccessingSecurityScopedResource()
                 defer {
@@ -963,23 +998,52 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                 let localHandle = try FileHandle(forReadingFrom: localZipURL)
                 defer { try? localHandle.close() }
 
-                let writer = try PatchZipConverter.ZipArchiveWriter(destinationURL: finalURL)
-                defer { writer.cancel() }
+                let zipWriter: PatchZipConverter.ZipArchiveWriter? = outputFormat == .toto
+                    ? nil
+                    : try PatchZipConverter.ZipArchiveWriter(destinationURL: finalURL)
+                let totoWriter: TotoPackageWriter? = outputFormat == .toto
+                    ? try TotoPackageWriter(
+                        destinationURL: finalURL,
+                        options: TotoPackageWriter.Options(
+                            name: stemName.isEmpty ? "Updated Mod" : stemName,
+                            author: cleanAuthor.isEmpty ? "Totorox" : cleanAuthor,
+                            bundleIDs: ["com.garena.game.kgvn"],
+                            rootAnchor: .documents,
+                            installMode: .mergeOverwrite,
+                            backupBeforeWrite: true,
+                            minAppVersion: targetVer,
+                            appKind: "aov"
+                        )
+                    )
+                    : nil
+                defer {
+                    zipWriter?.cancel()
+                    totoWriter?.cancel()
+                }
 
                 var writtenLower = Set<String>()
                 for sPath in serverHeaders.keys.sorted() {
                     guard !AovModMergerEngine.isForbiddenTauntResourcePath(sPath) else { continue }
                     guard let sh = serverHeaders[sPath] else { continue }
                     writtenLower.insert(sPath.lowercased())
-                    try writer.copyRawEntry(
-                        destinationPath: sPath,
-                        from: serverHandle,
-                        payloadOffset: sh.payloadOffset,
-                        compressedSize: sh.compressedSize,
-                        uncompressedSize: sh.uncompressedSize,
-                        compressionMethod: sh.compressionMethod,
-                        crc32: sh.crc32
-                    )
+                    if let zw = zipWriter {
+                        try zw.copyRawEntry(
+                            destinationPath: sPath,
+                            from: serverHandle,
+                            payloadOffset: sh.payloadOffset,
+                            compressedSize: sh.compressedSize,
+                            uncompressedSize: sh.uncompressedSize,
+                            compressionMethod: sh.compressionMethod,
+                            crc32: sh.crc32
+                        )
+                    } else if let tw = totoWriter {
+                        try tw.addZipEntry(
+                            path: sPath,
+                            header: sh,
+                            from: serverHandle,
+                            archiveURL: serverZipURL
+                        )
+                    }
                 }
 
                 for rel in repackRels {
@@ -991,19 +1055,40 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                         continue
                     }
                     writtenLower.insert(destArc.lowercased())
-                    try writer.copyRawEntry(
-                        destinationPath: destArc,
-                        from: localHandle,
-                        payloadOffset: lh.payloadOffset,
-                        compressedSize: lh.compressedSize,
-                        uncompressedSize: lh.uncompressedSize,
-                        compressionMethod: lh.compressionMethod,
-                        crc32: lh.crc32
-                    )
+                    if let zw = zipWriter {
+                        try zw.copyRawEntry(
+                            destinationPath: destArc,
+                            from: localHandle,
+                            payloadOffset: lh.payloadOffset,
+                            compressedSize: lh.compressedSize,
+                            uncompressedSize: lh.uncompressedSize,
+                            compressionMethod: lh.compressionMethod,
+                            crc32: lh.crc32
+                        )
+                    } else if let tw = totoWriter {
+                        try tw.addZipEntry(
+                            path: destArc,
+                            header: lh,
+                            from: localHandle,
+                            archiveURL: localZipURL
+                        )
+                    }
                 }
 
-                try writer.finish()
+                if let zw = zipWriter {
+                    try zw.finish()
+                } else if let tw = totoWriter {
+                    _ = try tw.finish()
+                }
             }.value
+        } else if outputFormat == .toto && !serverReturnedToto {
+            try await PatchZipConverter.shared.convertZipToToto(
+                zipURL: serverZipURL,
+                destinationTotoURL: finalURL,
+                customName: stemName.isEmpty ? "Updated Mod" : stemName,
+                customAuthor: cleanAuthor.isEmpty ? "Totorox" : cleanAuthor,
+                bundleIDs: ["com.garena.game.kgvn"]
+            )
         } else {
             try FileManager.default.moveItem(at: serverZipURL, to: finalURL)
         }
