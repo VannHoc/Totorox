@@ -651,7 +651,7 @@ struct CommunityView: View {
                             .background(NeoStyle.accent.opacity(0.18))
                             .clipShape(bubbleShape)
                             .overlay(
-                                bubbleShape.strokeBorder(NeoStyle.borderColor, lineWidth: 1.5)
+                                bubbleShape.stroke(NeoStyle.borderColor, lineWidth: 1.5)
                             )
 
                         if row.isLastInGroup {
@@ -694,7 +694,7 @@ struct CommunityView: View {
                             .background(TotoroxTheme.cardBackground)
                             .clipShape(bubbleShape)
                             .overlay(
-                                bubbleShape.strokeBorder(NeoStyle.borderColor, lineWidth: 1.5)
+                                bubbleShape.stroke(NeoStyle.borderColor, lineWidth: 1.5)
                             )
 
                         if row.isLastInGroup {
