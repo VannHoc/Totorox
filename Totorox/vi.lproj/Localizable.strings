@@ -9,19 +9,8 @@
 "common.ok" = "OK";
 "common.cancel" = "Hủy";
 "common.delete" = "Xóa";
-"common.clear" = "Xóa";
-"common.failed" = "Thất bại";
-"common.version" = "Phiên bản %@";
-"common.device" = "Thiết bị";
-"common.reboot" = "Khởi động lại";
-"common.next" = "Tiếp theo";
 "common.back" = "Quay lại";
-"common.finish" = "Hoàn thành";
-"common.search" = "Tìm kiếm";
 "common.notice" = "Thông báo";
-"common.success" = "Thành công";
-"common.error" = "Lỗi";
-"common.files_count" = "%lld tệp";
 "common.items_count" = "%lld mục";
 "common.loading" = "Đang tải...";
 
@@ -34,36 +23,11 @@
 
 /* --- Tab 1: Overwrite File (Đè file) --- */
 "overwrite.target_app" = "Ứng dụng mục tiêu";
-"overwrite.selected_badge" = "Đã chọn";
-"overwrite.change_app" = "Đổi ứng dụng";
-"overwrite.select_installed_app" = "Chọn ứng dụng đã cài đặt";
-"overwrite.search_or_enter_bundle" = "Hoặc nhập Bundle ID (ví dụ: com.garena.game.kgvn)";
-"overwrite.find_btn" = "Tìm";
 "overwrite.not_found_bundle" = "Không tìm thấy ứng dụng có Bundle ID: %@";
-"overwrite.destination_folder" = "Thư mục đích";
-"overwrite.change_folder" = "Đổi";
 "overwrite.custom_folder_sheet_title" = "Chọn Thư mục đích";
-"overwrite.choose_preset_or_enter" = "Chọn thư mục có sẵn hoặc nhập đường dẫn con:";
-"overwrite.or_custom_path" = "Hoặc nhập đường dẫn tùy chỉnh:";
-"overwrite.custom_path_placeholder" = "Ví dụ: Library/Caches/MyData";
-"overwrite.apply_folder" = "Áp dụng Thư mục đích";
-"overwrite.patch_package" = "Gói tệp bản vá (.zip / .3105)";
-"overwrite.password_protected" = "Có mật khẩu";
-"overwrite.password_label" = "Khóa";
-"overwrite.password_input_placeholder" = "Nhập mật khẩu giải nén";
-"overwrite.password_prompt_note" = "Gói bản vá này yêu cầu mật khẩu để giải mã nội dung. Vui lòng nhập mật khẩu để tiếp tục đè file vào container.";
-"overwrite.choose_different_file" = "Chọn tệp khác";
-"overwrite.choose_patch_file" = "Chọn tệp bản vá (.zip hoặc .3105)";
-"overwrite.executing_progress" = "Đang thực thi đè file...";
-"overwrite.execute_btn" = "Thực thi Đè File vào Container";
-"overwrite.select_app_modal_title" = "Chọn Ứng Dụng Đích";
-"overwrite.scanning_apps" = "Đang quét danh sách ứng dụng...";
-"overwrite.no_app_matching" = "Không tìm thấy ứng dụng phù hợp";
 "overwrite.search_apps_placeholder" = "Tìm kiếm ứng dụng hoặc bundle id...";
-"overwrite.error_no_container" = "Không thể tìm thấy Container của ứng dụng. Hãy đảm bảo bạn đã mở ứng dụng ít nhất 1 lần.";
 "overwrite.error_invalid_archive" = "Tệp bản vá không hợp lệ hoặc đã bị lỗi cấu trúc.";
 "overwrite.error_wrong_password" = "Mật khẩu giải mã không chính xác.";
-"overwrite.success_message" = "Đã thực thi đè file vào container thành công!";
 
 /* --- Tab 2: Folder Explorer (Thư mục) --- */
 "folders.nav_back" = "Lùi";
@@ -74,36 +38,15 @@
 "folders.sort.name_desc" = "Tên (Z → A)";
 "folders.sort.user_apps_first" = "Ứng dụng ngoài trước";
 "folders.sort.date_desc" = "Ngày sửa đổi (Mới nhất)";
-"folders.search_placeholder" = "Tìm kiếm thư mục hoặc tệp...";
-"folders.empty_directory" = "Thư mục trống";
 "folders.loading_content" = "Đang tải nội dung...";
 "folders.summary_status" = "%lld mục (%lld tệp, %lld thư mục)";
 "folders.folder_type" = "Thư mục";
-"folders.file_type" = "Tệp";
 "folders.action_delete" = "Xóa";
-"folders.action_copy" = "Sao chép";
-"folders.action_paste" = "Dán";
 "folders.action_share" = "Chia sẻ";
 "folders.delete_confirm_title" = "Xác nhận xóa";
 "folders.delete_confirm_message" = "Thao tác này sẽ xóa '%@' và không thể hoàn tác.";
 
 /* --- Tab 3: Patch Converter (Bộ chuyển đổi) --- */
-"patch.header_title" = "Bộ Chuyển Đổi Hai Chiều";
-"patch.header_subtitle" = "Giải mã .3105 xuất sang .zip hoặc đóng gói .zip thành .3105";
-"patch.direction.zip_to_patch" = "ZIP ➔ .3105";
-"patch.direction.patch_to_zip" = ".3105 ➔ ZIP";
-"patch.source_file" = "Tệp nguồn";
-"patch.choose_source" = "Chọn tệp nguồn";
-"patch.change_source" = "Chọn tệp khác";
-"patch.password_title" = "Mật khẩu mã hóa / giải mã";
-"patch.password_placeholder" = "Mật khẩu (tùy chọn với ZIP, bắt buộc nếu 3105 có pass)";
-"patch.convert_btn" = "Bắt đầu chuyển đổi";
-"patch.converting" = "Đang thực hiện chuyển đổi...";
-"patch.success_title" = "Chuyển đổi thành công!";
-"patch.save_or_share" = "Lưu / Chia sẻ tệp";
-"patch.history_title" = "Lịch sử chuyển đổi";
-"patch.history_clear" = "Xóa lịch sử";
-"patch.history_empty" = "Chưa có lịch sử chuyển đổi";
 "patch.error.unsupported_format" = "Định dạng gói patch không được hỗ trợ.";
 "patch.error.unsupported_version" = "Phiên bản gói patch không được hỗ trợ.";
 "patch.error.password_or_corrupt" = "Mật khẩu không đúng hoặc gói đã bị hỏng.";
@@ -127,22 +70,6 @@
 "patch.error.invalid_import_link" = "Liên kết nhập không hợp lệ.";
 "patch.error.remote_import" = "Không thể tải gói patch từ xa.";
 
-/* --- Tab 4: Merge Files (Gộp file) --- */
-"merge.header_title" = "Gộp File Mod Liên Quân";
-"merge.header_subtitle" = "Tính năng độc quyền phát triển bởi VannHoc";
-"merge.intro_desc" = "Hợp nhất thông minh từ 2 gói mod (.zip) Liên Quân Mobile trở lên thành 1 tệp .zip duy nhất theo ánh xạ chuẩn Resources/..., giữ trọn vẹn hiệu ứng biến về, tế đàn, âm thanh và thông báo hạ của tất cả các tướng.";
-"merge.mod_list_title" = "Danh sách tệp Mod (.zip)";
-"merge.add_mods_btn" = "Chọn từ 2 tệp .zip mod tướng khác nhau trở lên";
-"merge.clear_all" = "Xóa hết";
-"merge.start_btn" = "Bắt đầu Gộp File Mod (%lld tệp)";
-"merge.merging_progress" = "Đang giải mã & hợp nhất nhị phân...";
-"merge.success_title" = "Đã gộp thành công!";
-"merge.view_steps_btn" = "Xem chi tiết quá trình hợp nhất (%lld bước)";
-"merge.send_to_overwrite_tab" = "Đưa sang tab Đè file (Liên Quân)";
-"merge.save_or_share" = "Lưu / Chia sẻ tệp .zip";
-"merge.error_min_two" = "Vui lòng chọn tối thiểu từ 2 tệp mod .zip trở lên để gộp.";
-"merge.duplicate_skipped" = "Tệp trùng lặp '%@' đã được bỏ qua.";
-
 /* --- Windows Conflict Modal --- */
 "conflict.title_file_exists" = "Trùng lặp tệp";
 "conflict.title_type_conflict" = "Xung đột tệp & thư mục";
@@ -160,7 +87,6 @@
 "settings.title" = "Cài đặt";
 "settings.tab_app" = "Ứng dụng";
 "settings.tab_account" = "Tài khoản";
-"settings.banner_app_badge" = "Phiên bản %@ (%@)";
 "settings.section_language" = "NGÔN NGỮ";
 "settings.section_project" = "THÔNG SỐ ỨNG DỤNG";
 "settings.founder_label" = "Người sáng lập";
@@ -183,15 +109,7 @@
 "logs.title" = "Nhật ký hệ thống";
 "logs.empty_title" = "Không có nhật ký";
 "logs.empty_message" = "Các sự kiện chính và lỗi hệ thống (nếu có) sẽ hiển thị ngắn gọn tại đây.";
-"logs.copy_all" = "Sao chép tất cả";
-"logs.copied" = "Đã sao chép vào bộ nhớ tạm";
 "logs.count_fmt" = "%lld sự kiện gần nhất";
-
-/* --- Updates & Onboarding --- */
-"update.title" = "Có bản cập nhật";
-"update.message" = "Totorox %@ đã có trên GitHub.";
-"update.agree" = "Cập nhật";
-"update.dismiss" = "Để sau";
 
 /* --- Onboarding --- */
 "onboarding.language_title" = "Chọn ngôn ngữ";
@@ -199,7 +117,7 @@
 "onboarding.versions_title" = "Hỗ trợ iOS";
 "onboarding.versions_subtitle" = "Các phiên bản đã kiểm chứng tương thích.";
 "onboarding.full" = "Full";
-"onboarding.versions_footer" = "Yêu cầu chứng chỉ hợp lệ (chưa thu hồi) để hoạt động ổn định.";
+"onboarding.versions_footer" = "Yêu cầu chứng chỉ hợp lệ để hoạt động ổn định.";
 "onboarding.continue" = "Tiếp tục";
 "onboarding.get_started" = "Bắt đầu";
 
@@ -216,34 +134,12 @@
 "logs.share" = "Chia sẻ";
 "accessibility.log_entry" = "Dòng log %lld: %@";
 
-/* --- Server endpoint --- */
-"server.config_btn" = "Cấu hình máy chủ";
-"server.config_hint" = "Địa chỉ backend Totorox. Dấu \"/\" thừa ở cuối sẽ tự động bị cắt bỏ.";
-"server.config_placeholder" = "https://ten-mien-cua-ban.com";
-"server.config_save" = "Lưu máy chủ";
-"server.config_reset" = "Khôi phục máy chủ mặc định";
-"server.config_saved" = "Đã lưu máy chủ mới.";
-"server.config_invalid" = "URL không hợp lệ. Ví dụ: https://ten-mien-cua-ban.com";
-
 /* --- Activation & License Settings --- */
 "activation.device_udid" = "Mã thiết bị (UDID)";
 "activation.copied_udid" = "Đã sao chép UDID";
-"activation.buy_telegram_title" = "Kênh Telegram mua & bảo hành Key";
-"activation.buy_telegram_subtitle" = "Liên hệ để nhận key và hỗ trợ";
-"settings.section_license" = "BẢN QUYỀN & THIẾT BỊ";
-"settings.license_key_label" = "License Key";
-"settings.license_copied_key" = "Đã sao chép Key";
-"settings.license_status_active" = "Đã kích hoạt";
-"settings.license_status_unlicensed" = "Chưa kích hoạt";
 "settings.license_expires_label" = "Hạn sử dụng";
-"settings.license_lifetime" = "Không giới hạn";
 "settings.license_remaining_label" = "Số lượt còn lại";
-"settings.license_unlimited" = "Không giới hạn";
 "settings.license_refresh_btn" = "Kiểm tra lại Key";
-"settings.license_switch_btn" = "Đổi / Nhập License Key";
-"settings.license_switch_confirm_title" = "Đổi License Key?";
-"settings.license_switch_confirm_msg" = "Key hiện tại sẽ được đăng xuất khỏi máy để mở lại màn hình nhập License Key.";
-"settings.license_switch_confirm_action" = "Mở màn hình nhập Key";
 "settings.udid_verified_profile" = "UDID phần cứng thật (Đã xác minh qua Apple OTA)";
 "udid.verify.title" = "Chưa xác minh UDID thiết bị";
 "udid.verify.subtitle" = "Cần xác minh UDID phần cứng thật qua Safari để nạp mã kích hoạt và bảo vệ tài khoản.";
@@ -297,9 +193,7 @@
 "activation.web_store_subtitle" = "Mua gói tự động nhanh chóng 24/7";
 "activation.buy_support_title" = "Telegram hỗ trợ";
 "activation.buy_support_subtitle" = "Liên hệ mua key nếu web lỗi hoặc cần hỗ trợ";
-"server.config_title" = "Cấu hình Máy chủ";
 "search.default_placeholder" = "Tìm kiếm...";
-"settings.founder_subtitle" = "Phạm Văn Học";
 "auth.mode_login" = "Đăng nhập";
 "auth.mode_register" = "Đăng ký";
 "auth.title_login" = "Đăng nhập Totorox";
@@ -330,14 +224,9 @@
 /* --- API Service Errors --- */
 "api.error.invalid_configuration" = "Cấu hình địa chỉ máy chủ không hợp lệ.";
 "api.error.payload_too_large" = "Tệp tải lên vượt quá giới hạn dung lượng cho phép của máy chủ.";
-"api.error.server_rejected_detail" = "Máy chủ từ chối (%lld): %@";
 "api.error.unauthorized" = "Phiên đăng nhập đã hết hạn hoặc tài khoản đã đăng nhập trên thiết bị khác. Vui lòng đăng nhập lại.";
 "api.error.forbidden_plan" = "Tài khoản chưa có gói hoạt động hoặc đã hết hạn / hết lượt sử dụng. Vui lòng nạp mã kích hoạt.";
-"api.error.rate_limited" = "Bạn thao tác quá nhanh hoặc đã chạm ngưỡng bảo vệ hôm nay. Vui lòng thử lại sau.";
-"api.error.server_rejected" = "Máy chủ trả về mã lỗi HTTP %lld.";
 "api.error.invalid_response" = "Phản hồi từ máy chủ không hợp lệ.";
-"api.error.transport" = "Lỗi kết nối mạng: %@";
-"api.error.io_failure" = "Lỗi đọc/ghi dữ liệu: %@";
 "api.error.server_not_configured" = "Chưa cấu hình địa chỉ máy chủ. Nhấn 3 lần vào logo Totoro để nhập URL máy chủ.";
 "api.error.timeout" = "Quá thời gian chờ phản hồi từ máy chủ. Vui lòng kiểm tra mạng và thử lại.";
 "api.error.offline" = "Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi hoặc 4G/5G.";
@@ -380,7 +269,6 @@
 "converter.summary.zip_wrong_unlock_preview" = "Mật khẩu ZIP chưa đúng hoặc không đọc được danh sách tệp bên trong";
 "converter.summary.zip_too_large" = "Tệp ZIP quá lớn để xem trước nhanh (vượt giới hạn 3.6 GB)";
 "converter.summary.zip_valid" = "ZIP hợp lệ (%lld tệp) • Đích nhận diện: %@";
-"converter.summary.zip_standard" = "Tệp ZIP hợp lệ";
 "converter.summary.zip_empty" = "Tệp ZIP trống (không chứa dữ liệu hợp lệ)";
 "converter.summary.zip_invalid" = "Tệp ZIP không hợp lệ hoặc bị hỏng (%@)";
 "converter.summary.zip_unsupported_compression" = "Tệp ZIP sử dụng phương thức nén/mã hóa không được hỗ trợ (ví dụ WinZip AES)";
@@ -438,14 +326,10 @@
 "error.patch_converter.payload_decrypt_failed" = "Giải mã payload thất bại.";
 
 /* --- Tab 4: AoV Mod Merger UI & Engine --- */
-"merge.header.title" = "Gộp File Mod Liên Quân";
-"merge.header.credit" = "Công cụ gộp mod thông minh";
-"merge.header.subcredit" = "Độc quyền phát triển bởi VannHoc";
 "merge.header.subtitle" = "Hợp nhất nhiều tệp mod .zip, giữ trọn vẹn hiệu ứng gốc.";
 "merge.list.title" = "Danh sách tệp Mod (.zip)";
 "merge.list.file_count" = "%lld tệp";
 "merge.list.empty_hint" = "Chọn từ 2 tệp mod (.zip) trở lên để bắt đầu gộp.";
-"merge.list.multi_hint" = "Mẹo: Trong trình chọn tệp, bấm ••• → Chọn để chọn nhiều tệp cùng lúc, hoặc bấm Thêm nhiều lần.";
 "merge.button.add_first" = "Thêm tệp mod (.zip)";
 "merge.button.add_more" = "Thêm tệp mod (.zip)";
 "merge.button.importing" = "Đang nạp tệp mod...";
@@ -476,7 +360,6 @@
 "merge.history.send_action" = "Đè file";
 "merge.history.share_action" = "Chia sẻ / Lưu tệp .zip";
 "merge.history.sources_more" = "%@ (+%lld mod khác)";
-"merge.alert.unsupported_zip" = "Chỉ hỗ trợ file mod định dạng .zip. Đã bỏ qua: %@";
 "merge.alert.invalid_mods_skipped" = "Không thể thêm %lld tệp không hợp lệ:\n%@";
 "merge.badge.generic" = "Mod Liên Quân";
 "merge.badge.hero" = "Tướng #%lld";
@@ -497,7 +380,6 @@
 "merge.error.empty_zip" = "Tệp ZIP '%@' trống, không chứa dữ liệu nào.";
 "merge.error.encrypted_zip" = "Tệp ZIP '%@' có mật khẩu; tính năng Gộp Mod chưa hỗ trợ ZIP đặt mật khẩu.";
 "merge.error.invalid_server_response" = "Phản hồi kế hoạch gộp từ máy chủ không hợp lệ.";
-"merge.error.server_prefix" = "Lỗi gộp từ máy chủ: %@";
 "merge.error.size_limit" = "Dung lượng gộp dự kiến vượt quá giới hạn 3.6 GB.";
 "merge.error.build_config" = "Không thể đóng gói dữ liệu cấu hình gửi lên máy chủ.";
 "merge.error.open_source_mod" = "Không thể mở tệp nguồn mod '%@' để đọc dữ liệu.";
@@ -510,16 +392,16 @@
 "overwrite.alert.password_placeholder" = "Nhập mật khẩu giải mã";
 "overwrite.alert.password_confirm" = "Xác nhận & Đè file";
 "overwrite.alert.password_message" = "Gói bản vá này được bảo vệ bằng mật khẩu. Nhập mật khẩu để giải nén và đè vào container.";
-"overwrite.target_app.title" = "1. Ứng dụng mục tiêu";
+"overwrite.target_app.title" = "1. Mục tiêu";
 "overwrite.target_app.selected" = "Đã chọn";
 "overwrite.target_app.change" = "Đổi app";
-"overwrite.target_app.choose_installed" = "Chọn từ ứng dụng đã cài đặt";
-"overwrite.target_app.bundle_placeholder" = "Nhập Bundle ID (vd: com.garena.game.kgvn)";
+"overwrite.target_app.choose_installed" = "Chọn ứng dụng";
+"overwrite.target_app.bundle_placeholder" = "Nhập Bundle ID";
 "overwrite.target_app.find" = "Tìm";
-"overwrite.dest_folder.title" = "2. Thư mục đích trong Container";
+"overwrite.dest_folder.title" = "2. Thư mục đích";
 "overwrite.dest_folder.change" = "Chọn thư mục";
 "overwrite.dest_folder.app_container_placeholder" = "Container/%@";
-"overwrite.patch.title" = "3. Gói Mod / Bản vá (.zip / .3105)";
+"overwrite.patch.title" = "3. Chọn file";
 "overwrite.patch.has_password" = "Có mật khẩu";
 "overwrite.patch.locked_badge" = "Khóa";
 "overwrite.patch.valid_format" = "Định dạng hợp lệ";
@@ -527,7 +409,7 @@
 "overwrite.patch.password_optional_placeholder" = "Mật khẩu (tùy chọn nếu gói có khóa)";
 "overwrite.patch.password_hint" = "Tệp này yêu cầu mật khẩu giải mã khi thực thi đè file.";
 "overwrite.patch.change_file" = "Chọn tệp khác";
-"overwrite.patch.choose_file" = "Chọn file Mod (.zip hoặc .3105)";
+"overwrite.patch.choose_file" = "Chọn .toto / .zip / .3105";
 "overwrite.execute.running" = "Đang phân tích & đè file vào Container...";
 "overwrite.execute.button" = "Thực thi Đè file";
 "overwrite.apps_sheet.title" = "Chọn ứng dụng mục tiêu";
@@ -565,7 +447,6 @@
 /* --- Tab 2: Folder Explorer --- */
 "folders.quick.documents" = "Thư mục Documents";
 "folders.quick.containers" = "Thư mục Containers (AppData)";
-"folders.quick.tmp" = "Thư mục Tạm (Tmp)";
 "folders.search_in_folder" = "Tìm kiếm trong thư mục này...";
 "folders.empty_or_unreadable" = "Thư mục trống";
 "folders.permission_denied" = "Không thể đọc thư mục này (bị từ chối quyền). Kéo xuống để thử lại.";
@@ -576,7 +457,6 @@
 "folders.rename.placeholder" = "Tên mới";
 "folders.rename.save_btn" = "Lưu";
 "folders.delete_forever_btn" = "Xóa vĩnh viễn";
-"folders.error.cannot_perform" = "Không thể thực hiện";
 "folders.extract.title" = "Giải nén tệp: %@";
 "folders.extract.here" = "Giải nén tại đây (Extract Here)";
 "folders.extract.into_new_folder" = "Giải nén vào thư mục mới";
@@ -667,24 +547,11 @@
 "error.filemanager.cannot_extract" = "Không thể giải nén tệp ZIP.";
 "error.fileio.invalid_destination" = "Đường dẫn đích không hợp lệ hoặc vượt ra ngoài thư mục mục tiêu.";
 
-/* --- Tầng 4: worse_query (dự phòng cấp quyền) --- */
-"settings.worse_query_label" = "Tầng 4: worse_query";
-"settings.worse_query_ready" = "Sẵn sàng (dự phòng cho iOS 26+)";
-"settings.worse_query_not_needed" = "Chỉ dùng trên iOS 26+";
-"settings.worse_query_disabled" = "Đã tắt";
-"settings.worse_query_api_missing" = "iOS này không hỗ trợ";
-"settings.worse_query_missing_group" = "Thiếu App Group trong chữ ký";
-
 /* --- Giao diện Sáng / Tối & Kho Mod Trực Tuyến --- */
 "tab.mods" = "Kho Mod";
-"settings.section_appearance" = "CHẾ ĐỘ GIAO DIỆN";
 "settings.theme_light" = "Giao diện Sáng";
 "settings.theme_dark" = "Giao diện Tối";
-
-"modstore.header.title" = "Kho Mod Skin Liên Quân";
-"modstore.header.credit" = "Kho mod chuẩn Resources/ • Cài đặt 1 chạm";
 "modstore.header.subtitle" = "Tải trực tiếp gói mod skin, nút bấm và hiệu ứng đã chuẩn hóa Resources/ ngay trong ứng dụng, chuyển thẳng sang Đè file hoặc Gộp file.";
-"modstore.header.quota_short" = "Tải mới: 1 lượt • Đã lưu: Miễn phí";
 "modstore.badge.total_mods" = "%lld bản mod";
 "modstore.badge.cached_count" = "%lld đã lưu";
 "modstore.search.placeholder" = "Tìm tên tướng, tên skin, #ID...";
@@ -699,8 +566,6 @@
 "modstore.sort.popular" = "Tải nhiều nhất";
 "modstore.sort.name_asc" = "Tên (A → Z)";
 "modstore.sort.size_asc" = "Dung lượng nhẹ nhất";
-"modstore.select_guide" = "Chọn 1 gói để Đè file hoặc từ 2 gói để Gộp file";
-"modstore.showing_count" = "%lld mục";
 "modstore.loading" = "Đang tải danh sách Kho Mod...";
 "modstore.retry" = "Thử tải lại";
 "modstore.empty" = "Chưa có gói mod nào phù hợp bộ lọc.";
@@ -729,24 +594,19 @@
 "modstore.action.download_merge" = "Tải & Gộp %lld gói Mod";
 "modstore.action.cached_merge" = "Gửi %lld gói đã lưu sang Gộp file";
 "modstore.error.invalid_zip" = "Tệp tải về không phải gói nén .zip hợp lệ.";
+"modstore.error.invalid_toto" = "Tệp tải về không phải gói .toto hợp lệ.";
+"modstore.error.toto_merge_unsupported" = "Gói bản quyền .toto chỉ hỗ trợ Đè file trực tiếp, không thể gộp chung như file .zip.";
 "modstore.error.checksum_mismatch" = "Tệp tải về không khớp mã kiểm tra SHA-256 từ máy chủ. Vui lòng thử tải lại.";
 
 /* --- Thư mục Tệp (Document Picker) & Tiến trình Đè file --- */
-"folders.quick.open_files_folder" = "Mở thư mục từ Tệp (Files)...";
-"folders.quick.saved_folders_section" = "Thư mục đã mở từ Tệp";
-"folders.quick.clear_saved_folders" = "Xóa danh sách thư mục đã lưu";
 "folders.task.cancelling" = "Đang hủy...";
 "folders.error.task_already_running" = "Đang có một tác vụ tệp khác đang chạy. Vui lòng đợi hoàn tất hoặc bấm Hủy.";
-"overwrite.target_app.choose_files_folder" = "Chọn thư mục từ Tệp (Files)";
-"overwrite.target_app.change_files_folder" = "Đổi thư mục Tệp";
-"overwrite.target_app.files_folder_badge" = "Thư mục do bạn cấp quyền qua Tệp (Files)";
 "overwrite.progress.extracting" = "Đang giải nén gói tệp...";
 "overwrite.progress.planning" = "Đang lập kế hoạch ánh xạ tệp...";
 "overwrite.progress.writing" = "Đang ghi đè tệp vào thư mục đích...";
 
 /* --- Lịch sử ghi đè & Khôi phục dữ liệu (Auto-Backup & Rollback) --- */
-"overwrite.backup.history_title" = "Lịch sử ghi đè & Khôi phục";
-"overwrite.backup.history_hint" = "Tự động sao lưu tệp gốc trước mỗi lần đè. Chạm vào một phiên để kiểm tra tên tệp hoặc khôi phục về trước khi đè.";
+"overwrite.backup.history_title" = "Lịch sử ghi đè";
 "overwrite.backup.clear_all" = "Xóa tất cả";
 "overwrite.backup.clear_all_title" = "Xóa toàn bộ lịch sử sao lưu?";
 "overwrite.backup.clear_all_message" = "Các bản sao lưu dữ liệu gốc trước khi đè sẽ bị xóa khỏi bộ nhớ máy để giải phóng dung lượng.";
@@ -754,14 +614,8 @@
 "overwrite.backup.badge_restored" = "Đã khôi phục";
 "overwrite.backup.session_meta" = "%lld tệp (%lld đè gốc • %lld thêm mới) • %@";
 "overwrite.backup.detail_title" = "Chi tiết tệp đã ghi đè";
-"overwrite.backup.detail_summary" = "Thư mục %@ • %lld tệp đè gốc • %lld tệp mới • Sao lưu %@";
-"overwrite.backup.search_placeholder" = "Tìm tên tệp hoặc đường dẫn đã đè...";
-"overwrite.backup.filter_all" = "Tất cả (%lld)";
 "overwrite.backup.filter_overwritten" = "Đè gốc (%lld)";
 "overwrite.backup.filter_added" = "Thêm mới (%lld)";
-"overwrite.backup.empty_match" = "Không tìm thấy tệp nào khớp từ khóa.";
-"overwrite.backup.entry_overwritten" = "Đè tệp gốc (đã sao lưu)";
-"overwrite.backup.entry_added" = "Tệp mới thêm (sẽ xóa khi khôi phục)";
 "overwrite.backup.restoring_progress" = "Đang khôi phục %lld/%lld tệp...";
 "overwrite.backup.restore_button" = "Khôi phục về trước khi đè";
 "overwrite.backup.delete_session" = "Xóa bản sao lưu này";
@@ -783,7 +637,6 @@
 "catalog.game.aov" = "Liên Quân Mobile";
 "catalog.game.pubg" = "PUBG Mobile";
 "catalog.game.freefire" = "Free Fire";
-"catalog.badge.merge" = "Gộp file";
 "catalog.badge.aov_hub" = "Mod & Gộp";
 "catalog.badge.soon" = "Sắp có";
 "catalog.aov.hero.mod_skin" = "Mod Skin AOV";
@@ -794,25 +647,11 @@
 "catalog.sub.mod_map" = "Mod map";
 "catalog.sub.fix_lag" = "Fix lag";
 "catalog.sub.br_mod_skin" = "Mod Skin";
-"catalog.sub.hok_skin.desc" = "Trải nghiệm trọn bộ ngoại hình, hiệu ứng chiêu thức, màn xuất hiện 3D và thông báo hạ gục chuẩn Vương Giả Vinh Diệu chuyển đổi sang Liên Quân Mobile.";
-"catalog.sub.update_mod.desc" = "Đồng bộ bản Mod cũ (.zip hoặc .3105) lên phiên bản Resources mới nhất của game thông qua máy chủ Totorox: tự giữ bộ đệm Resources siêu nhẹ, khử quảng cáo lỗi mạng và xuất gói mới trong vài giây.";
-"catalog.sub.cam_xa.desc" = "Mở rộng góc nhìn chiến thuật mượt mà nhiều nấc độ cao, dễ dàng bao quát giao tranh mà không gây giật khung hình.";
-"catalog.sub.mod_map.desc" = "Tùy biến bản đồ chiến trường HD, hiệu ứng ánh sáng sảnh và giao diện chủ đề sắc nét theo mùa giải.";
-"catalog.sub.fix_lag.desc" = "Tối ưu tài nguyên hiệu ứng thừa, giảm tụt FPS trong giao tranh tổng và giúp máy mát, ổn định hơn.";
-"catalog.sub.br_mod_skin.desc" = "Kho gói trang phục và hiệu ứng vũ khí tự động chuẩn hóa dành riêng cho tựa game này.";
-"catalog.sub.updating_packs" = "Các gói cài đặt 1 chạm đang được cập nhật lên danh mục này.";
-"catalog.tool.merge_sub" = "Gộp gói .zip";
-"catalog.tool.overwrite_sub" = "Chọn sẵn game";
-"catalog.tool.upcoming" = "Sắp cập nhật thêm";
 
 /* --- Update Mod Skin (Server-Side + Smart Snapshot Cache) --- */
-"modupdater.header.badge" = "Xử lý đám mây bảo mật • Tự lưu Cache thông minh";
 "modupdater.step1.title" = "Resources Gốc Mới Nhất";
-"modupdater.step1.hint" = "Quét nhanh trực tiếp từ Liên Quân trên máy hoặc chọn tệp Resources.zip.";
 "modupdater.step1.cached_meta" = "%@ • Bộ đệm %@";
 "modupdater.step1.scan_game" = "Quét trên máy";
-"modupdater.step1.pick_file" = "Chọn ZIP";
-"modupdater.step1.change_file" = "Chọn ZIP";
 "modupdater.step1.pick_zip" = "Chọn ZIP";
 "modupdater.step2.title" = "File Mod Cũ Cần Update";
 "modupdater.step2.pick_button" = "Chọn tệp Mod cũ (.zip hoặc .3105)";
@@ -926,3 +765,36 @@
 "toto.progress.installing" = "Đang cài đặt gói .toto...";
 "toto.recover.rolled_back_title" = "Đã khôi phục cài đặt .toto";
 "toto.recover.rolled_back_notice" = "Phát hiện lần cài đặt .toto trước bị gián đoạn; hệ thống đã tự động hoàn tác về trạng thái an toàn.";
+
+/* --- Thư mục: Chọn nhiều (App Container) --- */
+"folders.multi.selected_count" = "Đã chọn %lld mục";
+"folders.multi.select_all" = "Chọn tất cả";
+"folders.multi.deselect_all" = "Bỏ chọn";
+"folders.multi.enter_selection" = "Chọn nhiều";
+"folders.multi.items_count" = "%lld mục";
+"folders.multi.deleting" = "Đang xóa %lld mục...";
+"folders.multi.delete_confirm_title" = "Xóa %lld mục đã chọn?";
+"folders.multi.delete_confirm_message" = "Hành động này sẽ xóa vĩnh viễn %lld tệp/thư mục đã chọn bên trong ứng dụng và không thể hoàn tác.";
+"folders.multi.delete_partial_error" = "Không thể xóa %lld mục đã chọn.";
+
+/* --- Kho Mod Skin AOV: Giỏ hàng, Mua & Lưu 3 ngày --- */
+"modstore.filter.with_mods" = "Có mod";
+"modstore.cart.button" = "Giỏ hàng";
+"modstore.cart.title" = "Giỏ hàng & Đã mua";
+"modstore.cart.tab_cart_fmt" = "Giỏ hàng (%lld)";
+"modstore.cart.tab_purchased_fmt" = "Đã mua (%lld)";
+"modstore.cart.empty" = "Giỏ hàng đang trống. Bấm biểu tượng giỏ trên gói mod skin để thêm vào đây.";
+"modstore.cart.total_label" = "Tổng thanh toán";
+"modstore.cart.checkout_fmt" = "Mua tất cả %lld gói (%@)";
+"modstore.purchased_badge" = "Đã mua";
+"modstore.purchased.empty" = "Chưa có file mod nào đang lưu trên tài khoản. File đã mua được giữ 3 ngày kể từ lúc thanh toán.";
+"modstore.purchased.expires_days_hours" = "Còn %lld ngày %lld giờ";
+"modstore.purchased.expires_hours" = "Còn %lld giờ";
+"modstore.purchased.expires_soon" = "Sắp hết hạn lưu (< 1 giờ)";
+"modstore.purchased.merge_selected_fmt" = "Tải & Gộp %lld file";
+"modstore.action.buy_short" = "Mua";
+"modstore.purchase.confirm_title" = "Xác nhận mua gói Mod";
+"modstore.purchase.confirm_action" = "Xác nhận mua";
+"modstore.purchase.storage_notice" = "File sẽ được lưu theo acc 3 ngày, sau đó sẽ xoá để giải phóng sever, vui lòng lưu file trên thiết bị";
+"modstore.purchase.total_summary_fmt" = "Số lượng: %lld gói • Tổng: %@";
+"modstore.purchase.insufficient_fmt" = "Số dư ví không đủ (cần thêm %@). Vui lòng nạp ví hoặc liên hệ Admin.";

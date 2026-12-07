@@ -3,6 +3,7 @@ import Foundation
 
 enum ModStoreCacheError: LocalizedError, Equatable {
     case invalidZipArchive
+    case invalidTotoArchive
     case checksumMismatch
 
     var errorDescription: String? {
@@ -10,13 +11,15 @@ enum ModStoreCacheError: LocalizedError, Equatable {
         switch self {
         case .invalidZipArchive:
             return lang.text("modstore.error.invalid_zip")
+        case .invalidTotoArchive:
+            return lang.text("modstore.error.invalid_toto")
         case .checksumMismatch:
             return lang.text("modstore.error.checksum_mismatch")
         }
     }
 }
 
-/// Quản lý bộ nhớ đệm cục bộ cho các gói Mod `.zip` đã tải từ Kho Mod trực tuyến.
+/// Quản lý bộ nhớ đệm cục bộ cho các gói Mod (`.zip` / `.toto`) đã tải từ Kho Mod trực tuyến.
 ///
 /// Mỗi gói mod sau khi tải và xác thực SHA-256 sẽ được lưu tại
 /// `Caches/TotoroxModStoreCache/<id>_<sha12>/<fileName>`, giúp người dùng gửi lại sang
@@ -90,10 +93,20 @@ final class ModStoreCache: @unchecked Sendable {
         return destinationURL
     }
 
-    /// Validates a freshly downloaded archive without retaining it in the app cache.
-    func validateDownloadedFile(at temporaryURL: URL, for item: ModCatalogItem) throws {
-        guard Self.hasValidZipSignature(at: temporaryURL) else {
-            throw ModStoreCacheError.invalidZipArchive
+    /// Validates a freshly downloaded archive (`.zip` or `.toto`) without retaining it in the app cache.
+    func validateDownloadedFile(
+        at temporaryURL: URL,
+        for item: ModCatalogItem,
+        trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys
+    ) throws {
+        if item.isTotoPackage || temporaryURL.pathExtension.lowercased() == "toto" {
+            guard Self.hasValidTotoSignature(at: temporaryURL, trustedPublicKeys: trustedPublicKeys) else {
+                throw ModStoreCacheError.invalidTotoArchive
+            }
+        } else {
+            guard Self.hasValidZipSignature(at: temporaryURL) else {
+                throw ModStoreCacheError.invalidZipArchive
+            }
         }
 
         let cleanExpectedHash = item.sha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -135,7 +148,8 @@ final class ModStoreCache: @unchecked Sendable {
     private func expectedFileURL(for item: ModCatalogItem) -> URL {
         let rawName = (item.fileName as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
         let baseName = rawName.isEmpty ? "mod_\(item.id).zip" : rawName
-        let finalName = baseName.lowercased().hasSuffix(".zip") ? baseName : "\(baseName).zip"
+        let lower = baseName.lowercased()
+        let finalName = (lower.hasSuffix(".zip") || lower.hasSuffix(".toto")) ? baseName : "\(baseName).zip"
         return entryDirectory(for: item).appendingPathComponent(finalName, isDirectory: false)
     }
 
@@ -164,6 +178,20 @@ final class ModStoreCache: @unchecked Sendable {
         defer { try? handle.close() }
         guard let magic = try? handle.read(upToCount: 4), magic.count == 4 else { return false }
         return magic == Data([0x50, 0x4B, 0x03, 0x04]) || magic == Data([0x50, 0x4B, 0x05, 0x06])
+    }
+
+    static func hasValidTotoSignature(
+        at url: URL,
+        trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys
+    ) -> Bool {
+        guard let reader = try? TotoReader.open(url: url, key: nil, trustedPublicKeys: trustedPublicKeys) else {
+            return false
+        }
+        defer { reader.close() }
+        guard reader.trusted, !reader.header.isEncrypted else {
+            return false
+        }
+        return !reader.entries.contains(where: { $0.compression == .zstd })
     }
 
     private static func sha256Hex(forFileAt url: URL) -> String? {

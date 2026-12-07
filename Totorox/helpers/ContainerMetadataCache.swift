@@ -91,6 +91,15 @@ final class ContainerMetadataCache: @unchecked Sendable {
         return canon == "/var/mobile/Containers/Data/Application"
     }
 
+    /// Chỉ cho phép thao tác chọn nhiều / hàng loạt khi đang ở bên trong thư mục của một ứng dụng cụ thể.
+    static func isInsideApplicationContainer(_ path: String) -> Bool {
+        let canon = canonicalPath(path)
+        let prefix = "/var/mobile/Containers/Data/Application/"
+        guard canon.hasPrefix(prefix) else { return false }
+        let remainder = canon.dropFirst(prefix.count)
+        return remainder.split(separator: "/", omittingEmptySubsequences: true).first != nil
+    }
+
     func cachedApp(forUUID uuid: String) -> AppContainerMetadata? {
         let clean = uuid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }

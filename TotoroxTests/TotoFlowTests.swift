@@ -307,4 +307,52 @@ final class TotoFlowTests: XCTestCase {
         XCTAssertEqual(fractional, "06/12/2026")
         XCTAssertEqual(TotoPreviewModel.formattedCreatedDate("   "), "")
     }
+
+    func testModStoreCacheValidatesTotoCryptographicallyAndRejectsFakeOrUntrusted() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ModStoreCacheTotoTests_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let cache = ModStoreCache(rootDirectory: tmpDir.appendingPathComponent("cache", isDirectory: true))
+        let item = ModCatalogItem(
+            id: 99,
+            name: "Airi TOTO",
+            heroName: "Airi",
+            skinName: "Thứ nguyên",
+            heroID: 130,
+            resourceVersion: "1.64.1",
+            version: nil,
+            category: "skin",
+            skinIconURL: nil,
+            heroIconURL: nil,
+            fileName: "Airi.toto",
+            fileSize: 0,
+            sha256: "",
+            downloadCount: 0,
+            createdAt: 0
+        )
+
+        // 1. Fake file starting with 8-byte TOTO1\0\0\0 magic must be rejected.
+        let fakeURL = tmpDir.appendingPathComponent("fake.toto")
+        try (Data("TOTO1\0\0\0".utf8) + Data("corrupted_garbage".utf8)).write(to: fakeURL)
+        XCTAssertThrowsError(try cache.validateDownloadedFile(at: fakeURL, for: item, trustedPublicKeys: [Self.vectorEdPub])) { err in
+            XCTAssertEqual(err as? ModStoreCacheError, .invalidTotoArchive)
+        }
+
+        // 2. Signed v1_full.toto signed with untrusted key list must be rejected.
+        let fullURL = try testVectorURL("v1_full.toto")
+        XCTAssertThrowsError(try cache.validateDownloadedFile(at: fullURL, for: item, trustedPublicKeys: [])) { err in
+            XCTAssertEqual(err as? ModStoreCacheError, .invalidTotoArchive)
+        }
+
+        // 3. Encrypted v1_encrypted.toto must be rejected even if opened cleanly.
+        let encURL = try testVectorURL("v1_encrypted.toto")
+        XCTAssertThrowsError(try cache.validateDownloadedFile(at: encURL, for: item, trustedPublicKeys: [Self.vectorEdPub])) { err in
+            XCTAssertEqual(err as? ModStoreCacheError, .invalidTotoArchive)
+        }
+
+        // 4. Signed v1_full.toto matching trustedPublicKeys passes validation.
+        XCTAssertNoThrow(try cache.validateDownloadedFile(at: fullURL, for: item, trustedPublicKeys: [Self.vectorEdPub]))
+    }
 }

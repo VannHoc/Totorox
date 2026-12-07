@@ -155,17 +155,6 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
         }
     }
 
-    func detailSubtitle(for language: AppLanguage) -> String {
-        switch self {
-        case .hokSkin: return language.text("catalog.sub.hok_skin.desc")
-        case .updateModSkin: return language.text("catalog.sub.update_mod.desc")
-        case .camXa: return language.text("catalog.sub.cam_xa.desc")
-        case .modMap: return language.text("catalog.sub.mod_map.desc")
-        case .fixLag, .brFixLag: return language.text("catalog.sub.fix_lag.desc")
-        case .brModSkin: return language.text("catalog.sub.br_mod_skin.desc")
-        }
-    }
-
     static func pills(for game: CatalogGameID) -> [CatalogSubFeatureID] {
         switch selfGame(game) {
         case .aov:
@@ -925,7 +914,7 @@ struct CatalogView: View {
                     FeatureUnlockGateView(
                         featureKey: featureKey,
                         fallbackTitle: feature.title(for: language),
-                        fallbackDescription: feature.detailSubtitle(for: language),
+                        fallbackDescription: "",
                         accentColor: feature.accentColor,
                         isOnVibrantBackground: isHokSkin
                     )

@@ -3,29 +3,18 @@
    专为 Totorox 应用量身定制与规范化
    ============================================================================== */
 
-/* --- Common Actions & Status --- */
+/* --- 通用操作与状态 --- */
 "common.close" = "关闭";
 "common.done" = "完成";
 "common.ok" = "确定";
 "common.cancel" = "取消";
 "common.delete" = "删除";
-"common.clear" = "清除";
-"common.failed" = "失败";
-"common.version" = "版本 %@";
-"common.device" = "设备";
-"common.reboot" = "重新启动";
-"common.next" = "下一步";
 "common.back" = "返回";
-"common.finish" = "完成";
-"common.search" = "搜索";
 "common.notice" = "提示";
-"common.success" = "成功";
-"common.error" = "错误";
-"common.files_count" = "%lld 个文件";
 "common.items_count" = "%lld 项";
 "common.loading" = "加载中...";
 
-/* --- Main Tabs --- */
+/* --- 主标签页 --- */
 "tab.overwrite" = "覆盖文件";
 "tab.folders" = "文件目录";
 "tab.patch" = "补丁转换";
@@ -34,36 +23,11 @@
 
 /* --- Tab 1: Overwrite File (Đè file) --- */
 "overwrite.target_app" = "目标应用程序";
-"overwrite.selected_badge" = "已选择";
-"overwrite.change_app" = "更换应用";
-"overwrite.select_installed_app" = "选择已安装的应用程序";
-"overwrite.search_or_enter_bundle" = "或输入 Bundle ID (例如: com.garena.game.kgvn)";
-"overwrite.find_btn" = "查找";
 "overwrite.not_found_bundle" = "未找到 Bundle ID 为 %@ 的应用";
-"overwrite.destination_folder" = "目标目录";
-"overwrite.change_folder" = "更改";
 "overwrite.custom_folder_sheet_title" = "选择目标目录";
-"overwrite.choose_preset_or_enter" = "选择预设目录或输入子路径:";
-"overwrite.or_custom_path" = "或输入自定义相对路径:";
-"overwrite.custom_path_placeholder" = "例如: Library/Caches/MyData";
-"overwrite.apply_folder" = "应用目标目录";
-"overwrite.patch_package" = "补丁归档包 (.zip / .3105)";
-"overwrite.password_protected" = "设有密码保护";
-"overwrite.password_label" = "密码";
-"overwrite.password_input_placeholder" = "请输入解压密码";
-"overwrite.password_prompt_note" = "此补丁包需要密码才能解密。请输入密码以继续覆盖写入容器。";
-"overwrite.choose_different_file" = "选择其他文件";
-"overwrite.choose_patch_file" = "选择补丁文件 (.zip 或 .3105)";
-"overwrite.executing_progress" = "正在执行覆盖写入...";
-"overwrite.execute_btn" = "执行写入并覆盖至容器";
-"overwrite.select_app_modal_title" = "选择目标应用";
-"overwrite.scanning_apps" = "正在扫描已安装的应用列表...";
-"overwrite.no_app_matching" = "未找到匹配的应用程序";
 "overwrite.search_apps_placeholder" = "搜索应用名称或 Bundle ID...";
-"overwrite.error_no_container" = "无法定位该应用的容器，请确保此应用至少已运行过一次。";
 "overwrite.error_invalid_archive" = "补丁文件无效或格式已损坏。";
 "overwrite.error_wrong_password" = "解密密码不正确。";
-"overwrite.success_message" = "文件已成功覆盖写入至目标容器！";
 
 /* --- Tab 2: Folder Explorer (Thư mục) --- */
 "folders.nav_back" = "返回";
@@ -74,36 +38,15 @@
 "folders.sort.name_desc" = "名称 (Z → A)";
 "folders.sort.user_apps_first" = "第三方应用优先";
 "folders.sort.date_desc" = "修改日期 (最新)";
-"folders.search_placeholder" = "搜索文件夹或文件...";
-"folders.empty_directory" = "此文件夹为空";
 "folders.loading_content" = "正在加载内容...";
 "folders.summary_status" = "%lld 项 (%lld 个文件, %lld 个文件夹)";
 "folders.folder_type" = "文件夹";
-"folders.file_type" = "文件";
 "folders.action_delete" = "删除";
-"folders.action_copy" = "复制";
-"folders.action_paste" = "粘贴";
 "folders.action_share" = "分享";
 "folders.delete_confirm_title" = "确认删除";
 "folders.delete_confirm_message" = "此操作将永久删除 '%@' 且无法撤销。";
 
 /* --- Tab 3: Patch Converter (Bộ chuyển đổi) --- */
-"patch.header_title" = "双向补丁转换器";
-"patch.header_subtitle" = "解密 .3105 导出为 .zip 或将 .zip 打包为 .3105";
-"patch.direction.zip_to_patch" = "ZIP ➔ .3105";
-"patch.direction.patch_to_zip" = ".3105 ➔ ZIP";
-"patch.source_file" = "源文件";
-"patch.choose_source" = "选择源文件";
-"patch.change_source" = "更换源文件";
-"patch.password_title" = "加密 / 解密密码";
-"patch.password_placeholder" = "密码 (ZIP 选填，3105 加密时必填)";
-"patch.convert_btn" = "开始转换";
-"patch.converting" = "正在执行转换...";
-"patch.success_title" = "转换成功！";
-"patch.save_or_share" = "保存 / 分享文件";
-"patch.history_title" = "转换历史记录";
-"patch.history_clear" = "清空历史";
-"patch.history_empty" = "暂无转换历史记录";
 "patch.error.unsupported_format" = "不支持的补丁格式。";
 "patch.error.unsupported_version" = "不支持的补丁版本。";
 "patch.error.password_or_corrupt" = "密码错误或补丁包已损坏。";
@@ -127,22 +70,6 @@
 "patch.error.invalid_import_link" = "导入链接无效。";
 "patch.error.remote_import" = "无法下载远程补丁。";
 
-/* --- Tab 4: Merge Files (Gộp file) --- */
-"merge.header_title" = "传说对决 (AOV) 模组合并器";
-"merge.header_subtitle" = "由 VannHoc 独家开发的智能合并引擎";
-"merge.intro_desc" = "智能将 2 个或更多传说对决 (.zip) 模组包合并为一个标准 Resources/... 映射的 .zip 归档文件，完整保留所有英雄的回城、泉水、音效与击杀播报效果。";
-"merge.mod_list_title" = "模组文件列表 (.zip)";
-"merge.add_mods_btn" = "请选择 2 个或以上不同英雄的 .zip 模组文件";
-"merge.clear_all" = "全部清空";
-"merge.start_btn" = "开始合并模组文件 (%lld 个文件)";
-"merge.merging_progress" = "正在解包并进行二进制智能合并...";
-"merge.success_title" = "合并成功！";
-"merge.view_steps_btn" = "查看合并详细步骤 (%lld 步)";
-"merge.send_to_overwrite_tab" = "发送至覆盖写入页面 (传说对决)";
-"merge.save_or_share" = "保存 / 分享 .zip 文件";
-"merge.error_min_two" = "请至少选择 2 个 .zip 模组文件进行合并。";
-"merge.duplicate_skipped" = "已跳过重复文件 '%@'。";
-
 /* --- Windows Conflict Modal --- */
 "conflict.title_file_exists" = "文件重复冲突";
 "conflict.title_type_conflict" = "文件与文件夹同名冲突";
@@ -160,7 +87,6 @@
 "settings.title" = "设置";
 "settings.tab_app" = "应用";
 "settings.tab_account" = "账户";
-"settings.banner_app_badge" = "版本 %@ (%@)";
 "settings.section_language" = "语言设置";
 "settings.section_project" = "应用参数信息";
 "settings.founder_label" = "创始人 & 核心开发者";
@@ -183,67 +109,37 @@
 "logs.title" = "系统日志";
 "logs.empty_title" = "无日志记录";
 "logs.empty_message" = "核心操作与异常信息（如有）将精简显示在此处。";
-"logs.copy_all" = "复制全部";
-"logs.copied" = "已复制到剪贴板";
 "logs.count_fmt" = "最近 %lld 条记录";
 
-/* --- Updates & Onboarding --- */
-"update.title" = "发现新版本";
-"update.message" = "GitHub 上已发布 Totorox %@。";
-"update.agree" = "立即更新";
-"update.dismiss" = "稍后";
-
-/* --- Onboarding --- */
+/* --- 引导页 --- */
 "onboarding.language_title" = "选择语言";
 "onboarding.language_subtitle" = "选择 Totorox 的显示语言。";
 "onboarding.versions_title" = "支持的 iOS";
 "onboarding.versions_subtitle" = "已验证兼容的系统版本。";
 "onboarding.full" = "全版本";
-"onboarding.versions_footer" = "需要有效且未被吊销的证书以保证稳定运行。";
+"onboarding.versions_footer" = "需要有效证书以保证稳定运行。";
 "onboarding.continue" = "继续";
 "onboarding.get_started" = "开始使用";
 
-/* --- Exploit status --- */
+/* --- 权限状态 --- */
 "status.not_attempted" = "未尝试";
 "status.ok_via" = "通过 %@ 成功";
 "status.failed_via" = "失败 %@ (%lld)";
 "status.unsupported_reason" = "不支持：%@";
 "method.simulator_preview" = "模拟器预览";
 
-/* --- Logs (extra actions) --- */
+/* --- 系统日志 --- */
 "logs.clear" = "清除";
 "logs.copy" = "复制";
 "logs.share" = "分享";
 "accessibility.log_entry" = "日志条目 %lld：%@";
 
-/* --- Server endpoint --- */
-"server.config_btn" = "服务器配置";
-"server.config_hint" = "Totorox 后端地址，末尾多余的 “/” 会被自动移除。";
-"server.config_placeholder" = "https://your-server.com";
-"server.config_save" = "保存服务器";
-"server.config_reset" = "恢复默认服务器";
-"server.config_saved" = "服务器已保存。";
-"server.config_invalid" = "URL 无效。例如：https://your-server.com";
-
-/* --- Activation & License Settings --- */
+/* --- 授权与设备信息 --- */
 "activation.device_udid" = "设备 UDID";
 "activation.copied_udid" = "已复制 UDID";
-"activation.buy_telegram_title" = "Telegram 购买与售后频道";
-"activation.buy_telegram_subtitle" = "联系获取密钥与售后支持";
-"settings.section_license" = "授权与设备信息";
-"settings.license_key_label" = "License Key";
-"settings.license_copied_key" = "已复制密钥";
-"settings.license_status_active" = "已激活";
-"settings.license_status_unlicensed" = "未激活";
 "settings.license_expires_label" = "到期时间";
-"settings.license_lifetime" = "无期限限制";
 "settings.license_remaining_label" = "剩余次数";
-"settings.license_unlimited" = "无限制";
 "settings.license_refresh_btn" = "重新验证密钥";
-"settings.license_switch_btn" = "更换 / 输入 License Key";
-"settings.license_switch_confirm_title" = "更换 License Key？";
-"settings.license_switch_confirm_msg" = "当前密钥将从本机注销，并跳转回密钥输入界面。";
-"settings.license_switch_confirm_action" = "进入输入密钥页面";
 "settings.udid_verified_profile" = "真实硬件 UDID (已通过 Apple OTA 验证)";
 "udid.verify.title" = "设备 UDID 尚未验证";
 "udid.verify.subtitle" = "需通过 Safari 验证真实硬件 UDID，方可兑换激活码并绑定保护账户。";
@@ -263,7 +159,7 @@
 "udid.verify.alert.mismatch" = "此账户已锁定其他设备，请联系管理员重置 UDID。";
 "udid.verify.alert.invalid" = "未能从 Apple OTA 描述文件读取有效 UDID，请重试。";
 
-/* --- Account, Auth & Redeem --- */
+/* --- 账户、认证与兑换 --- */
 "account.section_title" = "账户与套餐";
 "account.username_label" = "用户名";
 "account.status_active_plan" = "套餐生效中";
@@ -297,9 +193,7 @@
 "activation.web_store_subtitle" = "24 小时自动购买与即时开通套餐";
 "activation.buy_support_title" = "Telegram 客服支持";
 "activation.buy_support_subtitle" = "若网页异常购卡或需要帮助请联系";
-"server.config_title" = "服务器配置";
 "search.default_placeholder" = "搜索...";
-"settings.founder_subtitle" = "Phạm Văn Học";
 "auth.mode_login" = "登录";
 "auth.mode_register" = "注册";
 "auth.title_login" = "登录 Totorox";
@@ -327,17 +221,12 @@
 "redeem.success_unlimited" = "兑换成功！已增加 +%lld 天有效期（无限次数）。";
 "redeem.success_finite" = "兑换成功！已增加 +%lld 天有效期与 +%lld 次使用额度。";
 
-/* --- API Service Errors --- */
+/* --- API 服务错误 --- */
 "api.error.invalid_configuration" = "服务器地址配置无效。";
 "api.error.payload_too_large" = "上传文件超出服务器允许的大小限制。";
-"api.error.server_rejected_detail" = "服务器拒绝 (%lld)：%@";
 "api.error.unauthorized" = "登录会话已过期或账户已在其他设备上登录，请重新登录。";
 "api.error.forbidden_plan" = "账户尚无有效套餐，或已过期 / 次数已用完，请先兑换激活码。";
-"api.error.rate_limited" = "请求过于频繁或已达今日防刷上限，请稍后再试。";
-"api.error.server_rejected" = "服务器返回 HTTP 错误 %lld。";
 "api.error.invalid_response" = "服务器返回了无效响应。";
-"api.error.transport" = "网络连接错误：%@";
-"api.error.io_failure" = "读写错误：%@";
 "api.error.server_not_configured" = "尚未配置服务器地址。请连续点击 Totoro 徽标 3 次以设置服务器 URL。";
 "api.error.timeout" = "等待服务器响应超时，请检查网络后重试。";
 "api.error.offline" = "当前无网络连接，请检查 Wi-Fi 或移动数据。";
@@ -380,7 +269,6 @@
 "converter.summary.zip_wrong_unlock_preview" = "ZIP 密码错误或无法读取压缩包内容";
 "converter.summary.zip_too_large" = "ZIP 压缩包过大，无法预览（超出 3.6 GB 限制）";
 "converter.summary.zip_valid" = "有效 ZIP（%lld 个文件）• 识别目标：%@";
-"converter.summary.zip_standard" = "有效 ZIP 压缩包";
 "converter.summary.zip_empty" = "空的 ZIP 压缩包（不包含任何文件）";
 "converter.summary.zip_invalid" = "无效或已损坏的 ZIP 文件（%@）";
 "converter.summary.zip_unsupported_compression" = "ZIP 压缩包使用了不支持的压缩或加密方式（例如 WinZip AES）";
@@ -437,15 +325,11 @@
 "error.patch_converter.aes_gcm_decrypt_failed" = "AES-GCM 解密失败（密码错误或数据已损坏）。";
 "error.patch_converter.payload_decrypt_failed" = "载荷数据解密失败。";
 
-/* --- Tab 4: AoV Mod Merger UI & Engine --- */
-"merge.header.title" = "传说对决 Mod 合并工具";
-"merge.header.credit" = "智能 Mod 合并引擎";
-"merge.header.subcredit" = "由 VannHoc 独家开发";
+/* --- 标签 4：传说对决模组合并 UI 与引擎 --- */
 "merge.header.subtitle" = "合并多个 .zip Mod 压缩包，完整保留原版特效。";
 "merge.list.title" = "Mod 压缩包列表 (.zip)";
 "merge.list.file_count" = "%lld 个文件";
 "merge.list.empty_hint" = "请选择至少 2 个英雄 .zip Mod 文件以合并为一个完整包。";
-"merge.list.multi_hint" = "提示：在文件选择器中点击 ••• → 选择可一次多选文件，或分次点击添加。";
 "merge.button.add_first" = "选择 .zip Mod 文件";
 "merge.button.add_more" = "添加更多 .zip Mod 文件";
 "merge.button.importing" = "正在导入 Mod 文件...";
@@ -476,7 +360,6 @@
 "merge.history.send_action" = "覆盖";
 "merge.history.share_action" = "分享 / 保存 .zip 文件";
 "merge.history.sources_more" = "%@（+%lld 个其他 Mod）";
-"merge.alert.unsupported_zip" = "仅支持 .zip 格式的 Mod 文件。已跳过：%@";
 "merge.alert.invalid_mods_skipped" = "无法添加 %lld 个无效文件：\n%@";
 "merge.badge.generic" = "传说对决 Mod";
 "merge.badge.hero" = "英雄 #%lld";
@@ -497,7 +380,6 @@
 "merge.error.empty_zip" = "ZIP 压缩包“%@”为空，不包含任何文件。";
 "merge.error.encrypted_zip" = "ZIP 压缩包“%@”已加密；Mod 合并功能暂不支持加密 ZIP。";
 "merge.error.invalid_server_response" = "服务器返回的合并方案响应无效。";
-"merge.error.server_prefix" = "服务器合并失败：%@";
 "merge.error.size_limit" = "合并后的文件包超出 3.6 GB 大小限制。";
 "merge.error.build_config" = "无法打包待上传的配置数据包。";
 "merge.error.open_source_mod" = "无法打开源 Mod 文件“%@”进行读取。";
@@ -510,16 +392,16 @@
 "overwrite.alert.password_placeholder" = "请输入解密密码";
 "overwrite.alert.password_confirm" = "确认并覆盖";
 "overwrite.alert.password_message" = "此补丁包受密码保护，请输入密码以解压并覆盖至容器。";
-"overwrite.target_app.title" = "1. 目标应用";
+"overwrite.target_app.title" = "1. 目标";
 "overwrite.target_app.selected" = "已选择";
 "overwrite.target_app.change" = "更换";
-"overwrite.target_app.choose_installed" = "从已安装应用中选择";
-"overwrite.target_app.bundle_placeholder" = "或输入 Bundle ID（例如：com.garena.game.kgvn）";
+"overwrite.target_app.choose_installed" = "选择应用";
+"overwrite.target_app.bundle_placeholder" = "输入 Bundle ID";
 "overwrite.target_app.find" = "查找";
-"overwrite.dest_folder.title" = "2. 容器内目标目录";
+"overwrite.dest_folder.title" = "2. 目标目录";
 "overwrite.dest_folder.change" = "浏览";
 "overwrite.dest_folder.app_container_placeholder" = "容器/%@";
-"overwrite.patch.title" = "3. Mod / 补丁包 (.zip / .3105)";
+"overwrite.patch.title" = "3. 选择文件";
 "overwrite.patch.has_password" = "已加密";
 "overwrite.patch.locked_badge" = "加密";
 "overwrite.patch.valid_format" = "格式有效";
@@ -527,7 +409,7 @@
 "overwrite.patch.password_optional_placeholder" = "密码（如已加密则需填写）";
 "overwrite.patch.password_hint" = "执行覆盖写入时需要输入此文件的解密密码。";
 "overwrite.patch.change_file" = "更换文件";
-"overwrite.patch.choose_file" = "选择 Mod 文件（.zip 或 .3105）";
+"overwrite.patch.choose_file" = "选择 .toto / .zip / .3105";
 "overwrite.execute.running" = "正在分析并覆盖写入容器...";
 "overwrite.execute.button" = "执行覆盖写入";
 "overwrite.apps_sheet.title" = "选择目标应用";
@@ -565,7 +447,6 @@
 /* --- Tab 2: Folder Explorer --- */
 "folders.quick.documents" = "Documents 目录";
 "folders.quick.containers" = "应用数据容器 (AppData)";
-"folders.quick.tmp" = "临时目录 (Tmp)";
 "folders.search_in_folder" = "在当前目录搜索...";
 "folders.empty_or_unreadable" = "目录为空";
 "folders.permission_denied" = "无法读取此目录（权限被拒绝）。下拉刷新重试。";
@@ -576,7 +457,6 @@
 "folders.rename.placeholder" = "新名称";
 "folders.rename.save_btn" = "保存";
 "folders.delete_forever_btn" = "永久删除";
-"folders.error.cannot_perform" = "无法执行操作";
 "folders.extract.title" = "解压文件：%@";
 "folders.extract.here" = "解压到此处";
 "folders.extract.into_new_folder" = "解压到新文件夹";
@@ -624,7 +504,7 @@
 "folders.info.permissions_value" = "%@ (八进制: %@)";
 "folders.info.title" = "详细信息";
 
-/* --- Services, Container & File Errors --- */
+/* --- 服务、容器与文件错误 --- */
 "dirsize.formatted" = "%@（%@ 字节 • %lld 个文件，%lld 个文件夹）";
 "container.empty" = "空";
 "container.file_count" = "%lld 项";
@@ -667,24 +547,11 @@
 "error.filemanager.cannot_extract" = "无法解压 ZIP 压缩包。";
 "error.fileio.invalid_destination" = "目标路径无效或超出目标文件夹范围。";
 
-/* --- 第 4 层：worse_query（沙盒备用） --- */
-"settings.worse_query_label" = "第 4 层：worse_query";
-"settings.worse_query_ready" = "就绪（iOS 26+ 备用）";
-"settings.worse_query_not_needed" = "仅在 iOS 26+ 使用";
-"settings.worse_query_disabled" = "已关闭";
-"settings.worse_query_api_missing" = "此 iOS 版本不支持";
-"settings.worse_query_missing_group" = "签名缺少 App Group";
-
 /* --- 浅色 / 深色主题与内置 Mod 仓库 --- */
 "tab.mods" = "Mod仓库";
-"settings.section_appearance" = "界面外观";
 "settings.theme_light" = "浅色模式";
 "settings.theme_dark" = "深色模式";
-
-"modstore.header.title" = "传说对决皮肤 Mod 仓库";
-"modstore.header.credit" = "标准 Resources/ 模组 • 一键安装";
 "modstore.header.subtitle" = "在应用内直接下载已校验的英雄皮肤、按键与播报特效 Mod 包，一键发送至覆盖写入或合并文件。";
-"modstore.header.quota_short" = "新下载: 1 次 • 已缓存: 免费";
 "modstore.badge.total_mods" = "%lld 个模组";
 "modstore.badge.cached_count" = "%lld 已保存";
 "modstore.search.placeholder" = "搜索英雄、皮肤名称或 #ID...";
@@ -699,8 +566,6 @@
 "modstore.sort.popular" = "下载最多";
 "modstore.sort.name_asc" = "名称 (A → Z)";
 "modstore.sort.size_asc" = "体积最小";
-"modstore.select_guide" = "选择 1 个覆盖写入，选择 2 个及以上合并文件";
-"modstore.showing_count" = "%lld 项";
 "modstore.loading" = "正在加载 Mod 仓库列表...";
 "modstore.retry" = "重试";
 "modstore.empty" = "暂无符合筛选条件的 Mod 包。";
@@ -729,24 +594,19 @@
 "modstore.action.download_merge" = "下载并合并 %lld 个 Mod";
 "modstore.action.cached_merge" = "将 %lld 个已存 Mod 送至合并";
 "modstore.error.invalid_zip" = "下载的文件不是有效的 .zip 压缩包。";
+"modstore.error.invalid_toto" = "下载的文件不是有效的 .toto 安装包。";
+"modstore.error.toto_merge_unsupported" = "签名 .toto 包仅支持直接覆盖安装，不能像 .zip 模组那样合并。";
 "modstore.error.checksum_mismatch" = "下载的文件 SHA-256 校验不匹配，请重新下载。";
 
 /* --- 文件 App 目录选择与实时覆盖进度 --- */
-"folders.quick.open_files_folder" = "从“文件”打开文件夹...";
-"folders.quick.saved_folders_section" = "已保存的文件夹";
-"folders.quick.clear_saved_folders" = "清除已保存的文件夹";
 "folders.task.cancelling" = "正在取消...";
 "folders.error.task_already_running" = "当前有其他文件操作正在运行，请等待完成或点击取消。";
-"overwrite.target_app.choose_files_folder" = "从“文件”选择目标文件夹";
-"overwrite.target_app.change_files_folder" = "更换目标文件夹";
-"overwrite.target_app.files_folder_badge" = "通过“文件”授权的目录";
 "overwrite.progress.extracting" = "正在解压数据包...";
 "overwrite.progress.planning" = "正在生成文件映射计划...";
 "overwrite.progress.writing" = "正在写入目标目录...";
 
 /* --- 覆盖历史与自动备份恢复 --- */
-"overwrite.backup.history_title" = "覆盖历史与恢复";
-"overwrite.backup.history_hint" = "每次覆盖前自动备份原文件。点击记录可查看文件名，或一键还原至覆盖前的状态。";
+"overwrite.backup.history_title" = "覆盖历史";
 "overwrite.backup.clear_all" = "全部清除";
 "overwrite.backup.clear_all_title" = "删除全部备份历史？";
 "overwrite.backup.clear_all_message" = "已保存的覆盖前备份数据将从设备中删除以释放存储空间。";
@@ -754,14 +614,8 @@
 "overwrite.backup.badge_restored" = "已恢复";
 "overwrite.backup.session_meta" = "%lld 个文件（%lld 覆盖原文件 • %lld 新增）• %@";
 "overwrite.backup.detail_title" = "已覆盖文件详情";
-"overwrite.backup.detail_summary" = "目录 %@ • %lld 覆盖原文件 • %lld 新增文件 • 备份 %@";
-"overwrite.backup.search_placeholder" = "搜索已覆盖的文件名或路径...";
-"overwrite.backup.filter_all" = "全部 (%lld)";
 "overwrite.backup.filter_overwritten" = "覆盖原文件 (%lld)";
 "overwrite.backup.filter_added" = "新增 (%lld)";
-"overwrite.backup.empty_match" = "未找到匹配的文件。";
-"overwrite.backup.entry_overwritten" = "已覆盖原文件（已备份）";
-"overwrite.backup.entry_added" = "新增文件（恢复时将删除）";
 "overwrite.backup.restoring_progress" = "正在恢复 %lld/%lld 个文件...";
 "overwrite.backup.restore_button" = "恢复至覆盖前状态";
 "overwrite.backup.delete_session" = "删除此备份";
@@ -776,14 +630,13 @@
 "overwrite.backup.container_activation_failed" = "无法激活目标应用容器；已中止恢复以避免写入过期路径。";
 "overwrite.backup.already_restored" = "此备份会话已经恢复过。";
 
-/* --- Tab 4: Catalog --- */
+/* --- 标签 4：目录分类 --- */
 "catalog.genre.all" = "全部";
 "catalog.genre.moba" = "MOBA";
 "catalog.genre.br" = "战术竞技";
 "catalog.game.aov" = "传说对决";
 "catalog.game.pubg" = "PUBG Mobile";
 "catalog.game.freefire" = "Free Fire";
-"catalog.badge.merge" = "合并";
 "catalog.badge.aov_hub" = "皮肤与合并";
 "catalog.badge.soon" = "即将推出";
 "catalog.aov.hero.mod_skin" = "Mod Skin AOV";
@@ -794,25 +647,11 @@
 "catalog.sub.mod_map" = "地图美化";
 "catalog.sub.fix_lag" = "流畅优化";
 "catalog.sub.br_mod_skin" = "美化包";
-"catalog.sub.hok_skin.desc" = "完整移植王者荣耀高品质皮肤模型、3D 出场动画、全套技能特效、专属按键与击杀播报至传说对决。";
-"catalog.sub.update_mod.desc" = "通过 Totorox 云端引擎将旧版模组（.zip 或 .3105）一键同步升级至最新游戏 Resources，内置轻量缓存并自动清除第三方广告。";
-"catalog.sub.cam_xa.desc" = "平滑拓展多档战术视野高度，轻松掌控团战全局且稳定不掉帧。";
-"catalog.sub.mod_map.desc" = "自定义高清峡谷地图主题、光影氛围与赛季专属视觉效果。";
-"catalog.sub.fix_lag.desc" = "精简冗余粒子负载，减少团战掉帧卡顿并降低设备发热。";
-"catalog.sub.br_mod_skin.desc" = "专为该游戏打造的时装与武器特效模组包。";
-"catalog.sub.updating_packs" = "该专区的一键安装模组正在陆续上架中。";
-"catalog.tool.merge_sub" = "合并 .zip 包";
-"catalog.tool.overwrite_sub" = "自动选定游戏";
-"catalog.tool.upcoming" = "更多功能即将推出";
 
-/* --- Update Mod Skin (Server-Side + Smart Snapshot Cache) --- */
-"modupdater.header.badge" = "云端安全编译 • 智能快照缓存";
+/* --- 升级 Mod Skin（云端编译 + 智能快照缓存） --- */
 "modupdater.step1.title" = "最新原版 Resources";
-"modupdater.step1.hint" = "直接扫描本机传说对决或选择 Resources.zip 文件。";
 "modupdater.step1.cached_meta" = "%@ • 已缓存 %@";
 "modupdater.step1.scan_game" = "本机扫描";
-"modupdater.step1.pick_file" = "选择 ZIP";
-"modupdater.step1.change_file" = "选择 ZIP";
 "modupdater.step1.pick_zip" = "选择 ZIP";
 "modupdater.step2.title" = "待升级的旧模组文件";
 "modupdater.step2.pick_button" = "选择旧模组（.zip 或 .3105）";
@@ -926,3 +765,36 @@
 "toto.progress.installing" = "正在安装 .toto 安装包...";
 "toto.recover.rolled_back_title" = "已恢复 .toto 安装";
 "toto.recover.rolled_back_notice" = "启动时检测到上次 .toto 安装中断，已自动安全回滚。";
+
+/* --- 文件目录：多选批量操作（仅限应用容器内） --- */
+"folders.multi.selected_count" = "已选择 %lld 项";
+"folders.multi.select_all" = "全选";
+"folders.multi.deselect_all" = "取消全选";
+"folders.multi.enter_selection" = "多选";
+"folders.multi.items_count" = "%lld 项";
+"folders.multi.deleting" = "正在删除 %lld 项...";
+"folders.multi.delete_confirm_title" = "确认删除已选的 %lld 项？";
+"folders.multi.delete_confirm_message" = "此操作将永久删除应用容器内已选的 %lld 个文件或文件夹，且无法撤销。";
+"folders.multi.delete_partial_error" = "无法删除其中 %lld 个已选项目。";
+
+/* --- AOV 皮肤仓库：购物车、购买与 3 天账号保存 --- */
+"modstore.filter.with_mods" = "有模组";
+"modstore.cart.button" = "购物车";
+"modstore.cart.title" = "购物车与已购";
+"modstore.cart.tab_cart_fmt" = "购物车 (%lld)";
+"modstore.cart.tab_purchased_fmt" = "已购 (%lld)";
+"modstore.cart.empty" = "购物车为空，点击皮肤卡片上的购物车图标即可加入。";
+"modstore.cart.total_label" = "合计";
+"modstore.cart.checkout_fmt" = "购买全部 %lld 个 (%@)";
+"modstore.purchased_badge" = "已购";
+"modstore.purchased.empty" = "账号中暂无已购模组。购买的文件会在账号中保留 3 天。";
+"modstore.purchased.expires_days_hours" = "剩余 %lld 天 %lld 小时";
+"modstore.purchased.expires_hours" = "剩余 %lld 小时";
+"modstore.purchased.expires_soon" = "即将到期（< 1 小时）";
+"modstore.purchased.merge_selected_fmt" = "下载并合并 %lld 个";
+"modstore.action.buy_short" = "购买";
+"modstore.purchase.confirm_title" = "确认购买模组";
+"modstore.purchase.confirm_action" = "确认购买";
+"modstore.purchase.storage_notice" = "文件将在您的账号中保留 3 天，之后将自动删除以释放服务器空间，请及时保存到本机设备。";
+"modstore.purchase.total_summary_fmt" = "数量：%lld 个 • 合计：%@";
+"modstore.purchase.insufficient_fmt" = "钱包余额不足（还差 %@），请先充值或联系管理员。";

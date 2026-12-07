@@ -77,7 +77,7 @@ struct UpdateModSkinView: View {
                         FeatureUnlockGateView(
                             featureKey: "mod_updater",
                             fallbackTitle: language.text("catalog.sub.update_mod"),
-                            fallbackDescription: language.text("catalog.sub.update_mod.desc"),
+                            fallbackDescription: "",
                             accentColor: updaterAccent
                         )
                     } else {

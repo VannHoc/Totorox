@@ -1251,6 +1251,76 @@ final class APIService {
         }
     }
 
+    func fetchPurchasedMods(
+        token: String,
+        hwid: String
+    ) async -> Result<[ModCatalogItem], APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/mods/purchases"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
+        guard let url = components.url else {
+            return .failure(.invalidConfiguration)
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeaders(to: &request, token: token, hwid: cleanHWID)
+        signRequest(&request)
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(.invalidResponse)
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                let msg = Self.errorMessage(from: data)
+                if http.statusCode == 401 {
+                    notifyUnauthorized(msg)
+                }
+                return .failure(.serverRejected(status: http.statusCode, message: msg))
+            }
+            let decoded = try parseJSON(PurchasedModsResponseBody.self, from: data)
+            return .success(decoded.purchases)
+        } catch {
+            return .failure(Self.failure(from: error))
+        }
+    }
+
+    func purchaseMods(
+        modIDs: [Int],
+        token: String,
+        hwid: String
+    ) async -> Result<ModPurchaseResponseBody, APIServiceError> {
+        struct PurchaseBody: Encodable {
+            let modIds: [Int]
+            let udid: String?
+            private enum CodingKeys: String, CodingKey {
+                case modIds = "mod_ids"
+                case udid
+            }
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = PurchaseBody(modIds: modIDs, udid: cleanHWID.isEmpty ? nil : cleanHWID)
+        let res: Result<ModPurchaseResponseBody, APIServiceError> = await postJSON(
+            "api/v1/mods/purchase",
+            body: body,
+            token: token,
+            hwid: cleanHWID
+        )
+        if case .success(let resp) = res {
+            notifyUserProfileUpdated(resp.user)
+        }
+        return res
+    }
+
     private final class DownloadTaskBox: @unchecked Sendable {
         private let lock = NSLock()
         private var task: URLSessionDownloadTask?
@@ -1303,7 +1373,7 @@ final class APIService {
         var request = URLRequest(url: baseURL.appendingPathComponent(ObfuscatedStrings.modsDownload))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/zip, application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/zip, application/octet-stream, application/json", forHTTPHeaderField: "Accept")
         applyAuthHeaders(to: &request, token: token, hwid: hwid)
         if let cleanGate = gateID?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanGate.isEmpty {
             request.setValue(cleanGate, forHTTPHeaderField: "X-Catalog-Gate")
@@ -2459,6 +2529,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     let version: String?
     let category: String
     var frameEffect: String? = nil
+    var priceVnd: Int? = nil
+    var isPurchased: Bool? = nil
+    var purchaseExpiresAt: Int? = nil
+    var purchasedAt: Int? = nil
     let skinIconURL: String?
     let heroIconURL: String?
     let fileName: String
@@ -2477,6 +2551,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case version
         case category
         case frameEffect = "frame_effect"
+        case priceVnd = "price_vnd"
+        case isPurchased = "is_purchased"
+        case purchaseExpiresAt = "purchase_expires_at"
+        case purchasedAt = "purchased_at"
         case skinIconURL = "skin_icon_url"
         case heroIconURL = "hero_icon_url"
         case fileName = "file_name"
@@ -2484,6 +2562,25 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case sha256
         case downloadCount = "download_count"
         case createdAt = "created_at"
+    }
+
+    var resolvedPriceVnd: Int {
+        if let p = priceVnd { return max(0, p) }
+        let lower = category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return (lower == "skin" || lower == "bundle") ? 500 : 0
+    }
+
+    var isPurchasedActive: Bool {
+        guard isPurchased == true else { return false }
+        if let exp = purchaseExpiresAt {
+            return Double(exp) > Date().timeIntervalSince1970
+        }
+        return true
+    }
+
+    var purchaseRemainingSeconds: TimeInterval? {
+        guard isPurchasedActive, let exp = purchaseExpiresAt else { return nil }
+        return max(0, Double(exp) - Date().timeIntervalSince1970)
     }
 
     /// URL icon riêng của skin/mod. KHÔNG fallback về hero icon để tránh nhầm lẫn giữa
@@ -2506,6 +2603,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         return cleanVersion.isEmpty ? resourceVersion : cleanVersion
     }
 
+    var isTotoPackage: Bool {
+        fileName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix(".toto")
+    }
+
     var exportFileName: String {
         let hero = heroName.trimmingCharacters(in: .whitespacesAndNewlines)
         let skin = skinName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2519,18 +2620,72 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:*?\"<>|"))
         var stem = title.components(separatedBy: forbidden).joined(separator: "_")
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let targetExt = isTotoPackage ? "toto" : "zip"
         if stem.lowercased().hasSuffix(".zip") { stem = String(stem.dropLast(4)) }
+        else if stem.lowercased().hasSuffix(".toto") { stem = String(stem.dropLast(5)) }
         let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))
         stem = stem.trimmingCharacters(in: trim)
         while stem.utf8.count > 240 { stem.removeLast() }
         stem = stem.trimmingCharacters(in: trim)
-        return "\(stem.isEmpty ? "Mod" : stem).zip"
+        return "\(stem.isEmpty ? "Mod" : stem).\(targetExt)"
     }
 }
 
 struct ModCatalogResponseBody: Decodable {
     let ok: Bool
     let mods: [ModCatalogItem]
+    let purchaseStorageDays: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, mods
+        case purchaseStorageDays = "purchase_storage_days"
+    }
+}
+
+struct PurchasedModsResponseBody: Decodable, Sendable {
+    let ok: Bool
+    let purchases: [ModCatalogItem]
+    let storageDays: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, purchases
+        case storageDays = "storage_days"
+    }
+}
+
+struct PurchasedModReceipt: Decodable, Equatable, Sendable {
+    let modId: Int
+    let name: String?
+    let pricePaidVnd: Int?
+    let purchasedAt: Int?
+    let expiresAt: Int?
+    let alreadyOwned: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case modId = "mod_id"
+        case name
+        case pricePaidVnd = "price_paid_vnd"
+        case purchasedAt = "purchased_at"
+        case expiresAt = "expires_at"
+        case alreadyOwned = "already_owned"
+    }
+}
+
+struct ModPurchaseResponseBody: Decodable, Sendable {
+    let ok: Bool
+    let message: String?
+    let user: UserProfile
+    let purchased: [PurchasedModReceipt]
+    let alreadyOwnedIds: [Int]?
+    let totalPaidVnd: Int
+    let storageDays: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, message, user, purchased
+        case alreadyOwnedIds = "already_owned_ids"
+        case totalPaidVnd = "total_paid_vnd"
+        case storageDays = "storage_days"
+    }
 }
 
 // MARK: - Update Mod Skin (100% Server-Authoritative + SHA-256 Snapshot Cache)

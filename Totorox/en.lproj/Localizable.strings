@@ -9,19 +9,8 @@
 "common.ok" = "OK";
 "common.cancel" = "Cancel";
 "common.delete" = "Delete";
-"common.clear" = "Clear";
-"common.failed" = "Failed";
-"common.version" = "Version %@";
-"common.device" = "Device";
-"common.reboot" = "Reboot";
-"common.next" = "Next";
 "common.back" = "Back";
-"common.finish" = "Finish";
-"common.search" = "Search";
 "common.notice" = "Notice";
-"common.success" = "Success";
-"common.error" = "Error";
-"common.files_count" = "%lld files";
 "common.items_count" = "%lld items";
 "common.loading" = "Loading...";
 
@@ -34,36 +23,11 @@
 
 /* --- Tab 1: Overwrite File (Đè file) --- */
 "overwrite.target_app" = "Target Application";
-"overwrite.selected_badge" = "Selected";
-"overwrite.change_app" = "Change App";
-"overwrite.select_installed_app" = "Select Installed Application";
-"overwrite.search_or_enter_bundle" = "Or enter Bundle ID (e.g. com.garena.game.kgvn)";
-"overwrite.find_btn" = "Find";
 "overwrite.not_found_bundle" = "No application found with Bundle ID: %@";
-"overwrite.destination_folder" = "Destination Folder";
-"overwrite.change_folder" = "Change";
 "overwrite.custom_folder_sheet_title" = "Select Destination Folder";
-"overwrite.choose_preset_or_enter" = "Choose preset or enter subpath:";
-"overwrite.or_custom_path" = "Or enter custom relative path:";
-"overwrite.custom_path_placeholder" = "e.g. Library/Caches/MyData";
-"overwrite.apply_folder" = "Apply Destination Folder";
-"overwrite.patch_package" = "Patch Archive (.zip / .3105)";
-"overwrite.password_protected" = "Password Protected";
-"overwrite.password_label" = "Lock";
-"overwrite.password_input_placeholder" = "Enter extraction password";
-"overwrite.password_prompt_note" = "This patch archive requires a password to decrypt. Please enter the password to continue overwriting.";
-"overwrite.choose_different_file" = "Choose Different File";
-"overwrite.choose_patch_file" = "Select Patch File (.zip or .3105)";
-"overwrite.executing_progress" = "Overwriting files...";
-"overwrite.execute_btn" = "Execute Overwrite into Container";
-"overwrite.select_app_modal_title" = "Select Target App";
-"overwrite.scanning_apps" = "Scanning installed applications...";
-"overwrite.no_app_matching" = "No matching application found";
 "overwrite.search_apps_placeholder" = "Search apps or bundle ID...";
-"overwrite.error_no_container" = "App container cannot be located. Please ensure the app has been launched once.";
 "overwrite.error_invalid_archive" = "Invalid or corrupted archive file.";
 "overwrite.error_wrong_password" = "Incorrect decryption password.";
-"overwrite.success_message" = "Files successfully overwritten into container!";
 
 /* --- Tab 2: Folder Explorer (Thư mục) --- */
 "folders.nav_back" = "Back";
@@ -74,36 +38,15 @@
 "folders.sort.name_desc" = "Name (Z → A)";
 "folders.sort.user_apps_first" = "User Apps First";
 "folders.sort.date_desc" = "Date Modified (Newest)";
-"folders.search_placeholder" = "Search folder or file...";
-"folders.empty_directory" = "This folder is empty";
 "folders.loading_content" = "Loading folder contents...";
 "folders.summary_status" = "%lld items (%lld files, %lld folders)";
 "folders.folder_type" = "Folder";
-"folders.file_type" = "File";
 "folders.action_delete" = "Delete";
-"folders.action_copy" = "Copy";
-"folders.action_paste" = "Paste";
 "folders.action_share" = "Share";
 "folders.delete_confirm_title" = "Confirm Deletion";
 "folders.delete_confirm_message" = "This will permanently delete '%@'. This action cannot be undone.";
 
 /* --- Tab 3: Patch Converter (Bộ chuyển đổi) --- */
-"patch.header_title" = "Two-Way Patch Converter";
-"patch.header_subtitle" = "Decrypt .3105 to .zip or package .zip into .3105";
-"patch.direction.zip_to_patch" = "ZIP ➔ .3105";
-"patch.direction.patch_to_zip" = ".3105 ➔ ZIP";
-"patch.source_file" = "Source File";
-"patch.choose_source" = "Select Source File";
-"patch.change_source" = "Change Source";
-"patch.password_title" = "Encryption / Decryption Password";
-"patch.password_placeholder" = "Password (optional for ZIP, required if 3105 is encrypted)";
-"patch.convert_btn" = "Start Conversion";
-"patch.converting" = "Converting archive...";
-"patch.success_title" = "Conversion Successful!";
-"patch.save_or_share" = "Save / Share File";
-"patch.history_title" = "Conversion History";
-"patch.history_clear" = "Clear History";
-"patch.history_empty" = "No conversion history yet";
 "patch.error.unsupported_format" = "Unsupported patch format.";
 "patch.error.unsupported_version" = "Unsupported patch version.";
 "patch.error.password_or_corrupt" = "Incorrect password or the package is corrupted.";
@@ -127,22 +70,6 @@
 "patch.error.invalid_import_link" = "The import link is invalid.";
 "patch.error.remote_import" = "Could not download the remote patch.";
 
-/* --- Tab 4: Merge Files (Gộp file) --- */
-"merge.header_title" = "Arena of Valor Mod Merger";
-"merge.header_subtitle" = "Exclusive smart merging engine developed by VannHoc";
-"merge.intro_desc" = "Smartly merge 2 or more AoV .zip mod packs into a single .zip file according to standard Resources/... mappings, preserving recalls, springs, audio and kill broadcast effects.";
-"merge.mod_list_title" = "Mod Files List (.zip)";
-"merge.add_mods_btn" = "Select 2 or more hero mod .zip files";
-"merge.clear_all" = "Clear All";
-"merge.start_btn" = "Start Merging Mod Files (%lld files)";
-"merge.merging_progress" = "Extracting & merging binaries...";
-"merge.success_title" = "Merged Successfully!";
-"merge.view_steps_btn" = "View merge process details (%lld steps)";
-"merge.send_to_overwrite_tab" = "Send to Overwrite Tab (AoV)";
-"merge.save_or_share" = "Save / Share .zip File";
-"merge.error_min_two" = "Please select at least 2 .zip mod files to merge.";
-"merge.duplicate_skipped" = "Duplicate file '%@' was skipped.";
-
 /* --- Windows Conflict Modal --- */
 "conflict.title_file_exists" = "File Conflict";
 "conflict.title_type_conflict" = "File & Folder Conflict";
@@ -160,7 +87,6 @@
 "settings.title" = "Settings";
 "settings.tab_app" = "App";
 "settings.tab_account" = "Account";
-"settings.banner_app_badge" = "Version %@ (%@)";
 "settings.section_language" = "LANGUAGE";
 "settings.section_project" = "APP SPECIFICATIONS";
 "settings.founder_label" = "Founder & Lead Developer";
@@ -183,15 +109,7 @@
 "logs.title" = "System Logs";
 "logs.empty_title" = "No Logs";
 "logs.empty_message" = "Key actions and system errors (if any) will appear concisely here.";
-"logs.copy_all" = "Copy All";
-"logs.copied" = "Copied to Clipboard";
 "logs.count_fmt" = "%lld recent events";
-
-/* --- Updates & Onboarding --- */
-"update.title" = "Update Available";
-"update.message" = "Totorox %@ is available on GitHub.";
-"update.agree" = "Download";
-"update.dismiss" = "Later";
 
 /* --- Onboarding --- */
 "onboarding.language_title" = "Choose Your Language";
@@ -199,7 +117,7 @@
 "onboarding.versions_title" = "Supported iOS";
 "onboarding.versions_subtitle" = "Verified compatible versions.";
 "onboarding.full" = "Full";
-"onboarding.versions_footer" = "Requires a valid, non-revoked certificate for stable operation.";
+"onboarding.versions_footer" = "Requires a valid certificate for stable operation.";
 "onboarding.continue" = "Continue";
 "onboarding.get_started" = "Get Started";
 
@@ -210,40 +128,18 @@
 "status.unsupported_reason" = "Unsupported: %@";
 "method.simulator_preview" = "Simulator preview";
 
-/* --- Logs (extra actions) --- */
+/* --- Logs --- */
 "logs.clear" = "Clear";
 "logs.copy" = "Copy";
 "logs.share" = "Share";
 "accessibility.log_entry" = "Log entry %lld: %@";
 
-/* --- Server endpoint --- */
-"server.config_btn" = "Server configuration";
-"server.config_hint" = "Totorox backend address. Any trailing slash is removed automatically.";
-"server.config_placeholder" = "https://your-server.com";
-"server.config_save" = "Save server";
-"server.config_reset" = "Reset to default server";
-"server.config_saved" = "Server saved.";
-"server.config_invalid" = "Invalid URL. Example: https://your-server.com";
-
 /* --- Activation & License Settings --- */
 "activation.device_udid" = "Device UDID";
 "activation.copied_udid" = "UDID Copied";
-"activation.buy_telegram_title" = "Telegram Channel for Key & Support";
-"activation.buy_telegram_subtitle" = "Contact for key purchase & warranty";
-"settings.section_license" = "LICENSE & DEVICE";
-"settings.license_key_label" = "License Key";
-"settings.license_copied_key" = "Key Copied";
-"settings.license_status_active" = "Activated";
-"settings.license_status_unlicensed" = "Not Activated";
 "settings.license_expires_label" = "Expires At";
-"settings.license_lifetime" = "Unlimited";
 "settings.license_remaining_label" = "Remaining Uses";
-"settings.license_unlimited" = "Unlimited";
 "settings.license_refresh_btn" = "Refresh License Status";
-"settings.license_switch_btn" = "Change / Enter License Key";
-"settings.license_switch_confirm_title" = "Change License Key?";
-"settings.license_switch_confirm_msg" = "This will sign out the current key and return to the license key entry screen.";
-"settings.license_switch_confirm_action" = "Open Key Entry";
 "settings.udid_verified_profile" = "Real Hardware UDID (Verified via Apple OTA)";
 "udid.verify.title" = "Device UDID Not Verified";
 "udid.verify.subtitle" = "Verify your iPhone's real hardware UDID via Safari to redeem codes and protect your account.";
@@ -297,9 +193,7 @@
 "activation.web_store_subtitle" = "Fast automatic 24/7 plan purchase";
 "activation.buy_support_title" = "Telegram Support";
 "activation.buy_support_subtitle" = "Contact to buy a key if the website fails or for help";
-"server.config_title" = "Server Configuration";
 "search.default_placeholder" = "Search...";
-"settings.founder_subtitle" = "Pham Van Hoc";
 "auth.mode_login" = "Sign In";
 "auth.mode_register" = "Register";
 "auth.title_login" = "Sign In to Totorox";
@@ -330,14 +224,9 @@
 /* --- API Service Errors --- */
 "api.error.invalid_configuration" = "Invalid server endpoint configuration.";
 "api.error.payload_too_large" = "Upload payload exceeds the server size limit.";
-"api.error.server_rejected_detail" = "Server error (%lld): %@";
 "api.error.unauthorized" = "Your session expired or was signed in on another device. Please sign in again.";
 "api.error.forbidden_plan" = "Your account has no active plan, or it has expired / run out of uses. Please redeem a code.";
-"api.error.rate_limited" = "Rate limit reached for today. Please try again later.";
-"api.error.server_rejected" = "Server returned HTTP error %lld.";
 "api.error.invalid_response" = "Invalid response from server.";
-"api.error.transport" = "Network error: %@";
-"api.error.io_failure" = "I/O error: %@";
 "api.error.server_not_configured" = "Server URL is not configured. Tap the Totoro logo 3 times to enter your server URL.";
 "api.error.timeout" = "Request timed out while waiting for the server. Please check your connection and try again.";
 "api.error.offline" = "No internet connection. Please check your Wi-Fi or cellular data.";
@@ -380,7 +269,6 @@
 "converter.summary.zip_wrong_unlock_preview" = "Incorrect ZIP password or unable to read archive contents";
 "converter.summary.zip_too_large" = "ZIP archive is too large to preview (exceeds 3.6 GB limit)";
 "converter.summary.zip_valid" = "Valid ZIP (%lld files) • Detected target: %@";
-"converter.summary.zip_standard" = "Valid ZIP archive";
 "converter.summary.zip_empty" = "Empty ZIP archive (contains no files)";
 "converter.summary.zip_invalid" = "Invalid or corrupted ZIP file (%@)";
 "converter.summary.zip_unsupported_compression" = "ZIP archive uses an unsupported compression or encryption method (e.g. WinZip AES)";
@@ -438,14 +326,10 @@
 "error.patch_converter.payload_decrypt_failed" = "Failed to decrypt package payload.";
 
 /* --- Tab 4: AoV Mod Merger UI & Engine --- */
-"merge.header.title" = "Arena of Valor Mod Merger";
-"merge.header.credit" = "Smart Mod Merging Engine";
-"merge.header.subcredit" = "Exclusively developed by VannHoc";
 "merge.header.subtitle" = "Merge multiple .zip mod archives while preserving original effects.";
 "merge.list.title" = "Mod Archives (.zip)";
 "merge.list.file_count" = "%lld files";
 "merge.list.empty_hint" = "Select 2 or more hero .zip mod packs to merge into one complete archive.";
-"merge.list.multi_hint" = "Tip: In Files, tap ••• → Select to pick multiple files at once, or tap Add multiple times.";
 "merge.button.add_first" = "Select .zip Mod Files";
 "merge.button.add_more" = "Add More .zip Mod Files";
 "merge.button.importing" = "Loading mod files...";
@@ -476,7 +360,6 @@
 "merge.history.send_action" = "Overwrite";
 "merge.history.share_action" = "Save / Share .zip File";
 "merge.history.sources_more" = "%@ (+%lld more)";
-"merge.alert.unsupported_zip" = "Only .zip mod archives are supported. Skipped: %@";
 "merge.alert.invalid_mods_skipped" = "Could not add %lld invalid file(s):\n%@";
 "merge.badge.generic" = "AoV Mod";
 "merge.badge.hero" = "Hero #%lld";
@@ -497,7 +380,6 @@
 "merge.error.empty_zip" = "ZIP archive '%@' is empty and contains no files.";
 "merge.error.encrypted_zip" = "ZIP archive '%@' is password-protected; Mod Merger does not support encrypted ZIPs.";
 "merge.error.invalid_server_response" = "Invalid merge plan response from server.";
-"merge.error.server_prefix" = "Server merge error: %@";
 "merge.error.size_limit" = "Merged archive exceeds the 3.6 GB size limit.";
 "merge.error.build_config" = "Could not package configuration bundle for server upload.";
 "merge.error.open_source_mod" = "Failed to open source mod '%@' for reading.";
@@ -510,16 +392,16 @@
 "overwrite.alert.password_placeholder" = "Enter decryption password";
 "overwrite.alert.password_confirm" = "Confirm & Overwrite";
 "overwrite.alert.password_message" = "This patch package is password-protected. Enter the password to extract and overwrite into the container.";
-"overwrite.target_app.title" = "1. Target Application";
+"overwrite.target_app.title" = "1. Target";
 "overwrite.target_app.selected" = "Selected";
 "overwrite.target_app.change" = "Change";
-"overwrite.target_app.choose_installed" = "Select from Installed Apps";
-"overwrite.target_app.bundle_placeholder" = "Enter Bundle ID (e.g. com.garena.game.kgvn)";
+"overwrite.target_app.choose_installed" = "Choose App";
+"overwrite.target_app.bundle_placeholder" = "Enter Bundle ID";
 "overwrite.target_app.find" = "Find";
-"overwrite.dest_folder.title" = "2. Destination Folder in Container";
+"overwrite.dest_folder.title" = "2. Destination Folder";
 "overwrite.dest_folder.change" = "Browse";
 "overwrite.dest_folder.app_container_placeholder" = "Container/%@";
-"overwrite.patch.title" = "3. Mod / Patch File (.zip / .3105)";
+"overwrite.patch.title" = "3. Select File";
 "overwrite.patch.has_password" = "Locked";
 "overwrite.patch.locked_badge" = "Lock";
 "overwrite.patch.valid_format" = "Valid format";
@@ -527,7 +409,7 @@
 "overwrite.patch.password_optional_placeholder" = "Password (optional if package is locked)";
 "overwrite.patch.password_hint" = "This archive requires a password when executing overwrite.";
 "overwrite.patch.change_file" = "Choose Another File";
-"overwrite.patch.choose_file" = "Choose Mod File (.zip or .3105)";
+"overwrite.patch.choose_file" = "Select .toto / .zip / .3105";
 "overwrite.execute.running" = "Mapping & overwriting files into Container...";
 "overwrite.execute.button" = "Execute Overwrite";
 "overwrite.apps_sheet.title" = "Select Target App";
@@ -565,7 +447,6 @@
 /* --- Tab 2: Folder Explorer --- */
 "folders.quick.documents" = "Documents Folder";
 "folders.quick.containers" = "Containers (AppData)";
-"folders.quick.tmp" = "Temporary Folder (Tmp)";
 "folders.search_in_folder" = "Search in this folder...";
 "folders.empty_or_unreadable" = "Folder is empty";
 "folders.permission_denied" = "Cannot read this folder (permission denied). Pull to refresh to try again.";
@@ -576,7 +457,6 @@
 "folders.rename.placeholder" = "New name";
 "folders.rename.save_btn" = "Save";
 "folders.delete_forever_btn" = "Delete Permanently";
-"folders.error.cannot_perform" = "Action Unavailable";
 "folders.extract.title" = "Extract archive: %@";
 "folders.extract.here" = "Extract Here";
 "folders.extract.into_new_folder" = "Extract to New Folder";
@@ -667,24 +547,11 @@
 "error.filemanager.cannot_extract" = "Could not extract ZIP archive.";
 "error.fileio.invalid_destination" = "Destination path is invalid or escapes the target folder.";
 
-/* --- Tier 4: worse_query (sandbox fallback) --- */
-"settings.worse_query_label" = "Tier 4: worse_query";
-"settings.worse_query_ready" = "Ready (fallback for iOS 26+)";
-"settings.worse_query_not_needed" = "Only used on iOS 26+";
-"settings.worse_query_disabled" = "Disabled";
-"settings.worse_query_api_missing" = "Not supported by this iOS build";
-"settings.worse_query_missing_group" = "Missing App Group in signature";
-
 /* --- Light / Dark Theme & In-App Mod Store --- */
 "tab.mods" = "Mod Store";
-"settings.section_appearance" = "APPEARANCE";
 "settings.theme_light" = "Light Mode";
 "settings.theme_dark" = "Dark Mode";
-
-"modstore.header.title" = "AoV Skin Mod Store";
-"modstore.header.credit" = "Verified Resources/ Packs • 1-Tap Install";
 "modstore.header.subtitle" = "Download verified skin, button, and broadcast mod packs directly inside Totorox and send them straight to Overwrite or Merge.";
-"modstore.header.quota_short" = "New: 1 credit • Saved: Free";
 "modstore.badge.total_mods" = "%lld mods";
 "modstore.badge.cached_count" = "%lld saved";
 "modstore.search.placeholder" = "Search hero, skin name, #ID...";
@@ -699,8 +566,6 @@
 "modstore.sort.popular" = "Most Downloaded";
 "modstore.sort.name_asc" = "Name (A → Z)";
 "modstore.sort.size_asc" = "Smallest Size";
-"modstore.select_guide" = "Select 1 pack to Overwrite or 2+ packs to Merge";
-"modstore.showing_count" = "%lld items";
 "modstore.loading" = "Loading Mod Store catalog...";
 "modstore.retry" = "Retry";
 "modstore.empty" = "No matching mod packs found.";
@@ -729,24 +594,19 @@
 "modstore.action.download_merge" = "Download & Merge %lld Mods";
 "modstore.action.cached_merge" = "Send %lld Saved Mods to Merge";
 "modstore.error.invalid_zip" = "Downloaded file is not a valid .zip archive.";
+"modstore.error.invalid_toto" = "Downloaded file is not a valid .toto package.";
+"modstore.error.toto_merge_unsupported" = "Signed .toto packages only support direct Overwrite and cannot be merged like .zip mods.";
 "modstore.error.checksum_mismatch" = "Downloaded file failed SHA-256 verification. Please retry.";
 
-/* --- Files Document Picker Folders & Live Overwrite Progress --- */
-"folders.quick.open_files_folder" = "Open Folder from Files...";
-"folders.quick.saved_folders_section" = "Saved Files Folders";
-"folders.quick.clear_saved_folders" = "Clear Saved Folders";
+/* --- Files Document Picker & Live Overwrite Progress --- */
 "folders.task.cancelling" = "Cancelling...";
 "folders.error.task_already_running" = "Another file operation is already running. Please wait or tap Cancel.";
-"overwrite.target_app.choose_files_folder" = "Choose Folder from Files";
-"overwrite.target_app.change_files_folder" = "Change Files Folder";
-"overwrite.target_app.files_folder_badge" = "User-authorized Files folder";
 "overwrite.progress.extracting" = "Extracting archive...";
 "overwrite.progress.planning" = "Preparing file mapping plan...";
 "overwrite.progress.writing" = "Writing files to destination...";
 
 /* --- Overwrite History & Auto-Backup Rollback --- */
-"overwrite.backup.history_title" = "Overwrite History & Restore";
-"overwrite.backup.history_hint" = "Automatically backs up original files before each overwrite. Tap a session to inspect filenames or restore to the pre-overwrite state.";
+"overwrite.backup.history_title" = "Overwrite History";
 "overwrite.backup.clear_all" = "Clear All";
 "overwrite.backup.clear_all_title" = "Delete all backup history?";
 "overwrite.backup.clear_all_message" = "Saved pre-overwrite backup snapshots will be removed from device storage to free up space.";
@@ -754,14 +614,8 @@
 "overwrite.backup.badge_restored" = "Restored";
 "overwrite.backup.session_meta" = "%lld files (%lld replaced • %lld added) • %@";
 "overwrite.backup.detail_title" = "Overwritten Files";
-"overwrite.backup.detail_summary" = "Folder %@ • %lld replaced • %lld added • Backup %@";
-"overwrite.backup.search_placeholder" = "Search overwritten filename or path...";
-"overwrite.backup.filter_all" = "All (%lld)";
 "overwrite.backup.filter_overwritten" = "Replaced (%lld)";
 "overwrite.backup.filter_added" = "Added (%lld)";
-"overwrite.backup.empty_match" = "No matching files found.";
-"overwrite.backup.entry_overwritten" = "Replaced original (backed up)";
-"overwrite.backup.entry_added" = "Newly added (removed on restore)";
 "overwrite.backup.restoring_progress" = "Restoring %lld/%lld files...";
 "overwrite.backup.restore_button" = "Restore to Pre-Overwrite State";
 "overwrite.backup.delete_session" = "Delete This Backup";
@@ -783,7 +637,6 @@
 "catalog.game.aov" = "Arena of Valor";
 "catalog.game.pubg" = "PUBG Mobile";
 "catalog.game.freefire" = "Free Fire";
-"catalog.badge.merge" = "Merge";
 "catalog.badge.aov_hub" = "Mod & Merge";
 "catalog.badge.soon" = "Soon";
 "catalog.aov.hero.mod_skin" = "Mod Skin AOV";
@@ -794,25 +647,11 @@
 "catalog.sub.mod_map" = "Custom Map";
 "catalog.sub.fix_lag" = "Lag Fix";
 "catalog.sub.br_mod_skin" = "Mod Skin";
-"catalog.sub.hok_skin.desc" = "Full Honor of Kings skin ports including 3D intro scenes, skill VFX, custom HUD buttons, and kill broadcasts tailored for Arena of Valor.";
-"catalog.sub.update_mod.desc" = "Upgrade old mod packages (.zip or .3105) to the latest game Resources via Totorox Server with lightweight smart caching and ad sanitization.";
-"catalog.sub.cam_xa.desc" = "Widen tactical camera height smoothly for better map awareness during teamfights without frame drops.";
-"catalog.sub.mod_map.desc" = "Customize arena terrain themes, lighting presets, and crisp seasonal battlefield visuals.";
-"catalog.sub.fix_lag.desc" = "Streamline heavy particle assets to stabilize FPS in intense teamfights and keep your device cool.";
-"catalog.sub.br_mod_skin.desc" = "Curated outfit and weapon effect packs prepared specifically for this game.";
-"catalog.sub.updating_packs" = "One-tap packs for this section are being uploaded.";
-"catalog.tool.merge_sub" = "Combine .zip mods";
-"catalog.tool.overwrite_sub" = "Preselect game";
-"catalog.tool.upcoming" = "More tools soon";
 
 /* --- Update Mod Skin (Server-Side + Smart Snapshot Cache) --- */
-"modupdater.header.badge" = "Cloud-Compiled • Smart Snapshot Cache";
 "modupdater.step1.title" = "Latest Base Resources";
-"modupdater.step1.hint" = "Scan directly from installed Arena of Valor or pick a Resources.zip file.";
 "modupdater.step1.cached_meta" = "%@ • Cached %@";
 "modupdater.step1.scan_game" = "Scan on Device";
-"modupdater.step1.pick_file" = "Choose ZIP";
-"modupdater.step1.change_file" = "Choose ZIP";
 "modupdater.step1.pick_zip" = "Choose ZIP";
 "modupdater.step2.title" = "Old Mod File to Update";
 "modupdater.step2.pick_button" = "Select Old Mod (.zip or .3105)";
@@ -926,3 +765,36 @@
 "toto.progress.installing" = "Installing .toto package...";
 "toto.recover.rolled_back_title" = "Recovered .toto Install";
 "toto.recover.rolled_back_notice" = "An interrupted .toto installation was detected at startup and safely rolled back.";
+
+/* --- Folder Explorer: Multi-Select (App Container) --- */
+"folders.multi.selected_count" = "%lld selected";
+"folders.multi.select_all" = "Select All";
+"folders.multi.deselect_all" = "Deselect All";
+"folders.multi.enter_selection" = "Select Multiple";
+"folders.multi.items_count" = "%lld items";
+"folders.multi.deleting" = "Deleting %lld items...";
+"folders.multi.delete_confirm_title" = "Delete %lld selected items?";
+"folders.multi.delete_confirm_message" = "This will permanently delete %lld selected files or folders inside the app container.";
+"folders.multi.delete_partial_error" = "Could not delete %lld selected items.";
+
+/* --- AOV Mod Store: Cart, Purchase & 3-Day Storage --- */
+"modstore.filter.with_mods" = "With mods";
+"modstore.cart.button" = "Cart";
+"modstore.cart.title" = "Cart & Purchased";
+"modstore.cart.tab_cart_fmt" = "Cart (%lld)";
+"modstore.cart.tab_purchased_fmt" = "Purchased (%lld)";
+"modstore.cart.empty" = "Your cart is empty. Tap the cart icon on any mod skin to add it.";
+"modstore.cart.total_label" = "Total";
+"modstore.cart.checkout_fmt" = "Buy %lld Mods (%@)";
+"modstore.purchased_badge" = "Owned";
+"modstore.purchased.empty" = "No active purchased mods stored on your account. Purchased files are kept for 3 days.";
+"modstore.purchased.expires_days_hours" = "%lldd %lldh left";
+"modstore.purchased.expires_hours" = "%lldh left";
+"modstore.purchased.expires_soon" = "Expiring soon (< 1h)";
+"modstore.purchased.merge_selected_fmt" = "Download & Merge %lld";
+"modstore.action.buy_short" = "Buy";
+"modstore.purchase.confirm_title" = "Confirm Mod Purchase";
+"modstore.purchase.confirm_action" = "Confirm Buy";
+"modstore.purchase.storage_notice" = "Files are stored in your account for 3 days before being deleted to free server space. Please save the files to your device.";
+"modstore.purchase.total_summary_fmt" = "Items: %lld • Total: %@";
+"modstore.purchase.insufficient_fmt" = "Insufficient wallet balance (%@ short). Top up or contact Admin.";

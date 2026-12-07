@@ -58,6 +58,17 @@ final class CatalogFileNameTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: second), secondBytes)
     }
 
+    func testExportPreservesTotoExtension() {
+        let item = ModCatalogItem(
+            id: 8, name: "Airi TOTO", heroName: "Airi", skinName: "Thứ nguyên Vệ thần.toto", heroID: 130,
+            resourceVersion: "1.64.1.14", version: nil, category: "skin",
+            skinIconURL: nil, heroIconURL: nil, fileName: "Airi_ThuNguyenVeThan.toto",
+            fileSize: 123, sha256: "", downloadCount: 0, createdAt: 0
+        )
+        XCTAssertTrue(item.isTotoPackage)
+        XCTAssertEqual(item.exportFileName, "Airi - Thứ nguyên Vệ thần.toto")
+    }
+
     private func makeMod(hero: String, skin: String, name: String = "Display name") -> ModCatalogItem {
         ModCatalogItem(
             id: 7, name: name, heroName: hero, skinName: skin, heroID: nil,

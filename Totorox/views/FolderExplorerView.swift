@@ -2,8 +2,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ClipboardItem {
-    let url: URL
+    let urls: [URL]
     let isCut: Bool
+
+    init(url: URL, isCut: Bool) {
+        self.urls = [url]
+        self.isCut = isCut
+    }
+
+    init(urls: [URL], isCut: Bool) {
+        self.urls = urls
+        self.isCut = isCut
+    }
 }
 
 enum FolderSortOption: String, CaseIterable, Identifiable {
@@ -474,12 +484,20 @@ struct FolderExplorerView: View {
     @StateObject private var appListVM = AppListViewModel()
     @StateObject private var taskProgress = FolderTaskProgressModel()
     @State private var currentURL: URL
-    @State private var breadcrumbs: [URL] = []
     @State private var searchText: String = ""
     @State private var sortOption: FolderSortOption = .nameAsc
 
+    // Multi-select state (strictly restricted to inside an app's container directory)
+    @State private var isSelectionMode: Bool = false
+    @State private var selectedPaths: Set<String> = []
+    @State private var showBatchDeleteConfirmation: Bool = false
+
     private var isAtAppContainersRoot: Bool {
         ContainerMetadataCache.isApplicationContainersRoot(currentURL.path)
+    }
+
+    private var canMultiSelectHere: Bool {
+        ContainerMetadataCache.isInsideApplicationContainer(currentURL.path)
     }
 
     private var entries: [FileEntry] {
@@ -508,7 +526,7 @@ struct FolderExplorerView: View {
     @State private var showOperationError = false
     @State private var operationErrorMessage: String = ""
     @State private var showShareSheet = false
-    @State private var shareURL: URL? = nil
+    @State private var shareItems: [URL] = []
     @State private var showImportPicker = false
 
     // Inspector & Archive Extraction
@@ -520,7 +538,7 @@ struct FolderExplorerView: View {
     @State private var outcomeResult: FileIOResultWrapper? = nil
 
     private var canGoBack: Bool {
-        currentURL.path != "/" && breadcrumbs.count > 1
+        ContainerMetadataCache.canonicalPath(currentURL.path) != "/"
     }
 
     private func dismissSearchKeyboard() {
@@ -641,6 +659,25 @@ struct FolderExplorerView: View {
                             .clipShape(Circle())
                     }
 
+                    // Multi-select toggle (ONLY inside an app container)
+                    if canMultiSelectHere {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                isSelectionMode.toggle()
+                                if !isSelectionMode {
+                                    selectedPaths.removeAll()
+                                }
+                            }
+                        } label: {
+                            Image(systemName: isSelectionMode ? "checkmark.circle.fill" : "checkmark.circle")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(isSelectionMode ? .white : TotoroxTheme.textPrimary)
+                                .frame(width: 31, height: 31)
+                                .background(isSelectionMode ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
+                                .clipShape(Circle())
+                        }
+                    }
+
                     // Refresh Button
                     Button {
                         loadCurrentDirectory(forceRefresh: true)
@@ -656,54 +693,48 @@ struct FolderExplorerView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
 
-                // Breadcrumb Navigation Bar
-                ScrollViewReader { crumbProxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(breadcrumbs.enumerated()), id: \.offset) { index, crumb in
-                                Button {
-                                    navigateTo(crumb)
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        if index == 0 {
-                                            Image(systemName: "internaldrive.fill")
-                                                .font(.system(size: 12))
-                                        }
-                                        Text(breadcrumbTitle(for: crumb))
-                                            .font(.system(size: 12, weight: index == breadcrumbs.count - 1 ? .bold : .medium))
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(index == breadcrumbs.count - 1 ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
-                                    .foregroundColor(index == breadcrumbs.count - 1 ? .white : TotoroxTheme.textPrimary)
-                                    .clipShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                                .id(index)
+                if isSelectionMode && canMultiSelectHere {
+                    HStack(spacing: 10) {
+                        Text(language.text("folders.multi.selected_count", Int64(selectedPaths.count)))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
 
-                                if index < breadcrumbs.count - 1 {
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.5))
-                                }
+                        Spacer()
+
+                        Button {
+                            let allVisible = Set(displayedEntries.map { ContainerMetadataCache.canonicalPath($0.path) })
+                            if !allVisible.isEmpty && allVisible.isSubset(of: selectedPaths) {
+                                selectedPaths.subtract(allVisible)
+                            } else {
+                                selectedPaths.formUnion(allVisible)
                             }
+                        } label: {
+                            let allVisible = Set(displayedEntries.map { ContainerMetadataCache.canonicalPath($0.path) })
+                            let allSelected = !allVisible.isEmpty && allVisible.isSubset(of: selectedPaths)
+                            Text(language.text(allSelected ? "folders.multi.deselect_all" : "folders.multi.select_all"))
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.mintAccent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(TotoroxTheme.mintAccent.opacity(0.12))
+                                .clipShape(Capsule())
                         }
-                        .padding(.horizontal, 16)
-                    }
-                    .onChange(of: breadcrumbs) { newCrumbs in
-                        if !newCrumbs.isEmpty {
-                            withAnimation(.easeOut(duration: 0.15)) {
-                                crumbProxy.scrollTo(newCrumbs.count - 1, anchor: .trailing)
+                        .buttonStyle(.plain)
+
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                isSelectionMode = false
+                                selectedPaths.removeAll()
                             }
+                        } label: {
+                            Text(language.text("common.done"))
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
                         }
+                        .buttonStyle(.plain)
                     }
-                    .onAppear {
-                        if !breadcrumbs.isEmpty {
-                            crumbProxy.scrollTo(breadcrumbs.count - 1, anchor: .trailing)
-                        }
-                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
                 }
 
                 // Filter search
@@ -801,7 +832,9 @@ struct FolderExplorerView: View {
                 }
         )
         .overlay(alignment: .bottom) {
-            if let clip = clipboardItem {
+            if isSelectionMode && canMultiSelectHere {
+                floatingMultiSelectBar
+            } else if let clip = clipboardItem {
                 floatingClipboardBar(clip)
             }
         }
@@ -810,7 +843,10 @@ struct FolderExplorerView: View {
             if AppNavigationCoordinator.shared.folderExplorerTargetURL == nil && currentURL.path != appDataURL.path {
                 currentURL = appDataURL
             }
-            rebuildBreadcrumbs()
+            if !canMultiSelectHere {
+                isSelectionMode = false
+                selectedPaths.removeAll()
+            }
             loadCurrentDirectory()
         }
         .onDisappear {
@@ -848,6 +884,14 @@ struct FolderExplorerView: View {
         } message: {
             Text(language.text("folders.delete_confirm_message", itemToDelete?.name ?? ""))
         }
+        .alert(language.text("folders.multi.delete_confirm_title", Int64(selectedPaths.count)), isPresented: $showBatchDeleteConfirmation) {
+            Button(language.text("folders.delete_forever_btn"), role: .destructive) {
+                applyBatchDelete()
+            }
+            Button(language.text("common.cancel"), role: .cancel) {}
+        } message: {
+            Text(language.text("folders.multi.delete_confirm_message", Int64(selectedPaths.count)))
+        }
         .totoroxErrorPopup(
             message: Binding(
                 get: { showOperationError ? operationErrorMessage : nil },
@@ -857,8 +901,8 @@ struct FolderExplorerView: View {
             endpoint: "local/filesystem"
         )
         .sheet(isPresented: $showShareSheet) {
-            if let share = shareURL {
-                ActivityViewControllerWrapper(activityItems: [share])
+            if !shareItems.isEmpty {
+                ActivityViewControllerWrapper(activityItems: shareItems)
                     .preferredColorScheme(themeManager.mode.colorScheme)
             }
         }
@@ -913,10 +957,28 @@ struct FolderExplorerView: View {
         }
     }
 
+    private func toggleSelection(for entry: FileEntry) {
+        let key = ContainerMetadataCache.canonicalPath(entry.path)
+        if selectedPaths.contains(key) {
+            selectedPaths.remove(key)
+        } else {
+            selectedPaths.insert(key)
+        }
+    }
+
+    private func isEntrySelected(_ entry: FileEntry) -> Bool {
+        selectedPaths.contains(ContainerMetadataCache.canonicalPath(entry.path))
+    }
+
     // MARK: - File & Folder Card View (Zero Main Thread I/O, Clean 3105 Layout, No UDID)
     private func fileEntryCard(_ entry: FileEntry) -> some View {
-        Button {
+        let selected = isSelectionMode && canMultiSelectHere && isEntrySelected(entry)
+        return Button {
             dismissSearchKeyboard()
+            if isSelectionMode && canMultiSelectHere {
+                toggleSelection(for: entry)
+                return
+            }
             if entry.isDirectory {
                 let canonCurrent = ContainerMetadataCache.canonicalPath(currentURL.path)
                 savedScrollItemID[canonCurrent] = entry.id
@@ -935,6 +997,12 @@ struct FolderExplorerView: View {
             }
         } label: {
             HStack(spacing: 10) {
+                if isSelectionMode && canMultiSelectHere {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(selected ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary.opacity(0.45))
+                }
+
                 // Uniform lightweight vector icon for 120fps scrolling
                 ZStack {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -1023,30 +1091,36 @@ struct FolderExplorerView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                // Info (i) Button
-                Button {
-                    inspectingEntry = entry
-                } label: {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 17))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                        .frame(width: 26, height: 30)
-                }
-                .buttonStyle(.plain)
-                .fixedSize()
+                if !(isSelectionMode && canMultiSelectHere) {
+                    // Info (i) Button
+                    Button {
+                        inspectingEntry = entry
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 17))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .frame(width: 26, height: 30)
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
 
-                // Context Menu trigger
-                Menu {
-                    entryMenuItems(for: entry)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .frame(width: 26, height: 30)
+                    // Context Menu trigger
+                    Menu {
+                        entryMenuItems(for: entry)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .frame(width: 26, height: 30)
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
             }
             .totoroxCard(cornerRadius: 14, padding: 12)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(selected ? TotoroxTheme.mintAccent : Color.clear, lineWidth: 1.5)
+            )
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -1060,6 +1134,15 @@ struct FolderExplorerView: View {
             inspectingEntry = entry
         } label: {
             Label(language.text("folders.menu.get_info"), systemImage: "info.circle")
+        }
+
+        if canMultiSelectHere {
+            Button {
+                isSelectionMode = true
+                selectedPaths.insert(ContainerMetadataCache.canonicalPath(entry.path))
+            } label: {
+                Label(language.text("folders.multi.enter_selection"), systemImage: "checkmark.circle")
+            }
         }
 
         let lower = entry.name.lowercased()
@@ -1102,7 +1185,7 @@ struct FolderExplorerView: View {
         }
 
         Button {
-            shareURL = URL(fileURLWithPath: entry.path)
+            shareItems = [URL(fileURLWithPath: entry.path)]
             showShareSheet = true
         } label: {
             Label(language.text("folders.action_share"), systemImage: "square.and.arrow.up")
@@ -1129,7 +1212,9 @@ struct FolderExplorerView: View {
                 Text(clip.isCut ? language.text("folders.clipboard.cutting") : language.text("folders.clipboard.copying"))
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(TotoroxTheme.textSecondary)
-                Text(clip.url.lastPathComponent)
+                Text(clip.urls.count == 1
+                     ? (clip.urls.first?.lastPathComponent ?? "")
+                     : language.text("folders.multi.items_count", Int64(clip.urls.count)))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(TotoroxTheme.textPrimary)
                     .lineLimit(1)
@@ -1162,6 +1247,95 @@ struct FolderExplorerView: View {
         .background(TotoroxTheme.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: - Floating Multi-Select Batch Action Dock
+    private var selectedEntriesList: [FileEntry] {
+        displayedEntries.filter { selectedPaths.contains(ContainerMetadataCache.canonicalPath($0.path)) }
+    }
+
+    private var floatingMultiSelectBar: some View {
+        let count = selectedPaths.count
+        let disabled = count == 0
+        return HStack(spacing: 8) {
+            Button {
+                let urls = selectedEntriesList.map { URL(fileURLWithPath: $0.path) }
+                guard !urls.isEmpty else { return }
+                clipboardItem = ClipboardItem(urls: urls, isCut: false)
+                isSelectionMode = false
+                selectedPaths.removeAll()
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(language.text("folders.menu.copy"))
+                        .font(.system(size: 10.5, weight: .bold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+            .disabled(disabled)
+
+            Button {
+                let urls = selectedEntriesList.map { URL(fileURLWithPath: $0.path) }
+                guard !urls.isEmpty else { return }
+                clipboardItem = ClipboardItem(urls: urls, isCut: true)
+                isSelectionMode = false
+                selectedPaths.removeAll()
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "scissors")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(language.text("folders.menu.cut"))
+                        .font(.system(size: 10.5, weight: .bold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+            .disabled(disabled)
+
+            Button {
+                let urls = selectedEntriesList.map { URL(fileURLWithPath: $0.path) }
+                guard !urls.isEmpty else { return }
+                shareItems = urls
+                showShareSheet = true
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(language.text("folders.action_share"))
+                        .font(.system(size: 10.5, weight: .bold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+            .disabled(disabled)
+
+            Button(role: .destructive) {
+                if !disabled {
+                    showBatchDeleteConfirmation = true
+                }
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(language.text("folders.action_delete"))
+                        .font(.system(size: 10.5, weight: .bold))
+                }
+                .foregroundStyle(disabled ? TotoroxTheme.textSecondary.opacity(0.4) : Color.red)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+            .disabled(disabled)
+        }
+        .foregroundStyle(disabled ? TotoroxTheme.textSecondary.opacity(0.4) : TotoroxTheme.mintAccent)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(TotoroxTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: Color.black.opacity(0.14), radius: 12, x: 0, y: 4)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
@@ -1245,9 +1419,10 @@ struct FolderExplorerView: View {
         dismissSearchKeyboard()
         let canonDest = ContainerMetadataCache.canonicalPath(url.path)
         searchText = ""
+        isSelectionMode = false
+        selectedPaths.removeAll()
         pendingScrollToID = savedScrollItemID[canonDest]
         currentURL = url
-        rebuildBreadcrumbs()
         loadCurrentDirectory(forceRefresh: false)
     }
 
@@ -1277,38 +1452,6 @@ struct FolderExplorerView: View {
         DispatchQueue.main.async {
             scrollProxy.scrollTo(targetID, anchor: .center)
         }
-    }
-
-    private func rebuildBreadcrumbs() {
-        var crumbs: [URL] = []
-        let canonical = ContainerMetadataCache.canonicalPath(currentURL.path)
-        var curr = URL(fileURLWithPath: canonical)
-        while curr.path != "/" && !curr.path.isEmpty {
-            crumbs.insert(curr, at: 0)
-            curr = curr.deletingLastPathComponent()
-        }
-        crumbs.insert(URL(fileURLWithPath: "/"), at: 0)
-        self.breadcrumbs = crumbs
-    }
-
-    private func breadcrumbTitle(for crumb: URL) -> String {
-        let name = crumb.lastPathComponent
-        if name.isEmpty || name == "/" { return "Root" }
-        let parentCanon = ContainerMetadataCache.canonicalPath(crumb.deletingLastPathComponent().path)
-        let isInsideContainersRoot = ContainerMetadataCache.isApplicationContainersRoot(parentCanon)
-            || parentCanon == "/var/containers/Bundle/Application"
-        if isInsideContainersRoot, UUID(uuidString: name) != nil {
-            if let bid = ContainerMetadataCache.shared.bundleID(forUUID: name), !bid.isEmpty {
-                return bid
-            }
-            if let app = AppContainerScanner.shared.getCachedInfo(forUDID: name), !app.bundleID.isEmpty {
-                return app.bundleID
-            }
-            if let bid = ContainerStore.bundleID(forUUID: name), !bid.isEmpty {
-                return bid
-            }
-        }
-        return name
     }
 
     private func loadCurrentDirectory(forceRefresh: Bool = false) {
@@ -1435,6 +1578,57 @@ struct FolderExplorerView: View {
         progressModel.attach(worker)
     }
 
+    private func applyBatchDelete() {
+        guard canMultiSelectHere else { return }
+        let targets = selectedEntriesList
+        guard !targets.isEmpty else { return }
+        guard !taskProgress.isRunning else {
+            presentOperationError(language.text("folders.error.task_already_running"))
+            return
+        }
+        let baseDir = currentURL
+        let activeLanguage = language
+        let progressModel = taskProgress
+        let totalCount = targets.count
+        progressModel.begin(
+            title: activeLanguage.text("folders.multi.deleting", Int64(totalCount)),
+            subtitle: activeLanguage.text("folders.task.preparing")
+        )
+
+        let worker = Task.detached(priority: .userInitiated) {
+            let needsLocalScope = SecurityScopedFolderManager.shared.matchingFolder(forPath: baseDir.path) == nil
+            let localScope = needsLocalScope ? baseDir.startAccessingSecurityScopedResource() : false
+            defer { if localScope { baseDir.stopAccessingSecurityScopedResource() } }
+
+            var failures = 0
+            for (idx, item) in targets.enumerated() {
+                await MainActor.run {
+                    progressModel.update(
+                        completed: idx,
+                        total: totalCount,
+                        subtitle: activeLanguage.text("folders.task.processed_progress", idx, totalCount, item.name)
+                    )
+                }
+                do {
+                    try await FileIOEngine.shared.deleteItem(at: URL(fileURLWithPath: item.path))
+                } catch {
+                    failures += 1
+                }
+            }
+            ContainerMetadataCache.shared.invalidate(path: baseDir.path)
+            await MainActor.run {
+                progressModel.finish()
+                self.isSelectionMode = false
+                self.selectedPaths.removeAll()
+                self.loadCurrentDirectory(forceRefresh: true)
+                if failures > 0 {
+                    self.presentOperationError(activeLanguage.text("folders.multi.delete_partial_error", Int64(failures)))
+                }
+            }
+        }
+        progressModel.attach(worker)
+    }
+
     private func makeConflictResolver(
         using coordinator: ConflictPromptCoordinator
     ) -> FileIOConflictResolver {
@@ -1518,99 +1712,134 @@ struct FolderExplorerView: View {
             presentOperationError(language.text("folders.error.task_already_running"))
             return
         }
+        guard !clip.urls.isEmpty else { return }
         let baseDir = currentURL.standardizedFileURL
-        let destName = clip.url.lastPathComponent
-        guard !destName.isEmpty, destName != "/", destName != "." else { return }
-        let source = clip.url.standardizedFileURL
-        let dest = baseDir.appendingPathComponent(destName).standardizedFileURL
 
-        var sourceIsDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: source.path, isDirectory: &sourceIsDirectory),
-           sourceIsDirectory.boolValue {
-            let sourcePath = source.path
-            let sourcePrefix = sourcePath.hasSuffix("/") ? sourcePath : sourcePath + "/"
-            if dest.path == sourcePath || dest.path.hasPrefix(sourcePrefix) {
-                presentOperationError(language.text("folders.error.paste_into_self"))
+        for rawURL in clip.urls {
+            let destName = rawURL.lastPathComponent
+            guard !destName.isEmpty, destName != "/", destName != "." else { continue }
+            let source = rawURL.standardizedFileURL
+            let dest = baseDir.appendingPathComponent(destName).standardizedFileURL
+
+            var sourceIsDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: source.path, isDirectory: &sourceIsDirectory),
+               sourceIsDirectory.boolValue {
+                let sourcePath = source.path
+                let sourcePrefix = sourcePath.hasSuffix("/") ? sourcePath : sourcePath + "/"
+                if dest.path == sourcePath || dest.path.hasPrefix(sourcePrefix) {
+                    presentOperationError(language.text("folders.error.paste_into_self"))
+                    return
+                }
+            }
+
+            if clip.isCut && source == dest {
+                presentOperationError(language.text("folders.error.cut_same_folder"))
                 return
             }
-        }
-
-        if clip.isCut && source == dest {
-            presentOperationError(language.text("folders.error.cut_same_folder"))
-            return
         }
 
         let promptCoordinator = ConflictPromptCoordinator()
         let resolver = makeConflictResolver(using: promptCoordinator)
         let activeLanguage = language
         let progressModel = taskProgress
+        let displayLabel = clip.urls.count == 1
+            ? (clip.urls.first?.lastPathComponent ?? "")
+            : activeLanguage.text("folders.multi.items_count", Int64(clip.urls.count))
 
         progressModel.begin(
             title: clip.isCut
-                ? activeLanguage.text("folders.task.moving", destName)
-                : activeLanguage.text("folders.task.copying", destName),
+                ? activeLanguage.text("folders.task.moving", displayLabel)
+                : activeLanguage.text("folders.task.copying", displayLabel),
             subtitle: activeLanguage.text("folders.task.preparing")
         )
 
         let worker = Task.detached(priority: .userInitiated) {
             _ = ContainerStore.ensureContainerAccess(for: baseDir.path, requireWrite: true)
-            let totalItems = Self.countItemsRecursively(at: source)
+            let sources = clip.urls.map { $0.standardizedFileURL }
+            let totalItems = max(1, sources.reduce(0) { $0 + Self.countItemsRecursively(at: $1) })
             await MainActor.run {
                 progressModel.update(
                     completed: 0,
                     total: totalItems,
-                    subtitle: activeLanguage.text("folders.task.item_progress_init", totalItems, destName)
+                    subtitle: activeLanguage.text("folders.task.item_progress_init", totalItems, displayLabel)
                 )
             }
-            let result = await FileIOEngine.shared.copyAndMerge(
-                from: source,
-                to: dest,
-                progressHandler: { completed, currentName in
-                    if completed == 1 || completed == totalItems || completed % 4 == 0 {
+
+            var combinedSucceeded: [String] = []
+            var combinedSkipped: [String] = []
+            var combinedFailed: [FileIOItemFailure] = []
+            var cancelled = false
+            var doneOffset = 0
+
+            for source in sources {
+                let destName = source.lastPathComponent
+                guard !destName.isEmpty, destName != "/", destName != "." else { continue }
+                let dest = baseDir.appendingPathComponent(destName).standardizedFileURL
+                let subTotal = Self.countItemsRecursively(at: source)
+                let baseCompleted = doneOffset
+                let result = await FileIOEngine.shared.copyAndMerge(
+                    from: source,
+                    to: dest,
+                    progressHandler: { completed, currentName in
+                        let overall = baseCompleted + completed
+                        if completed == 1 || overall == totalItems || overall % 4 == 0 {
+                            Task { @MainActor in
+                                progressModel.update(
+                                    completed: overall,
+                                    subtitle: activeLanguage.text("folders.task.processed_progress", overall, totalItems, currentName)
+                                )
+                            }
+                        }
+                    },
+                    byteProgressHandler: { copied, total, name in
                         Task { @MainActor in
+                            progressModel.updateBytes(copied: copied, total: total, fileName: name)
+                        }
+                    },
+                    conflictResolver: resolver
+                )
+                combinedSucceeded.append(contentsOf: result.succeededPaths)
+                combinedSkipped.append(contentsOf: result.skippedPaths)
+                combinedFailed.append(contentsOf: result.failedItems)
+                if result.wasCancelled { cancelled = true }
+
+                if clip.isCut && !result.wasCancelled {
+                    if FileIOEngine.shared.canDeleteCutSource(
+                        sourceURL: source,
+                        destinationURL: dest,
+                        result: result
+                    ) {
+                        await MainActor.run {
                             progressModel.update(
-                                completed: completed,
-                                subtitle: activeLanguage.text("folders.task.processed_progress", completed, totalItems, currentName)
+                                completed: min(totalItems, baseCompleted + subTotal),
+                                subtitle: activeLanguage.text("folders.task.cleaning_cut_source")
                             )
                         }
+                        do {
+                            try await FileIOEngine.shared.deleteItem(at: source)
+                            ContainerMetadataCache.shared.invalidate(path: source.deletingLastPathComponent().path)
+                        } catch {
+                            log("paste: cut completed but could not remove source: \(error.localizedDescription)")
+                        }
+                    } else {
+                        log("paste: keeping cut source because not every item was copied")
                     }
-                },
-                byteProgressHandler: { copied, total, name in
-                    Task { @MainActor in
-                        progressModel.updateBytes(copied: copied, total: total, fileName: name)
-                    }
-                },
-                conflictResolver: resolver
-            )
-
-            if clip.isCut {
-                if FileIOEngine.shared.canDeleteCutSource(
-                    sourceURL: source,
-                    destinationURL: dest,
-                    result: result
-                ) {
-                    await MainActor.run {
-                        progressModel.update(
-                            completed: totalItems,
-                            subtitle: activeLanguage.text("folders.task.cleaning_cut_source")
-                        )
-                    }
-                    do {
-                        try await FileIOEngine.shared.deleteItem(at: source)
-                        ContainerMetadataCache.shared.invalidate(path: source.deletingLastPathComponent().path)
-                    } catch {
-                        log("paste: cut completed but could not remove source: \(error.localizedDescription)")
-                    }
-                } else {
-                    log("paste: keeping cut source because not every item was copied")
                 }
+                doneOffset += subTotal
+                if cancelled { break }
             }
 
+            let mergedResult = FileIOOperationResult(
+                succeededPaths: combinedSucceeded,
+                failedItems: combinedFailed,
+                skippedPaths: combinedSkipped,
+                wasCancelled: cancelled
+            )
             ContainerMetadataCache.shared.invalidate(path: baseDir.path)
             await MainActor.run {
                 progressModel.finish()
                 self.clipboardItem = nil
-                self.outcomeResult = FileIOResultWrapper(result: result)
+                self.outcomeResult = FileIOResultWrapper(result: mergedResult)
                 self.loadCurrentDirectory(forceRefresh: true)
             }
         }

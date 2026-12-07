@@ -960,10 +960,6 @@ struct OverwriteFileView: View {
                 .buttonStyle(.plain)
             }
 
-            Text(language.text("overwrite.backup.history_hint"))
-                .font(.system(size: 11.5))
-                .foregroundStyle(TotoroxTheme.textSecondary)
-
             VStack(spacing: 8) {
                 ForEach(backupManager.sessions) { session in
                     Button {

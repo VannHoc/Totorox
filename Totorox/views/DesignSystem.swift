@@ -1552,10 +1552,12 @@ struct FeatureUnlockGateView: View {
                     Text(displayTitle)
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
-                    Text(displayDescription)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !displayDescription.isEmpty {
+                        Text(displayDescription)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
 

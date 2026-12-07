@@ -149,7 +149,6 @@ struct CatalogAmbientBackground: View {
 
                 Canvas { ctx, size in
                     drawAuroraOrbs(in: &ctx, size: size, time: t, isDark: isDark)
-                    drawSweepingBeam(in: &ctx, size: size, time: t, isDark: isDark)
                     drawFloatingSparks(in: &ctx, size: size, time: t, isDark: isDark)
                 }
             }
@@ -258,33 +257,6 @@ struct CatalogAmbientBackground: View {
                 center: orb3Center,
                 startRadius: 6,
                 endRadius: orb3Radius
-            )
-        )
-    }
-
-    private func drawSweepingBeam(
-        in ctx: inout GraphicsContext,
-        size: CGSize,
-        time: Double,
-        isDark: Bool
-    ) {
-        let cycle = (time * 0.16).truncatingRemainder(dividingBy: 1.0)
-        let sweepX = size.width * (-0.35 + 1.70 * cycle)
-        let beamWidth = size.width * 0.48
-        let beamAlpha = isDark ? 0.13 : 0.16
-
-        let beamRect = CGRect(x: sweepX, y: -size.height * 0.1, width: beamWidth, height: size.height * 1.2)
-        ctx.fill(
-            Path(beamRect),
-            with: .linearGradient(
-                Gradient(colors: [
-                    Color.clear,
-                    palette.emberGlowColor.opacity(beamAlpha),
-                    Color.white.opacity(beamAlpha * 0.65),
-                    Color.clear
-                ]),
-                startPoint: CGPoint(x: beamRect.minX, y: 0),
-                endPoint: CGPoint(x: beamRect.maxX, y: size.height * 0.35)
             )
         )
     }
@@ -508,7 +480,6 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
 
 struct ModStoreSectionConfig: Equatable, Sendable {
     let titleKey: String
-    let subtitleKey: String
     let iconName: String
     let serverCategoryQuery: String
     let showCategoryFilterPills: Bool
@@ -518,7 +489,6 @@ struct ModStoreSectionConfig: Equatable, Sendable {
 
     static let aovModSkin = ModStoreSectionConfig(
         titleKey: "catalog.aov.hero.mod_skin",
-        subtitleKey: "modstore.header.subtitle",
         iconName: "flame.fill",
         serverCategoryQuery: "skin,bundle",
         showCategoryFilterPills: false,
@@ -529,7 +499,6 @@ struct ModStoreSectionConfig: Equatable, Sendable {
 
     static let hokSkin = ModStoreSectionConfig(
         titleKey: "catalog.sub.hok_skin",
-        subtitleKey: "catalog.sub.hok_skin.desc",
         iconName: "crown.fill",
         serverCategoryQuery: "hok_skin",
         showCategoryFilterPills: false,
@@ -540,7 +509,6 @@ struct ModStoreSectionConfig: Equatable, Sendable {
 
     static let camXa = ModStoreSectionConfig(
         titleKey: "catalog.sub.cam_xa",
-        subtitleKey: "catalog.sub.cam_xa.desc",
         iconName: "viewfinder",
         serverCategoryQuery: "cam_xa",
         showCategoryFilterPills: false,
@@ -551,7 +519,6 @@ struct ModStoreSectionConfig: Equatable, Sendable {
 
     static let modMap = ModStoreSectionConfig(
         titleKey: "catalog.sub.mod_map",
-        subtitleKey: "catalog.sub.mod_map.desc",
         iconName: "map.fill",
         serverCategoryQuery: "mod_map",
         showCategoryFilterPills: false,
@@ -562,7 +529,6 @@ struct ModStoreSectionConfig: Equatable, Sendable {
 
     static let fixLag = ModStoreSectionConfig(
         titleKey: "catalog.sub.fix_lag",
-        subtitleKey: "catalog.sub.fix_lag.desc",
         iconName: "bolt.shield.fill",
         serverCategoryQuery: "fix_lag",
         showCategoryFilterPills: false,
@@ -581,7 +547,6 @@ struct ModStoreSectionConfig: Equatable, Sendable {
         }
         return ModStoreSectionConfig(
             titleKey: feature == .brModSkin ? "catalog.sub.br_mod_skin" : "catalog.sub.fix_lag",
-            subtitleKey: feature == .brModSkin ? "catalog.sub.br_mod_skin.desc" : "catalog.sub.fix_lag.desc",
             iconName: feature.iconName,
             serverCategoryQuery: cat,
             showCategoryFilterPills: false,
