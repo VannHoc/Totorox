@@ -107,6 +107,27 @@ enum SandboxGrantRouter {
         return !unGrantableAncestors.contains(ancestor)
     }
 
+    /// Auxiliary system/csstore discovery locations that can legitimately return
+    /// `-6 WQ_ERR_NO_TOKEN` on some builds without meaning `worse_query` is broken
+    /// for app containers under `/var/mobile/Containers/Data/Application`.
+    static func isAuxiliaryDiscoveryPath(_ path: String) -> Bool {
+        var clean = (path.hasSuffix("/") && path.count > 1) ? String(path.dropLast()) : path
+        if clean.hasPrefix("/private/var/") {
+            clean = String(clean.dropFirst("/private".count))
+        }
+        let prefixes = [
+            "/var/mobile/Containers/Data/InternalDaemon",
+            "/var/mobile/Containers/Data/System",
+            "/var/db/lsd",
+            "/var/mobile/Library/Caches"
+        ]
+        return prefixes.contains { clean == $0 || clean.hasPrefix($0 + "/") }
+    }
+
+    static func shouldAffectSessionNoTokenBudget(path: String) -> Bool {
+        !isAuxiliaryDiscoveryPath(path)
+    }
+
     // MARK: - Grant
 
     /// Grants access to `path` via `worse_query`. Returns a handle `>= 0` on success, `< 0` on failure.
@@ -166,7 +187,10 @@ enum SandboxGrantRouter {
             result = code != 0 ? code : -1
         }
 
-        if result == Int64(WQ_ERR_NO_TOKEN), !didRepairCache,
+        let countAgainstSession = shouldAffectSessionNoTokenBudget(path: grantPath)
+
+        if countAgainstSession,
+           result == Int64(WQ_ERR_NO_TOKEN), !didRepairCache,
            let currentGroup = WorseQuery.grantGroup,
            WorseQuery.resetAccessCache(group: currentGroup) {
             return grantImpl(path: path,
@@ -175,7 +199,8 @@ enum SandboxGrantRouter {
                              didRepairCache: true)
         }
 
-        if result == Int64(WQ_ERR_NO_TOKEN), !didRotateGroup,
+        if countAgainstSession,
+           result == Int64(WQ_ERR_NO_TOKEN), !didRotateGroup,
            WorseQuery.rotateGrantGroup() {
             return grantImpl(path: path,
                              requireWrite: requireWrite,
@@ -183,7 +208,7 @@ enum SandboxGrantRouter {
                              didRepairCache: didRepairCache)
         }
 
-        if result == Int64(WQ_ERR_NO_TOKEN) {
+        if countAgainstSession, result == Int64(WQ_ERR_NO_TOKEN) {
             let groupBudget = max(WorseQuery.usableGroups().count, 3)
             var becameExhausted = false
             stateLock.lock()
@@ -218,39 +243,40 @@ enum SandboxGrantRouter {
     private static func attemptWorseQuery(path: String,
                                           group: String,
                                           requireWrite: Bool) -> Attempt {
-        var variant = WorseQuery.preferredVariant
-        if let probe = WorseQuery.tokenProbe {
-            if probe.primary && !probe.anyPath { variant = .primary }
-            if probe.anyPath && !probe.primary { variant = .anyPath }
-        }
+        let majorVersion = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        let variants = WorseQuery.variantOrder(
+            majorVersion: majorVersion,
+            preferred: WorseQuery.preferredVariant,
+            probe: WorseQuery.tokenProbe
+        )
         var lastCode = Int64(WQ_ERR_NO_TOKEN)
+        var didRepairCacheInAttempt = false
 
-        for round in 0..<3 {
-            if round == 2, variant != .standard { variant = .standard }
-            let handle = WorseQuery.grantVariant(path: path, group: group, variant: variant)
+        for (index, variant) in variants.enumerated() {
+            var handle = WorseQuery.grantVariant(path: path, group: group, variant: variant)
+            if handle == Int64(WQ_ERR_CACHE_UNUSABLE), !didRepairCacheInAttempt {
+                didRepairCacheInAttempt = true
+                let repaired = WorseQuery.resetAccessCache(group: group)
+                log("grant: access cache repaired automatically" +
+                    (repaired ? "" : " — FAILED: " + WorseQuery.lastError()))
+                if repaired {
+                    handle = WorseQuery.grantVariant(path: path, group: group, variant: variant)
+                }
+            }
+
             guard handle >= 0 else {
                 lastCode = handle
                 log("grant: worse_query failed path=\(path) group=\(group) " +
                     "variant=\(variant.label) code=\(handle) \(WorseQuery.errorName(handle)) " +
                     "detail=\(WorseQuery.lastError())")
 
-                if handle == Int64(WQ_ERR_CACHE_UNUSABLE), round == 0 {
-                    let repaired = WorseQuery.resetAccessCache(group: group)
-                    log("grant: access cache repaired automatically" +
-                        (repaired ? "" : " — FAILED: " + WorseQuery.lastError()))
-                    if repaired { continue }
-                }
-
-                if round == 0 {
-                    if WorseQuery.shouldRetryAnyPath(handle) {
-                        variant = variant.opposite
-                    } else {
-                        variant = .standard
+                if index + 1 < variants.count {
+                    let nextVariant = variants[index + 1]
+                    if majorVersion >= 27,
+                       nextVariant == variant.opposite,
+                       !WorseQuery.shouldRetryAnyPath(handle) {
+                        return .failed(handle)
                     }
-                    continue
-                }
-                if round == 1, variant != .standard {
-                    variant = .standard
                     continue
                 }
                 return .failed(handle)
@@ -271,12 +297,8 @@ enum SandboxGrantRouter {
             log("grant: worse_query handle=\(handle) variant=\(variant.label) group=\(group) " +
                 "does not cover path=\(path) requireWrite=\(requireWrite) " +
                 "errno=\(-accessError)")
-            if round == 0 && accessError == -Int64(EPERM) {
-                variant = variant.opposite
-                continue
-            }
-            if round == 1, variant != .standard {
-                variant = .standard
+            if index + 1 < variants.count,
+               accessError == -Int64(EPERM) || accessError == -Int64(EACCES) || majorVersion < 27 {
                 continue
             }
             return .failed(accessError)
@@ -341,6 +363,10 @@ enum SandboxGrantRouter {
                     return accessDenialError(forErrno: errno)
                 }
                 resolvedPath = parent
+            } else if !requireWrite && initialErrno == EACCES {
+                // WQFiles verifies read grants via open(O_RDONLY) treating only EPERM as
+                // sandbox denial; EACCES on POSIX mode can still yield a valid openProbe.
+                resolvedPath = checkedPath
             } else {
                 return accessDenialError(forErrno: initialErrno)
             }

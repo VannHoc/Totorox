@@ -6,10 +6,24 @@ import Security
 /// Items are stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, so the HWID is never
 /// restored onto another device and never travels inside an encrypted backup.
 enum KeychainHelper {
-    private static let service = "com.apple.mobile.MobileHouseArrest.license"
+    private static let service = "com.vannhoc.totorox.license"
+    private static let legacyServices = ["com.apple.mobile.MobileHouseArrest.license"]
 
     static func string(for account: String) -> String? {
-        var query = baseQuery(for: account)
+        if let current = readString(for: account, service: service) {
+            return current
+        }
+        for legacy in legacyServices {
+            if let migrated = readString(for: account, service: legacy), !migrated.isEmpty {
+                _ = set(migrated, for: account)
+                return migrated
+            }
+        }
+        return nil
+    }
+
+    private static func readString(for account: String, service serviceName: String) -> String? {
+        var query = baseQuery(for: account, service: serviceName)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
@@ -49,7 +63,14 @@ enum KeychainHelper {
     @discardableResult
     static func remove(_ account: String) -> Bool {
         let status = SecItemDelete(baseQuery(for: account) as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
+        var legacyOK = true
+        for legacy in legacyServices {
+            let legacyStatus = SecItemDelete(baseQuery(for: account, service: legacy) as CFDictionary)
+            if legacyStatus != errSecSuccess && legacyStatus != errSecItemNotFound {
+                legacyOK = false
+            }
+        }
+        return (status == errSecSuccess || status == errSecItemNotFound) && legacyOK
     }
 
     /// Returns the stored value, or generates and stores a new one when nothing is saved yet.
@@ -62,10 +83,10 @@ enum KeychainHelper {
         return created
     }
 
-    private static func baseQuery(for account: String) -> [String: Any] {
+    private static func baseQuery(for account: String, service serviceName: String = service) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
+            kSecAttrService as String: serviceName,
             kSecAttrAccount as String: account
         ]
     }

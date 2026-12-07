@@ -700,10 +700,87 @@ enum ContainerStore {
             log("browser: MCM com.apple.lsd path unavailable detail=\(detail)")
         }
 
-        if leasedCachePaths.isEmpty {
-            // WQ Files lấy token phủ `Data/InternalDaemon/<uuid>/Library/Caches`
-            // bằng standard flags. Thử trực tiếp root này trước — không cần MCM
-            // class 10 và không phụ thuộc bundle ID của app.
+        var identifiers: [String] = []
+        var seenIdentifiers = Set<String>()
+        // WQFiles csstore snapshot: map trực tiếp UUID→path, tên app và group id.
+        var lsPaths: [String: String] = [:]
+        var lsNames: [String: String] = [:]
+        var lsBundleNames: [String: String] = [:]
+        var lsBundlePaths: [String: String] = [:]
+        var lsGroups: [String: String] = [:]
+        var lsLayouts: [String] = []
+        let maximumCandidateCount = 65_536
+
+        func inspectCachePaths(_ candidatePaths: [String]) {
+            for cachePath in candidatePaths where identifiers.count < maximumCandidateCount {
+                let hasLease = leasedCachePaths.contains(
+                    ContainerDiscoveryMerger.canonicalPath(cachePath)
+                )
+                if access(cachePath, R_OK) != 0 {
+                    let handle = shouldUseWorseQuery ? grantContainerAccess(cachePath) : -1
+                    if handle < 0 && !hasLease && access(cachePath, R_OK) != 0 {
+                        continue
+                    }
+                }
+
+                let names = enumerateDirectoryNames(path: cachePath)
+                for name in names where identifiers.count < maximumCandidateCount {
+                    guard name.hasPrefix("com.apple.LaunchServices-"),
+                          name.hasSuffix("-v2.csstore") else {
+                        continue
+                    }
+                    let storePath = (cachePath as NSString).appendingPathComponent(name)
+                    guard let size = (try? FileManager.default.attributesOfItem(atPath: storePath)[.size]) as? NSNumber,
+                          size.uint64Value > 0,
+                          size.uint64Value <= 64 * 1_024 * 1_024,
+                          let data = try? Data(contentsOf: URL(fileURLWithPath: storePath), options: .mappedIfSafe) else {
+                        continue
+                    }
+                    if !data.isEmpty {
+                        rememberLSStorePath(cachePath)
+                        log("browser: LaunchServices store path remembered \(ContainerDiscoveryMerger.canonicalPath(cachePath))")
+                    }
+                    let remaining = maximumCandidateCount - identifiers.count
+                    // Port WQFiles csstore chỉ dùng trên iOS 26+ (xem ghi chú trong
+                    // LaunchServicesCandidateExtractor.identifiers).
+                    let snapshot: LSStoreSnapshot? =
+                        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+                            ? LaunchServicesStoreParser.parse(data)
+                            : nil
+                    let extracted = snapshot?.identifiers
+                        ?? LaunchServicesCandidateExtractor.identifiers(from: data, limit: remaining)
+                    for identifier in extracted where seenIdentifiers.insert(identifier).inserted {
+                        identifiers.append(identifier)
+                    }
+                    if let snapshot {
+                        for (path, bundleID) in snapshot.bundleIDByContainerPath where lsPaths[path] == nil {
+                            lsPaths[path] = bundleID
+                        }
+                        for (bundleID, name) in snapshot.displayNameByBundleID where lsNames[bundleID] == nil {
+                            lsNames[bundleID] = name
+                        }
+                        for (bundleID, name) in snapshot.bundleNameByBundleID where lsBundleNames[bundleID] == nil {
+                            lsBundleNames[bundleID] = name
+                        }
+                        for (bundleID, path) in snapshot.bundlePathByBundleID where lsBundlePaths[bundleID] == nil {
+                            lsBundlePaths[bundleID] = path
+                        }
+                        for (path, groupID) in snapshot.groupIDByContainerPath where lsGroups[path] == nil {
+                            lsGroups[path] = groupID
+                        }
+                        lsLayouts.append("\(name):\(snapshot.layout)")
+                    }
+                    log("browser: LaunchServices store \(name) bytes=\(data.count) candidates=\(identifiers.count) " +
+                        "layout=\(snapshot?.layout ?? "unknown") mapped=\(snapshot?.bundleIDByContainerPath.count ?? 0)")
+                }
+            }
+        }
+
+        // First try remembered & MCM-located paths without paying InternalDaemon / Data/System traversal swaps.
+        inspectCachePaths(cachePaths)
+
+        if identifiers.isEmpty && leasedCachePaths.isEmpty {
+            let previousCount = cachePaths.count
             let daemonRoot = "/var/mobile/Containers/Data/InternalDaemon"
             let daemonDirectories = enumerateDirectoriesWithTraversalGrant(path: daemonRoot)
             for directory in daemonDirectories {
@@ -723,84 +800,11 @@ enum ContainerStore {
                 }
                 addCachePath((directory as NSString).appendingPathComponent("Library/Caches"))
             }
-        }
 
-        // Older and Simulator layouts keep the same store outside the MCM
-        // service-container layout. They are harmless fallbacks on device.
-        addCachePath("/var/db/lsd")
-        addCachePath("/var/mobile/Library/Caches")
-
-        var identifiers: [String] = []
-        var seenIdentifiers = Set<String>()
-        // WQFiles csstore snapshot: map trực tiếp UUID→path, tên app và group id.
-        var lsPaths: [String: String] = [:]
-        var lsNames: [String: String] = [:]
-        var lsBundleNames: [String: String] = [:]
-        var lsBundlePaths: [String: String] = [:]
-        var lsGroups: [String: String] = [:]
-        var lsLayouts: [String] = []
-        let maximumCandidateCount = 65_536
-
-        for cachePath in cachePaths where identifiers.count < maximumCandidateCount {
-            let hasLease = leasedCachePaths.contains(
-                ContainerDiscoveryMerger.canonicalPath(cachePath)
-            )
-            if access(cachePath, R_OK) != 0 {
-                let handle = shouldUseWorseQuery ? grantContainerAccess(cachePath) : -1
-                if handle < 0 && !hasLease && access(cachePath, R_OK) != 0 {
-                    continue
-                }
-            }
-
-            let names = enumerateDirectoryNames(path: cachePath)
-            for name in names where identifiers.count < maximumCandidateCount {
-                guard name.hasPrefix("com.apple.LaunchServices-"),
-                      name.hasSuffix("-v2.csstore") else {
-                    continue
-                }
-                let storePath = (cachePath as NSString).appendingPathComponent(name)
-                guard let size = (try? FileManager.default.attributesOfItem(atPath: storePath)[.size]) as? NSNumber,
-                      size.uint64Value > 0,
-                      size.uint64Value <= 64 * 1_024 * 1_024,
-                      let data = try? Data(contentsOf: URL(fileURLWithPath: storePath), options: .mappedIfSafe) else {
-                    continue
-                }
-                if !data.isEmpty {
-                    rememberLSStorePath(cachePath)
-                    log("browser: LaunchServices store path remembered \(ContainerDiscoveryMerger.canonicalPath(cachePath))")
-                }
-                let remaining = maximumCandidateCount - identifiers.count
-                // Port WQFiles csstore chỉ dùng trên iOS 26+ (xem ghi chú trong
-                // LaunchServicesCandidateExtractor.identifiers).
-                let snapshot: LSStoreSnapshot? =
-                    ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
-                        ? LaunchServicesStoreParser.parse(data)
-                        : nil
-                let extracted = snapshot?.identifiers
-                    ?? LaunchServicesCandidateExtractor.identifiers(from: data, limit: remaining)
-                for identifier in extracted where seenIdentifiers.insert(identifier).inserted {
-                    identifiers.append(identifier)
-                }
-                if let snapshot {
-                    for (path, bundleID) in snapshot.bundleIDByContainerPath where lsPaths[path] == nil {
-                        lsPaths[path] = bundleID
-                    }
-                    for (bundleID, name) in snapshot.displayNameByBundleID where lsNames[bundleID] == nil {
-                        lsNames[bundleID] = name
-                    }
-                    for (bundleID, name) in snapshot.bundleNameByBundleID where lsBundleNames[bundleID] == nil {
-                        lsBundleNames[bundleID] = name
-                    }
-                    for (bundleID, path) in snapshot.bundlePathByBundleID where lsBundlePaths[bundleID] == nil {
-                        lsBundlePaths[bundleID] = path
-                    }
-                    for (path, groupID) in snapshot.groupIDByContainerPath where lsGroups[path] == nil {
-                        lsGroups[path] = groupID
-                    }
-                    lsLayouts.append("\(name):\(snapshot.layout)")
-                }
-                log("browser: LaunchServices store \(name) bytes=\(data.count) candidates=\(identifiers.count) " +
-                    "layout=\(snapshot?.layout ?? "unknown") mapped=\(snapshot?.bundleIDByContainerPath.count ?? 0)")
+            addCachePath("/var/db/lsd")
+            addCachePath("/var/mobile/Library/Caches")
+            if cachePaths.count > previousCount {
+                inspectCachePaths(Array(cachePaths[previousCount...]))
             }
         }
 

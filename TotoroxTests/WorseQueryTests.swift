@@ -246,6 +246,51 @@ final class WorseQueryTests: XCTestCase {
         XCTAssertEqual(WorseQuery.Variant.anyPath.label, "any_path")
     }
 
+    func testVariantOrderIncludesPrimaryOnIOS26EvenWhenStandardProbeWorks() {
+        let standardOnly = WorseQuery.TokenProbe(
+            primary: false, anyPath: false, standard: true, covered: "", mask: 4
+        )
+        XCTAssertEqual(
+            WorseQuery.variantOrder(majorVersion: 26, preferred: .anyPath, probe: standardOnly),
+            [.standard, .primary, .anyPath]
+        )
+
+        let bothWork = WorseQuery.TokenProbe(
+            primary: true, anyPath: true, standard: true, covered: "", mask: 7
+        )
+        XCTAssertEqual(
+            WorseQuery.variantOrder(majorVersion: 26, preferred: .anyPath, probe: bothWork),
+            [.anyPath, .primary, .standard]
+        )
+
+        XCTAssertEqual(
+            WorseQuery.variantOrder(majorVersion: 26, preferred: .anyPath, probe: nil),
+            [.anyPath, .primary, .standard]
+        )
+
+        let ios27PrimaryOnly = WorseQuery.TokenProbe(
+            primary: true, anyPath: false, standard: false, covered: "", mask: 1
+        )
+        XCTAssertEqual(
+            WorseQuery.variantOrder(majorVersion: 27, preferred: .primary, probe: ios27PrimaryOnly),
+            [.primary, .anyPath]
+        )
+    }
+
+    func testAuxiliaryDiscoveryPathsDoNotExhaustSessionNoTokenBudget() {
+        XCTAssertTrue(SandboxGrantRouter.isAuxiliaryDiscoveryPath("/private/var/mobile/Containers/Data/InternalDaemon"))
+        XCTAssertTrue(SandboxGrantRouter.isAuxiliaryDiscoveryPath("/var/mobile/Containers/Data/InternalDaemon/34632F6A/Library/Caches"))
+        XCTAssertTrue(SandboxGrantRouter.isAuxiliaryDiscoveryPath("/private/var/mobile/Containers/Data/System"))
+        XCTAssertTrue(SandboxGrantRouter.isAuxiliaryDiscoveryPath("/private/var/db/lsd"))
+        XCTAssertTrue(SandboxGrantRouter.isAuxiliaryDiscoveryPath("/var/mobile/Library/Caches"))
+
+        XCTAssertFalse(SandboxGrantRouter.isAuxiliaryDiscoveryPath("/var/mobile/Containers/Data/Application"))
+        XCTAssertFalse(SandboxGrantRouter.isAuxiliaryDiscoveryPath("/private/var/mobile/Containers/Data/Application/12345678-1234-1234-1234-1234567890AB"))
+
+        XCTAssertFalse(SandboxGrantRouter.shouldAffectSessionNoTokenBudget(path: "/private/var/mobile/Containers/Data/InternalDaemon"))
+        XCTAssertTrue(SandboxGrantRouter.shouldAffectSessionNoTokenBudget(path: "/private/var/mobile/Containers/Data/Application/12345678-1234-1234-1234-1234567890AB"))
+    }
+
     // MARK: - Ancestor resolution
 
     func testNearestExistingAncestorWalksUpMissingSubtree() throws {

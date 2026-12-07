@@ -81,10 +81,24 @@ class AppLog: ObservableObject {
         return errorKeywords.contains { lower.contains($0) }
     }
 
+    private static let highSignalDiagnostics: [String] = [
+        "worse_query: probe",
+        "worse_query: token probe",
+        "worse_query: using App Group",
+        "worse_query: grant group rotated",
+        "worse_query: access cache reset",
+        "[worse_query] group ",
+        "[worse_query] probe:"
+    ]
+
+    static func isHighSignalDiagnostic(_ message: String) -> Bool {
+        highSignalDiagnostics.contains { message.localizedCaseInsensitiveContains($0) }
+    }
+
     static func shouldRecord(_ message: String) -> Bool {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        if isErrorOrWarning(trimmed) { return true }
+        if isErrorOrWarning(trimmed) || isHighSignalDiagnostic(trimmed) { return true }
         return !noisySubstrings.contains { trimmed.localizedCaseInsensitiveContains($0) }
     }
 
@@ -189,7 +203,8 @@ func setupLogCapture() {
             let lines = text.split(whereSeparator: \.isNewline)
             for line in lines {
                 let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty, AppLog.isErrorOrWarning(trimmed) {
+                if !trimmed.isEmpty,
+                   AppLog.isErrorOrWarning(trimmed) || AppLog.isHighSignalDiagnostic(trimmed) {
                     AppLog.shared.append(trimmed)
                 }
             }

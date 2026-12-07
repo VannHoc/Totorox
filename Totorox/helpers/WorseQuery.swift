@@ -288,6 +288,48 @@ enum WorseQuery {
         #endif
     }
 
+    /// Ordered flag variants to try for a grant attempt.
+    ///
+    /// In WQFiles (`_wq_grant`), `1<<39` (`.primary`) is `"standard"` and `1<<35`
+    /// (`.anyPath`) is `"alternative"`. On iOS < 27 (e.g. 26.6.1), previously
+    /// jumping from `.anyPath` directly to `0ULL` (`.standard`) skipped `.primary`
+    /// completely even though `.primary` is the confirmed working flag on 26.6.1.
+    /// iOS >= 27 keeps `.primary` first and avoids wasteful `.standard` (`0ULL`)
+    /// attempts unless the no-path probe reported `.standard` as active.
+    static func variantOrder(majorVersion: Int,
+                             preferred: Variant,
+                             probe: TokenProbe?) -> [Variant] {
+        var initial = preferred
+        if let probe {
+            if probe.primary && !probe.anyPath {
+                initial = .primary
+            } else if probe.anyPath && !probe.primary {
+                initial = .anyPath
+            } else if !probe.primary && !probe.anyPath && probe.standard {
+                initial = .standard
+            }
+        }
+
+        var order: [Variant] = [initial]
+        func appendUnique(_ variant: Variant) {
+            if !order.contains(variant) {
+                order.append(variant)
+            }
+        }
+
+        if majorVersion < 27 {
+            appendUnique(.primary)
+            appendUnique(.anyPath)
+            appendUnique(.standard)
+        } else {
+            appendUnique(initial.opposite)
+            if probe?.standard == true {
+                appendUnique(.standard)
+            }
+        }
+        return order
+    }
+
     /// Remember the variant that actually unlocked the target (call only after
     /// the handle was verified with `access(2)`).
     static func noteVariant(_ used: Int32) {
@@ -401,6 +443,9 @@ enum WorseQuery {
         log("worse_query: probe eligible=\(p.eligible) api=\(p.apiAvailable) " +
             "enabled=\(p.enabled) grantGroup=\(p.grantGroup ?? "-") " +
             "declared=\(p.declaredGroups) usable=\(p.usableGroups)")
+        if p.eligible, p.apiAvailable, p.enabled, let group = p.grantGroup {
+            _ = probeTokenFlags(group: group)
+        }
         #endif
     }
 
@@ -442,7 +487,7 @@ enum WorseQuery {
         if isEligibleOnThisDevice, isEnabled, isAPIAvailable {
             let usable = usableGroups()
             resolved = UserDefaults.standard.string(forKey: groupOverrideDefaultsKey)
-                .flatMap { !$0.isEmpty && hasContainer($0) ? $0 : nil } ?? usable.first
+                .flatMap { !$0.isEmpty && hasContainer($0) ? $0 : nil } ?? usable.last
         }
         return Probe(
             eligible: isEligibleOnThisDevice,
