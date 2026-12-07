@@ -687,10 +687,10 @@ final class TotoInstallerTests: XCTestCase {
             to: pkgURL,
             rootAnchor: .containerRoot,
             installMode: .replaceDir,
-            replaceDirs: ["CustomPack"],
+            replaceDirs: ["Documents/CustomPack"],
             puts: [
-                ("CustomPack/orig.bin", Data("NEW_ORIG".utf8)),
-                ("CustomPack/brand_new.bin", Data("ADDED_IN_REPLACE".utf8)),
+                ("Documents/CustomPack/orig.bin", Data("NEW_ORIG".utf8)),
+                ("Documents/CustomPack/brand_new.bin", Data("ADDED_IN_REPLACE".utf8)),
             ]
         )
 
@@ -698,9 +698,9 @@ final class TotoInstallerTests: XCTestCase {
         let root = tempDir.appendingPathComponent("container_replace_persist")
         let work = tempDir.appendingPathComponent("work_replace_persist")
         let backupRoot = tempDir.appendingPathComponent("overwrite_backups_replace")
-        try fm.createDirectory(at: root.appendingPathComponent("CustomPack/Sub"), withIntermediateDirectories: true)
-        try Data("OLD_ORIG_CONTENT".utf8).write(to: root.appendingPathComponent("CustomPack/orig.bin"))
-        try Data("OLD_ONLY_CONTENT".utf8).write(to: root.appendingPathComponent("CustomPack/Sub/old_only.bin"))
+        try fm.createDirectory(at: root.appendingPathComponent("Documents/CustomPack/Sub"), withIntermediateDirectories: true)
+        try Data("OLD_ORIG_CONTENT".utf8).write(to: root.appendingPathComponent("Documents/CustomPack/orig.bin"))
+        try Data("OLD_ONLY_CONTENT".utf8).write(to: root.appendingPathComponent("Documents/CustomPack/Sub/old_only.bin"))
 
         let before = try snapshotTree(at: root)
         let manager = OverwriteBackupManager(rootDirectory: backupRoot, maxRetainedSessions: 5)
