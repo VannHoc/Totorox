@@ -996,7 +996,7 @@ struct OverwriteFileView: View {
                                         .clipShape(Capsule())
                                 }
 
-                                Text("\(session.appName) • \(session.targetSubfolder) • \(Self.formatHistoryDate(session.createdAt))")
+                                Text("\(session.appName) • \(session.targetSubfolder.isEmpty ? "Container" : session.targetSubfolder) • \(Self.formatHistoryDate(session.createdAt))")
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(TotoroxTheme.textSecondary)
                                     .lineLimit(1)
@@ -1867,6 +1867,9 @@ struct OverwriteFileView: View {
         let patchDisplayName = patchURL.lastPathComponent
         let deleteTransientPatch = transientPatchURL == patchURL
         let cacheInvalidationPath = targetApp.dataPath
+        let backupManagerRef = backupManager
+        let backupsRoot = backupManager.backupsRoot
+        let targetAppName = targetApp.appName
 
         isExecuting = true
         progressModel.begin(
@@ -1892,6 +1895,9 @@ struct OverwriteFileView: View {
                     url: patchURL,
                     targetRootPath: rootPath,
                     targetBundleID: targetApp.bundleID,
+                    targetAppName: targetAppName,
+                    patchDisplayName: patchDisplayName,
+                    backupsRoot: backupsRoot,
                     policyConfirmed: policyConfirmed,
                     language: activeLanguage
                 )
@@ -1901,6 +1907,10 @@ struct OverwriteFileView: View {
                 await MainActor.run {
                     if deleteTransientPatch && self.transientPatchURL == patchURL {
                         self.transientPatchURL = nil
+                    }
+                    if let session = outcome.backupSession {
+                        backupManagerRef.saveSession(session)
+                        log("overwrite-backup: saved .toto session \(session.id.uuidString) files=\(session.totalFilesCount) overwritten=\(session.overwrittenCount) added=\(session.addedCount) backupBytes=\(session.totalBackupBytes)")
                     }
                     progressModel.finish()
                     self.isExecuting = false
@@ -2615,7 +2625,7 @@ private struct OverwriteBackupDetailSheet: View {
                             )
                             detailRow(
                                 title: language.text("folders.folder_type"),
-                                value: liveSession.targetSubfolder,
+                                value: liveSession.targetSubfolder.isEmpty ? "Container" : liveSession.targetSubfolder,
                                 icon: "folder.fill"
                             )
                             detailRow(

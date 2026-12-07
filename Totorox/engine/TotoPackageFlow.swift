@@ -385,11 +385,14 @@ final class TotoInstallCoordinator: ObservableObject {
         url: URL,
         targetRootPath: String,
         targetBundleID: String,
+        targetAppName: String? = nil,
+        patchDisplayName: String? = nil,
+        backupsRoot: URL? = OverwriteBackupManager.defaultBackupsRoot(),
         allowedBundleIDs: Set<String> = TotoAppWhitelist.defaultAllowedBundleIDs,
         trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys,
         policyConfirmed: Bool,
         language: AppLanguage = .current
-    ) async throws -> (summary: TotoPackageSummary, installedURLs: [URL]) {
+    ) async throws -> (summary: TotoPackageSummary, installedURLs: [URL], backupSession: OverwriteBackupSession?) {
         final class BackgroundTaskHolder: @unchecked Sendable {
             private let lock = NSLock()
             private var id: UIBackgroundTaskIdentifier = .invalid
@@ -480,26 +483,42 @@ final class TotoInstallCoordinator: ObservableObject {
             }
 
             let destRoot = URL(fileURLWithPath: targetRootPath, isDirectory: true)
-            try TotoInstaller.install(reader: reader, destRoot: destRoot, workDir: workDir)
+            var capturedBackupSession: OverwriteBackupSession? = nil
+            let shouldCaptureRollback = backupsRoot != nil && reader.manifest.target.backupBeforeWrite
+            let effectivePatchName: String = {
+                let raw = (patchDisplayName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !raw.isEmpty { return raw }
+                let summaryName = summary.packageName.trimmingCharacters(in: .whitespacesAndNewlines)
+                return summaryName.isEmpty ? url.lastPathComponent : summaryName
+            }()
+            let effectiveAppName: String = {
+                let raw = (targetAppName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return raw.isEmpty ? targetBundleID : raw
+            }()
 
-            let anchorBase: URL
-            switch reader.manifest.target.rootAnchor {
-            case .documents:
-                anchorBase = destRoot.appendingPathComponent("Documents", isDirectory: true)
-            case .libraryCaches:
-                anchorBase = destRoot.appendingPathComponent("Library/Caches", isDirectory: true)
-            case .libraryApplicationSupport:
-                anchorBase = destRoot.appendingPathComponent("Library/Application Support", isDirectory: true)
-            case .containerRoot:
-                anchorBase = destRoot
-            }
+            try TotoInstaller.install(
+                reader: reader,
+                destRoot: destRoot,
+                workDir: workDir,
+                onCommittedBackup: shouldCaptureRollback ? { record in
+                    guard let root = backupsRoot else { return }
+                    capturedBackupSession = OverwriteBackupManager.createSessionFromTotoBackup(
+                        backupsRoot: root,
+                        record: record,
+                        patchName: effectivePatchName,
+                        bundleID: targetBundleID,
+                        appName: effectiveAppName
+                    )
+                } : nil
+            )
 
+            let anchorBase = reader.manifest.target.rootAnchor.baseURL(inside: destRoot)
             let installedURLs = reader.entries
                 .filter { $0.op == .put }
                 .map { anchorBase.appendingPathComponent($0.path, isDirectory: false) }
 
-            log("toto: install succeeded files=\(installedURLs.count) trusted=\(summary.trusted)")
-            return (summary: summary, installedURLs: installedURLs)
+            log("toto: install succeeded files=\(installedURLs.count) trusted=\(summary.trusted) rollbackReady=\(capturedBackupSession != nil)")
+            return (summary: summary, installedURLs: installedURLs, backupSession: capturedBackupSession)
         }.value
     }
 }

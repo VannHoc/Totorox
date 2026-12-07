@@ -614,4 +614,126 @@ final class TotoInstallerTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("Documents/ExistingDir/NewSub").path))
         XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("Documents/ExistingDir").path))
     }
+
+    // MARK: - (9) Post-commit persistent rollback via OverwriteBackupManager
+
+    @MainActor
+    func testPersistentBackupSessionAndRestoreRevertsPutDeleteAndNewFiles() async throws {
+        let pkgURL = tempDir.appendingPathComponent("persistent_rollback.toto")
+        try writeUnsignedPlainToto(
+            to: pkgURL,
+            rootAnchor: .documents,
+            puts: [
+                ("Existing/old.bytes", Data("MODDED_PAYLOAD".utf8)),
+                ("Added/Sub/new.bytes", Data("NEW_ADDED_FILE".utf8)),
+            ],
+            deletes: ["Removed/bye.bytes"]
+        )
+
+        let fm = FileManager.default
+        let root = tempDir.appendingPathComponent("container_persist")
+        let work = tempDir.appendingPathComponent("work_persist")
+        let backupRoot = tempDir.appendingPathComponent("overwrite_backups")
+        try fm.createDirectory(at: root.appendingPathComponent("Documents/Existing"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("Documents/Removed"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("Documents/Unrelated"), withIntermediateDirectories: true)
+
+        try Data("ORIGINAL_BYTES_12345".utf8).write(to: root.appendingPathComponent("Documents/Existing/old.bytes"))
+        try Data("TO_BE_DELETED_67890".utf8).write(to: root.appendingPathComponent("Documents/Removed/bye.bytes"))
+        try Data("KEEP_UNTOUCHED".utf8).write(to: root.appendingPathComponent("Documents/Unrelated/keep.txt"))
+
+        let before = try snapshotTree(at: root)
+        let manager = OverwriteBackupManager(rootDirectory: backupRoot, maxRetainedSessions: 5)
+        var captured: OverwriteBackupSession? = nil
+
+        let reader = try TotoReader.open(url: pkgURL, trustedPublicKeys: [])
+        defer { reader.close() }
+        try TotoInstaller.install(
+            reader: reader,
+            destRoot: root,
+            workDir: work,
+            grantAccess: alwaysGrant,
+            onCommittedBackup: { record in
+                captured = OverwriteBackupManager.createSessionFromTotoBackup(
+                    backupsRoot: backupRoot,
+                    record: record,
+                    patchName: "ModTest.toto",
+                    bundleID: "",
+                    appName: "TestApp"
+                )
+            }
+        )
+
+        let session = try XCTUnwrap(captured)
+        XCTAssertEqual(session.targetSubfolder, "Documents")
+        XCTAssertEqual(session.overwrittenCount, 2)
+        XCTAssertEqual(session.addedCount, 1)
+        XCTAssertEqual(session.totalBackupBytes, Int64("ORIGINAL_BYTES_12345".utf8.count + "TO_BE_DELETED_67890".utf8.count))
+        XCTAssertFalse(fm.fileExists(atPath: work.appendingPathComponent("backup").path))
+
+        manager.saveSession(session)
+        let restore = await manager.restoreSession(session)
+        XCTAssertFalse(restore.hasFailures)
+        XCTAssertEqual(restore.restoredOriginalCount, 2)
+        XCTAssertEqual(restore.deletedNewCount, 1)
+        XCTAssertEqual(try snapshotTree(at: root), before)
+        XCTAssertTrue(manager.sessions.first?.isRestored == true)
+    }
+
+    @MainActor
+    func testPersistentBackupSessionAndRestoreWithReplaceDirAndContainerRootAnchor() async throws {
+        let pkgURL = tempDir.appendingPathComponent("replace_dir_rollback.toto")
+        try writeUnsignedPlainToto(
+            to: pkgURL,
+            rootAnchor: .containerRoot,
+            installMode: .replaceDir,
+            replaceDirs: ["CustomPack"],
+            puts: [
+                ("CustomPack/orig.bin", Data("NEW_ORIG".utf8)),
+                ("CustomPack/brand_new.bin", Data("ADDED_IN_REPLACE".utf8)),
+            ]
+        )
+
+        let fm = FileManager.default
+        let root = tempDir.appendingPathComponent("container_replace_persist")
+        let work = tempDir.appendingPathComponent("work_replace_persist")
+        let backupRoot = tempDir.appendingPathComponent("overwrite_backups_replace")
+        try fm.createDirectory(at: root.appendingPathComponent("CustomPack/Sub"), withIntermediateDirectories: true)
+        try Data("OLD_ORIG_CONTENT".utf8).write(to: root.appendingPathComponent("CustomPack/orig.bin"))
+        try Data("OLD_ONLY_CONTENT".utf8).write(to: root.appendingPathComponent("CustomPack/Sub/old_only.bin"))
+
+        let before = try snapshotTree(at: root)
+        let manager = OverwriteBackupManager(rootDirectory: backupRoot, maxRetainedSessions: 5)
+        var captured: OverwriteBackupSession? = nil
+
+        let reader = try TotoReader.open(url: pkgURL, trustedPublicKeys: [])
+        defer { reader.close() }
+        try TotoInstaller.install(
+            reader: reader,
+            destRoot: root,
+            workDir: work,
+            grantAccess: alwaysGrant,
+            onCommittedBackup: { record in
+                captured = OverwriteBackupManager.createSessionFromTotoBackup(
+                    backupsRoot: backupRoot,
+                    record: record,
+                    patchName: "ReplaceDir.toto",
+                    bundleID: "",
+                    appName: "TestApp"
+                )
+            }
+        )
+
+        let session = try XCTUnwrap(captured)
+        XCTAssertEqual(session.targetSubfolder, "")
+        XCTAssertEqual(session.overwrittenCount, 2)
+        XCTAssertEqual(session.addedCount, 1)
+
+        manager.saveSession(session)
+        let restore = await manager.restoreSession(session)
+        XCTAssertFalse(restore.hasFailures)
+        XCTAssertEqual(restore.restoredOriginalCount, 2)
+        XCTAssertEqual(restore.deletedNewCount, 1)
+        XCTAssertEqual(try snapshotTree(at: root), before)
+    }
 }

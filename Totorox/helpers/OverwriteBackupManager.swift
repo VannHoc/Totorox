@@ -188,8 +188,7 @@ public final class OverwriteSessionRecorder: @unchecked Sendable {
                 log("overwrite-backup: skipping snapshot for \(relativePath) (low disk space: \(free)B available)")
                 backupRelativePath = nil
             } else {
-                let safeName = stdDest.lastPathComponent.replacingOccurrences(of: "/", with: "_")
-                let backupFileName = String(format: "%05d_%@", assignedIndex, safeName)
+                let backupFileName = OverwriteBackupManager.safeBackupFileName(index: assignedIndex, relativePath: relativePath)
                 let backupURL = filesDirectory.appendingPathComponent(backupFileName, isDirectory: false)
                 do {
                     try fileManager.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
@@ -291,10 +290,7 @@ public final class OverwriteSessionRecorder: @unchecked Sendable {
         }
 
         // Loại trừ thư mục backup khỏi iCloud Backup để không chiếm dung lượng iCloud của người dùng.
-        var resourceValues = URLResourceValues()
-        resourceValues.isExcludedFromBackup = true
-        var mutableDir = sessionDirectory
-        try? mutableDir.setResourceValues(resourceValues)
+        OverwriteBackupManager.excludeFromBackup(directoryURL: sessionDirectory)
 
         return OverwriteBackupSession(
             id: sessionID,
@@ -325,6 +321,136 @@ public final class OverwriteBackupManager: ObservableObject {
     private let metadataURL: URL
     private let fileManager: FileManager
 
+    public nonisolated static func defaultBackupsRoot(fileManager: FileManager = .default) -> URL {
+        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fileManager.temporaryDirectory
+        return appSupport.appendingPathComponent("TotoroxOverwriteBackups", isDirectory: true)
+    }
+
+    nonisolated static func safeBackupFileName(index: Int, relativePath: String) -> String {
+        let last = (relativePath as NSString).lastPathComponent
+        let safeName = (last.isEmpty ? "file" : last).replacingOccurrences(of: "/", with: "_")
+        return String(format: "%05d_%@", index, safeName)
+    }
+
+    nonisolated static func excludeFromBackup(directoryURL: URL) {
+        var resourceValues = URLResourceValues()
+        resourceValues.isExcludedFromBackup = true
+        var mutableDir = directoryURL
+        try? mutableDir.setResourceValues(resourceValues)
+    }
+
+    /// Tạo phiên sao lưu `OverwriteBackupSession` từ bản backup của `TotoInstaller.install(...)`.
+    /// Ưu tiên `moveItem` (O(1) trên cùng volume APFS) và fallback `copyItem` nếu khác volume.
+    public nonisolated static func createSessionFromTotoBackup(
+        backupsRoot: URL,
+        record: TotoInstallBackupRecord,
+        patchName: String,
+        bundleID: String,
+        appName: String,
+        fileManager: FileManager = .default
+    ) -> OverwriteBackupSession? {
+        guard !record.replacedFiles.isEmpty || !record.createdFiles.isEmpty else {
+            return nil
+        }
+
+        let sessionID = UUID()
+        let sessionDir = backupsRoot.appendingPathComponent(sessionID.uuidString, isDirectory: true)
+        let filesDir = sessionDir.appendingPathComponent("files", isDirectory: true)
+        let anchorStd = record.anchorBase.standardizedFileURL
+
+        var entries: [OverwriteBackupEntry] = []
+        var totalBackupBytes: Int64 = 0
+        var nextIndex = 0
+
+        if !record.replacedFiles.isEmpty {
+            do {
+                try fileManager.createDirectory(at: filesDir, withIntermediateDirectories: true)
+            } catch {
+                log("overwrite-backup: cannot create .toto backup dir: \(error.localizedDescription)")
+                return nil
+            }
+        }
+
+        for item in record.replacedFiles {
+            let backupFileName = safeBackupFileName(index: nextIndex, relativePath: item.relativePath)
+            nextIndex += 1
+            let dstBackupURL = filesDir.appendingPathComponent(backupFileName, isDirectory: false)
+            var storedRelPath: String? = nil
+
+            do {
+                if Darwin.rename(item.backupURL.path, dstBackupURL.path) != 0 {
+                    do {
+                        try fileManager.moveItem(at: item.backupURL, to: dstBackupURL)
+                    } catch {
+                        try fileManager.copyItem(at: item.backupURL, to: dstBackupURL)
+                    }
+                }
+                storedRelPath = "files/\(backupFileName)"
+            } catch {
+                log("overwrite-backup: failed to store .toto snapshot for \(item.relativePath): \(error.localizedDescription)")
+            }
+
+            var origSz = item.originalSize
+            if let storedRel = storedRelPath {
+                let storedURL = sessionDir.appendingPathComponent(storedRel)
+                if let attrs = try? fileManager.attributesOfItem(atPath: storedURL.path),
+                   let sz = attrs[.size] as? NSNumber {
+                    let exactBytes = sz.int64Value
+                    totalBackupBytes += exactBytes
+                    if origSz == nil { origSz = exactBytes }
+                } else if let known = origSz {
+                    totalBackupBytes += known
+                }
+            }
+
+            let targetPath = anchorStd.appendingPathComponent(item.relativePath, isDirectory: false).standardizedFileURL.path
+            entries.append(
+                OverwriteBackupEntry(
+                    relativePath: item.relativePath,
+                    destinationPath: targetPath,
+                    backupRelativePath: storedRelPath,
+                    wasNewFile: false,
+                    originalSize: origSz,
+                    writtenSize: item.writtenSize
+                )
+            )
+        }
+
+        for item in record.createdFiles {
+            let targetPath = anchorStd.appendingPathComponent(item.relativePath, isDirectory: false).standardizedFileURL.path
+            entries.append(
+                OverwriteBackupEntry(
+                    relativePath: item.relativePath,
+                    destinationPath: targetPath,
+                    backupRelativePath: nil,
+                    wasNewFile: true,
+                    originalSize: nil,
+                    writtenSize: item.writtenSize
+                )
+            )
+        }
+
+        guard !entries.isEmpty else {
+            try? fileManager.removeItem(at: sessionDir)
+            return nil
+        }
+
+        excludeFromBackup(directoryURL: sessionDir)
+        return OverwriteBackupSession(
+            id: sessionID,
+            patchName: patchName,
+            bundleID: bundleID,
+            appName: appName,
+            targetSubfolder: record.rootAnchor.containerRelativePath,
+            destinationRootPath: anchorStd.path,
+            createdAt: Date(),
+            restoredAt: nil,
+            entries: entries,
+            totalBackupBytes: totalBackupBytes
+        )
+    }
+
     public init(
         rootDirectory: URL? = nil,
         maxRetainedSessions: Int = 5,
@@ -334,14 +460,7 @@ public final class OverwriteBackupManager: ObservableObject {
         self.fileManager = fileManager
         self.maxRetainedSessions = max(1, maxRetainedSessions)
         self.maxTotalBackupBytes = max(64 * 1_024 * 1_024, maxTotalBackupBytes)
-        let resolvedRoot: URL
-        if let rootDirectory {
-            resolvedRoot = rootDirectory
-        } else {
-            let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                ?? fileManager.temporaryDirectory
-            resolvedRoot = appSupport.appendingPathComponent("TotoroxOverwriteBackups", isDirectory: true)
-        }
+        let resolvedRoot = rootDirectory ?? Self.defaultBackupsRoot(fileManager: fileManager)
         self.backupsRoot = resolvedRoot
         self.metadataURL = resolvedRoot.appendingPathComponent("sessions.json", isDirectory: false)
         try? fileManager.createDirectory(at: resolvedRoot, withIntermediateDirectories: true)

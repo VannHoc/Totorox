@@ -82,6 +82,25 @@ public enum TotoRootAnchor: String, Equatable, Sendable {
     case libraryCaches = "Library/Caches"
     case libraryApplicationSupport = "Library/Application Support"
     case containerRoot = "ContainerRoot"
+
+    public var containerRelativePath: String {
+        switch self {
+        case .documents:
+            return "Documents"
+        case .libraryCaches:
+            return "Library/Caches"
+        case .libraryApplicationSupport:
+            return "Library/Application Support"
+        case .containerRoot:
+            return ""
+        }
+    }
+
+    public func baseURL(inside destRoot: URL) -> URL {
+        let rel = containerRelativePath
+        guard !rel.isEmpty else { return destRoot }
+        return rel.split(separator: "/").reduce(destRoot) { $0.appendingPathComponent(String($1), isDirectory: true) }
+    }
 }
 
 public enum TotoInstallMode: String, Equatable, Sendable {

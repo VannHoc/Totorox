@@ -13,6 +13,49 @@ public typealias TotoFileMover = (_ source: URL, _ destination: URL) throws -> V
 public typealias TotoAvailableFreeBytesProvider = (_ url: URL) -> UInt64?
 public typealias TotoSameVolumeChecker = (_ workDir: URL, _ destRoot: URL) -> Bool
 
+public struct TotoInstallBackupItem: Sendable {
+    public let relativePath: String
+    public let backupURL: URL
+    public let originalSize: Int64?
+    public let writtenSize: Int64
+
+    public init(relativePath: String, backupURL: URL, originalSize: Int64?, writtenSize: Int64) {
+        self.relativePath = relativePath
+        self.backupURL = backupURL
+        self.originalSize = originalSize
+        self.writtenSize = writtenSize
+    }
+}
+
+public struct TotoInstallCreatedItem: Sendable {
+    public let relativePath: String
+    public let writtenSize: Int64
+
+    public init(relativePath: String, writtenSize: Int64) {
+        self.relativePath = relativePath
+        self.writtenSize = writtenSize
+    }
+}
+
+public struct TotoInstallBackupRecord: Sendable {
+    public let anchorBase: URL
+    public let rootAnchor: TotoRootAnchor
+    public let replacedFiles: [TotoInstallBackupItem]
+    public let createdFiles: [TotoInstallCreatedItem]
+
+    public init(
+        anchorBase: URL,
+        rootAnchor: TotoRootAnchor,
+        replacedFiles: [TotoInstallBackupItem],
+        createdFiles: [TotoInstallCreatedItem]
+    ) {
+        self.anchorBase = anchorBase
+        self.rootAnchor = rootAnchor
+        self.replacedFiles = replacedFiles
+        self.createdFiles = createdFiles
+    }
+}
+
 /// Bộ cài đặt `.toto` v1 (Phương án B+):
 /// - Toàn bộ logic staging / backup / journal / rollback tuân thủ Mục 10 của `TOTO_SPEC_v1.md`.
 /// - Mọi thao tác chạm tới container của app đích đều đi qua `ContainerStore.grantContainerAccess`.
@@ -181,15 +224,104 @@ public enum TotoInstaller {
     }
 
     private static func baseURL(for reader: TotoReader, destRoot: URL) -> URL {
-        let anchor = reader.manifest.target.rootAnchor
-        if anchor == .containerRoot {
-            return destRoot
+        reader.manifest.target.rootAnchor.baseURL(inside: destRoot)
+    }
+
+    private static func regularFileByteSize(at url: URL) -> Int64? {
+        var st = stat()
+        guard lstat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
+            return nil
         }
-        var url = destRoot
-        for seg in anchor.rawValue.split(separator: "/") {
-            url.appendPathComponent(String(seg))
+        return st.st_size >= 0 ? Int64(st.st_size) : 0
+    }
+
+    private static func collectRegularFiles(under rootDir: URL, relativePrefix: String) -> [(relativePath: String, url: URL)] {
+        var st = stat()
+        guard lstat(rootDir.path, &st) == 0 else { return [] }
+        if (st.st_mode & S_IFMT) != S_IFDIR {
+            return [(relativePrefix, rootDir)]
         }
-        return url
+        var results: [(String, URL)] = []
+        let children = (try? FileManager.default.contentsOfDirectory(atPath: rootDir.path)) ?? []
+        for name in children.sorted() {
+            let childURL = rootDir.appendingPathComponent(name)
+            let childRel = relativePrefix.isEmpty ? name : "\(relativePrefix)/\(name)"
+            results.append(contentsOf: collectRegularFiles(under: childURL, relativePrefix: childRel))
+        }
+        return results
+    }
+
+    private static func collectBackupRecord(
+        base: URL,
+        rootAnchor: TotoRootAnchor,
+        backupDir: URL,
+        replaceDirs: [String],
+        backups: [String],
+        createdFiles: [String],
+        writtenFiles: [String]
+    ) -> TotoInstallBackupRecord {
+        var replacedItems: [TotoInstallBackupItem] = []
+        var replacedPaths = Set<String>()
+
+        func appendReplaced(relPath: String, backupURL: URL) {
+            guard !replacedPaths.contains(relPath) else { return }
+            replacedPaths.insert(relPath)
+            let origSz = regularFileByteSize(at: backupURL)
+            let targetURL = base.appendingPathComponent(relPath, isDirectory: false)
+            let writtenSz = regularFileByteSize(at: targetURL) ?? 0
+            replacedItems.append(
+                TotoInstallBackupItem(
+                    relativePath: relPath,
+                    backupURL: backupURL,
+                    originalSize: origSz,
+                    writtenSize: writtenSz
+                )
+            )
+        }
+
+        for dirRel in replaceDirs {
+            if let replaceRoot = try? TotoValidator.safeJoin(base: backupDir.appendingPathComponent("replace"), relativePath: dirRel) {
+                for entry in collectRegularFiles(under: replaceRoot, relativePrefix: dirRel) {
+                    appendReplaced(relPath: entry.relativePath, backupURL: entry.url)
+                }
+            }
+        }
+
+        for rel in backups {
+            if let fileBackup = try? TotoValidator.safeJoin(base: backupDir.appendingPathComponent("files"), relativePath: rel) {
+                for entry in collectRegularFiles(under: fileBackup, relativePrefix: rel) {
+                    appendReplaced(relPath: entry.relativePath, backupURL: entry.url)
+                }
+            }
+        }
+
+        var createdItems: [TotoInstallCreatedItem] = []
+        var createdPaths = Set<String>()
+        func appendCreated(relPath: String) {
+            guard !replacedPaths.contains(relPath), !createdPaths.contains(relPath) else { return }
+            createdPaths.insert(relPath)
+            let targetURL = base.appendingPathComponent(relPath, isDirectory: false)
+            createdItems.append(
+                TotoInstallCreatedItem(
+                    relativePath: relPath,
+                    writtenSize: regularFileByteSize(at: targetURL) ?? 0
+                )
+            )
+        }
+
+        for rel in createdFiles {
+            appendCreated(relPath: rel)
+        }
+        for rel in writtenFiles where isInside(rel, dirs: replaceDirs) {
+            appendCreated(relPath: rel)
+        }
+
+        return TotoInstallBackupRecord(
+            anchorBase: base,
+            rootAnchor: rootAnchor,
+            replacedFiles: replacedItems,
+            createdFiles: createdItems
+        )
     }
 
     private static func availableFreeBytes(at url: URL) -> UInt64? {
@@ -336,7 +468,8 @@ public enum TotoInstaller {
         grantAccess: TotoContainerAccessGrantor = defaultGrantAccess,
         moveFile: TotoFileMover = defaultMoveFile,
         freeBytesProvider: TotoAvailableFreeBytesProvider = defaultAvailableFreeBytes,
-        sameVolumeChecker: TotoSameVolumeChecker = defaultSameVolume
+        sameVolumeChecker: TotoSameVolumeChecker = defaultSameVolume,
+        onCommittedBackup: ((TotoInstallBackupRecord) -> Void)? = nil
     ) throws {
         let fm = FileManager.default
         let resolvedDest = destRoot.standardizedFileURL
@@ -479,6 +612,19 @@ public enum TotoInstaller {
                 InstallJournal(state: "committed", destRoot: nil, base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
                 in: resolvedWork
             )
+
+            if let onCommittedBackup {
+                let record = collectBackupRecord(
+                    base: base,
+                    rootAnchor: reader.manifest.target.rootAnchor,
+                    backupDir: backup,
+                    replaceDirs: replaceDirs,
+                    backups: backups,
+                    createdFiles: createdFiles,
+                    writtenFiles: res.files
+                )
+                onCommittedBackup(record)
+            }
         } catch {
             if let j = try? readJournal(in: resolvedWork), j.state == "applying" {
                 _ = try? recover(workDir: resolvedWork, grantAccess: grantAccess)
