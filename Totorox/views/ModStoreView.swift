@@ -565,6 +565,10 @@ struct ModStoreView: View {
                     }
                     .buttonStyle(.plain)
                 }
+
+                if let tier = license.membershipTier {
+                    aovMembershipTierBanner(tier)
+                }
             }
 
             if config.showCategoryFilterPills && !isAOVCatalog {
@@ -1137,7 +1141,61 @@ struct ModStoreView: View {
         downloadFraction = 0.0
     }
 
+    private func aovMembershipTierBanner(_ tier: MembershipTierSummary) -> some View {
+        let tierTint = Color(hexString: tier.badgeColor, fallback: accentColor)
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    Image(systemName: "crown.fill")
+                        .font(.system(size: 10.5, weight: .bold))
+                    Text(tier.tierName)
+                        .font(.system(size: 11.5, weight: .heavy))
+                }
+                .foregroundStyle(tierTint)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3.5)
+                .background(tierTint.opacity(0.15), in: Capsule())
+
+                if let price = tier.modPriceVnd {
+                    Text(language.text("modstore.tier.price_fmt", TotoroxCurrency.formatVND(price)))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(cardTextPrimary)
+                }
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 4) {
+                    Image(systemName: tier.allow3sSkins ? "checkmark.seal.fill" : "lock.fill")
+                        .font(.system(size: 10, weight: .bold))
+                    Text(language.text(tier.allow3sSkins ? "modstore.tier.3s_unlocked" : "modstore.tier.3s_locked"))
+                        .font(.system(size: 10.5, weight: .bold))
+                }
+                .foregroundStyle(tier.allow3sSkins ? Color.green : Color.orange)
+            }
+
+            if let next = tier.nextTier {
+                let remStr = TotoroxCurrency.formatVND(next.remainingTopupVnd)
+                Text(language.text("modstore.tier.next_hint_fmt", remStr, next.name))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(cardTextSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(config.palette.glassCardFill(isDark: isDarkMode), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(tierTint.opacity(0.28), lineWidth: 0.8)
+        )
+    }
+
     private func toggleCartItem(_ item: ModCatalogItem) {
+        if isAOVCatalog && item.isTierLocked {
+            presentTierLockedAlert(for: item)
+            return
+        }
         if let idx = cartIDs.firstIndex(of: item.id) {
             cartIDs.remove(at: idx)
         } else {
@@ -1145,9 +1203,28 @@ struct ModStoreView: View {
         }
     }
 
+    private func presentTierLockedAlert(for item: ModCatalogItem) {
+        let tierName = license.membershipTier?.tierName ?? language.text("modstore.tier.basic")
+        let frameLabel = (item.frameEffect ?? "3S").uppercased()
+        if let minTopup = item.requiredTopupVnd ?? license.membershipTier?.min3sTopupVnd {
+            alertMessage = language.text(
+                "modstore.tier.locked_3s_fmt",
+                tierName,
+                frameLabel,
+                TotoroxCurrency.formatVND(minTopup)
+            )
+        } else {
+            alertMessage = language.text("modstore.tier.locked_3s_generic", tierName, frameLabel)
+        }
+    }
+
     private func handlePrimaryModAction(_ item: ModCatalogItem) {
         guard isAOVCatalog else {
             executeBatch(items: [item], destination: .download)
+            return
+        }
+        if item.isTierLocked {
+            presentTierLockedAlert(for: item)
             return
         }
         if item.isPurchasedActive || item.resolvedPriceVnd <= 0 {
@@ -1763,7 +1840,19 @@ private struct ModStoreItemRow: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
 
-                    if item.isPurchasedActive {
+                    if item.isTierLocked {
+                        HStack(spacing: 3) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 9, weight: .bold))
+                            Text(language.text("modstore.tier.3s_badge"))
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.16), in: Capsule())
+                        .foregroundStyle(Color.orange)
+                        .lineLimit(1)
+                    } else if item.isPurchasedActive {
                         Text(language.text("modstore.purchased_badge"))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -1784,7 +1873,13 @@ private struct ModStoreItemRow: View {
 
                     Spacer(minLength: 4)
 
-                    if !item.isPurchasedActive && item.resolvedPriceVnd > 0 {
+                    if item.isTierLocked {
+                        aovPrimaryButton(
+                            title: language.text("modstore.tier.locked_action"),
+                            symbol: "lock.fill",
+                            action: onDownload
+                        )
+                    } else if !item.isPurchasedActive && item.resolvedPriceVnd > 0 {
                         Button(action: onToggleCart) {
                             Image(systemName: isInCart ? "checkmark.circle.fill" : "cart.badge.plus")
                                 .font(.system(size: 13.5, weight: .bold))

@@ -170,7 +170,10 @@ struct OverwriteFileView: View {
     private var isReadyToExecute: Bool {
         guard selectedPatchURL != nil && !isExecuting else { return false }
         if isSelectedPatchToto {
-            guard let preview = totoPreview, totoInspectError == nil, preview.isPlainV1Supported else {
+            guard let preview = totoPreview, totoInspectError == nil, preview.isSupportedForInstall else {
+                return false
+            }
+            if preview.requiresPassword && patchPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return false
             }
             return selectedApp != nil
@@ -679,8 +682,9 @@ struct OverwriteFileView: View {
                         .background(Color.red.opacity(0.10))
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                } else {
-                // MARK: Ô nhập mật khẩu gói (Hỗ trợ giải mã gói .3105 / zip mã hóa)
+                }
+                if !isSelectedPatchToto || isPatchPasswordProtected {
+                // MARK: Ô nhập mật khẩu gói (Hỗ trợ giải mã gói .3105 / zip / .toto mã hóa)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Image(systemName: isPatchPasswordProtected ? "lock.fill" : "lock")
@@ -1748,7 +1752,7 @@ struct OverwriteFileView: View {
                 do {
                     let pkgSummary = try TotoPreviewModel.inspect(url: url)
                     inspectedToto = pkgSummary
-                    isProtected = pkgSummary.headerEncrypted
+                    isProtected = pkgSummary.requiresPassword
                     autoBundleID = pkgSummary.autoTargetBundleID
                 } catch {
                     inspectedTotoError = TotoLocalizedErrors.localizedMessage(for: error, language: activeLanguage)
@@ -1866,6 +1870,8 @@ struct OverwriteFileView: View {
         let backupManagerRef = backupManager
         let backupsRoot = backupManager.backupsRoot
         let targetAppName = targetApp.appName
+        let capturedSummary = totoPreview
+        let capturedPassword = patchPassword.trimmingCharacters(in: .whitespacesAndNewlines)
 
         isExecuting = true
         progressModel.begin(
@@ -1887,6 +1893,17 @@ struct OverwriteFileView: View {
             let rootPath = (activatedPath != nil && !activatedPath!.isEmpty) ? activatedPath! : targetApp.dataPath
 
             do {
+                let resolvedKey: Data?
+                if let summary = capturedSummary, summary.headerEncrypted {
+                    resolvedKey = try await PatchZipConverter.shared.openTotoHybridKey(
+                        packageUUID: summary.packageUUID,
+                        security: summary.security,
+                        intent: "install",
+                        password: capturedPassword.isEmpty ? nil : capturedPassword
+                    )
+                } else {
+                    resolvedKey = nil
+                }
                 let outcome = try await TotoInstallCoordinator.installPackage(
                     url: patchURL,
                     targetRootPath: rootPath,
@@ -1894,6 +1911,7 @@ struct OverwriteFileView: View {
                     targetAppName: targetAppName,
                     patchDisplayName: patchDisplayName,
                     backupsRoot: backupsRoot,
+                    contentKey: resolvedKey,
                     policyConfirmed: policyConfirmed,
                     language: activeLanguage
                 )

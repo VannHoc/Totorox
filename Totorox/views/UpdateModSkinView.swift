@@ -44,6 +44,9 @@ struct UpdateModSkinView: View {
     @State private var activeTask: Task<Void, Never>? = nil
     @State private var updatedOutput: UpdatedModOutput? = nil
     @State private var outputFormat: ModUpdaterOutputFormat = .zip
+    @State private var inputIsToto: Bool = false
+    @State private var outputPassword: String = ""
+    @State private var showOutputPassword: Bool = false
 
     @State private var activeSheet: ModUpdaterPickerMode? = nil
     @State private var alertMessage: String? = nil
@@ -438,7 +441,8 @@ struct UpdateModSkinView: View {
     // MARK: - Step 3: Ấn Update & Xuất File Mới
 
     private var step3UpdateActionCard: some View {
-        let canRun = (cachedSnapshot != nil && selectedOldModURL != nil && !isWorking && !isPreparingResources && !isImportingOldMod)
+        let missingInputPw = requiresPasswordInput && inputIsToto && inputPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let canRun = (cachedSnapshot != nil && selectedOldModURL != nil && !missingInputPw && !isWorking && !isPreparingResources && !isImportingOldMod)
 
         return VStack(alignment: .leading, spacing: 12) {
             stepHeader(
@@ -454,22 +458,93 @@ struct UpdateModSkinView: View {
 
                 Spacer(minLength: 4)
 
-                ForEach(ModUpdaterOutputFormat.allCases) { fmt in
-                    let isSelected = (outputFormat == fmt)
-                    Button {
-                        TotoroxHaptics.lightTap()
-                        outputFormat = fmt
-                    } label: {
-                        Text(fmt.badgeTitle)
+                if inputIsToto {
+                    HStack(spacing: 5) {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(ModUpdaterOutputFormat.toto.badgeTitle)
                             .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(isSelected ? .white : TotoroxTheme.textPrimary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(isSelected ? updaterAccent : TotoroxTheme.searchBackground)
-                            .clipShape(Capsule())
+                        Text("(\(language.text("merge.output_format.locked_by_input")))")
+                            .font(.system(size: 10.5, weight: .medium))
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isWorking || isPreparingResources || isImportingOldMod)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(updaterAccent)
+                    .clipShape(Capsule())
+                } else {
+                    ForEach([ModUpdaterOutputFormat.zip, ModUpdaterOutputFormat.patch3105]) { fmt in
+                        let isSelected = (outputFormat == fmt)
+                        Button {
+                            TotoroxHaptics.lightTap()
+                            outputFormat = fmt
+                        } label: {
+                            Text(fmt.badgeTitle)
+                                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(isSelected ? .white : TotoroxTheme.textPrimary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(isSelected ? updaterAccent : TotoroxTheme.searchBackground)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isWorking || isPreparingResources || isImportingOldMod)
+                    }
+                }
+            }
+
+            if outputFormat == .toto {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(language.text("converter.label.output_password"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                        Spacer()
+                        Text("\(language.text("converter.label.toto_author")): Totorox")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(updaterAccent)
+                    }
+
+                    HStack(spacing: 8) {
+                        Image(systemName: outputPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "lock.open.fill" : "lock.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+
+                        Group {
+                            if showOutputPassword {
+                                TextField(
+                                    "",
+                                    text: $outputPassword,
+                                    prompt: Text(language.text("converter.placeholder.output_password_toto"))
+                                        .foregroundColor(TotoroxTheme.textSecondary)
+                                )
+                            } else {
+                                SecureField(
+                                    "",
+                                    text: $outputPassword,
+                                    prompt: Text(language.text("converter.placeholder.output_password_toto"))
+                                        .foregroundColor(TotoroxTheme.textSecondary)
+                                )
+                            }
+                        }
+                        .font(.system(size: 13))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+
+                        Button {
+                            showOutputPassword.toggle()
+                        } label: {
+                            Image(systemName: showOutputPassword ? "eye.slash.fill" : "eye.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
+                    .background(TotoroxTheme.searchBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
             }
 
@@ -769,12 +844,22 @@ struct UpdateModSkinView: View {
                     )
                 }
 
+                let totoRequiresPwd: Bool = {
+                    guard isToto else { return false }
+                    guard let reader = try? TotoReader.open(url: stagedURL) else { return false }
+                    defer { reader.close() }
+                    return reader.header.isEncrypted && reader.manifest.security.requiresPassword
+                }()
+
                 let formattedSize = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
                 await MainActor.run {
                     self.selectedOldModURL = stagedURL
                     self.oldModSizeText = formattedSize
-                    self.requiresPasswordInput = is3105
-                    if !is3105 { self.inputPassword = "" }
+                    self.inputIsToto = isToto
+                    self.requiresPasswordInput = is3105 || totoRequiresPwd
+                    if !self.requiresPasswordInput { self.inputPassword = "" }
+                    self.outputPassword = ""
+                    self.outputFormat = isToto ? .toto : (is3105 ? .patch3105 : .zip)
                     self.inspectionPreview = nil
                     self.updatedOutput = nil
                     self.isImportingOldMod = false
@@ -831,8 +916,9 @@ struct UpdateModSkinView: View {
         progressValue = 0.08
         statusMessage = language.text("modupdater.progress.checking_server_cache")
         let pw = inputPassword
+        let outPw = outputPassword.trimmingCharacters(in: .whitespacesAndNewlines)
         let upg = upgradeMissingFeatures
-        let selectedOutFormat = outputFormat
+        let selectedOutFormat = inputIsToto ? .toto : (outputFormat == .toto ? .zip : outputFormat)
         let gateAccent = updaterAccent
         let gateTitle = language.text("catalog.sub.update_mod")
 
@@ -849,6 +935,8 @@ struct UpdateModSkinView: View {
                     inputPassword: pw,
                     upgradeMissingFeatures: upg,
                     outputFormat: selectedOutFormat,
+                    outputPassword: outPw.isEmpty ? nil : outPw,
+                    totoAuthor: "Totorox",
                     gateID: verifiedGateID
                 ) { msg, frac in
                     Task { @MainActor in

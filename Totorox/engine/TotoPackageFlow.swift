@@ -109,6 +109,8 @@ public struct TotoPackageSummary: Equatable, Sendable {
     public let replaceDirs: [String]
     public let appKind: String?
     public let minAppVersion: String?
+    public let packageUUID: UUID
+    public let security: TotoSecurityMetadata
 
     public init(
         packageName: String,
@@ -127,7 +129,9 @@ public struct TotoPackageSummary: Equatable, Sendable {
         installMode: TotoInstallMode,
         replaceDirs: [String],
         appKind: String? = nil,
-        minAppVersion: String? = nil
+        minAppVersion: String? = nil,
+        packageUUID: UUID = UUID(),
+        security: TotoSecurityMetadata? = nil
     ) {
         self.packageName = packageName
         self.author = author
@@ -146,10 +150,24 @@ public struct TotoPackageSummary: Equatable, Sendable {
         self.replaceDirs = replaceDirs
         self.appKind = appKind
         self.minAppVersion = minAppVersion
+        self.packageUUID = packageUUID
+        self.security = security ?? TotoSecurityMetadata(cipher: headerEncrypted ? "aes-256-gcm-chunked" : "none")
     }
 
     public var isPlainV1Supported: Bool {
         !headerEncrypted && !usesZstd
+    }
+
+    public var isHybridServerEncrypted: Bool {
+        headerEncrypted && security.isHybridServerWrapped
+    }
+
+    public var requiresPassword: Bool {
+        headerEncrypted && security.requiresPassword
+    }
+
+    public var isSupportedForInstall: Bool {
+        (!headerEncrypted || security.isHybridServerWrapped) && !usesZstd
     }
 
     public var autoTargetBundleID: String? {
@@ -157,7 +175,7 @@ public struct TotoPackageSummary: Equatable, Sendable {
     }
 
     func unsupportedMessage(language: AppLanguage = .current) -> String? {
-        if headerEncrypted {
+        if headerEncrypted && !security.isHybridServerWrapped {
             return language.text("toto.error.unsupported_encrypted")
         }
         if usesZstd {
@@ -214,7 +232,9 @@ public enum TotoPreviewModel {
             installMode: reader.manifest.target.installMode,
             replaceDirs: reader.manifest.target.replaceDirs,
             appKind: reader.manifest.meta.appKind,
-            minAppVersion: reader.manifest.target.minAppVersion
+            minAppVersion: reader.manifest.target.minAppVersion,
+            packageUUID: reader.header.packageUUIDValue,
+            security: reader.manifest.security
         )
     }
 
@@ -421,6 +441,7 @@ final class TotoInstallCoordinator: ObservableObject {
         backupsRoot: URL? = OverwriteBackupManager.defaultBackupsRoot(),
         allowedBundleIDs: Set<String> = TotoAppWhitelist.defaultAllowedBundleIDs,
         trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys,
+        contentKey: Data? = nil,
         policyConfirmed: Bool,
         language: AppLanguage = .current
     ) async throws -> (summary: TotoPackageSummary, installedURLs: [URL], backupSession: OverwriteBackupSession?) {
@@ -493,12 +514,17 @@ final class TotoInstallCoordinator: ObservableObject {
                 log("toto: pre-install recover outcome=\(preRecover.rawValue)")
             }
 
-            let reader = try TotoReader.open(url: url, key: nil, trustedPublicKeys: trustedPublicKeys)
+            let reader = try TotoReader.open(url: url, key: contentKey, trustedPublicKeys: trustedPublicKeys)
             defer { reader.close() }
 
             let summary = TotoPreviewModel.summary(from: reader)
             if summary.headerEncrypted {
-                throw TotoError(.unsupportedFeature, "encrypted .toto packages are not supported in v1")
+                guard summary.isHybridServerEncrypted else {
+                    throw TotoError(.unsupportedFeature, "encrypted .toto packages require hybrid server security envelope")
+                }
+                guard let contentKey, contentKey.count == 32 else {
+                    throw TotoError(.keyRequired, "missing 32-byte decryption key for .toto package")
+                }
             }
             if summary.usesZstd {
                 throw TotoError(.unsupportedFeature, "zstd .toto compression is not supported in v1")

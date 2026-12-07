@@ -713,13 +713,45 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         let unwrappedZipURL: URL?
         let isTemporaryUploadFile: Bool
         let localHeavyHeadersByRelLower: [String: PatchZipConverter.ZipArchiveEntryHeader]
+        let isTotoSource: Bool
+    }
+
+    private func detectOldModIsToto(oldModURL: URL) -> Bool {
+        let hasScope = oldModURL.startAccessingSecurityScopedResource()
+        defer { if hasScope { oldModURL.stopAccessingSecurityScopedResource() } }
+        if oldModURL.pathExtension.lowercased() == "toto" {
+            return true
+        }
+        guard let handle = try? FileHandle(forReadingFrom: oldModURL) else { return false }
+        let magic = (try? handle.read(upToCount: 10)) ?? Data()
+        try? handle.close()
+        return magic.count >= TotoConstants.magic.count && magic.prefix(TotoConstants.magic.count) == TotoConstants.magic
+    }
+
+    private func resolveOldModTotoKey(oldModURL: URL, inputPassword: String?) async throws -> Data? {
+        let probeInfo: (isEnc: Bool, uuid: UUID, sec: TotoSecurityMetadata) = try await Task.detached(priority: .userInitiated) {
+            let hasScope = oldModURL.startAccessingSecurityScopedResource()
+            defer { if hasScope { oldModURL.stopAccessingSecurityScopedResource() } }
+            let reader = try TotoReader.open(url: oldModURL)
+            defer { reader.close() }
+            return (reader.header.isEncrypted, reader.header.packageUUIDValue, reader.manifest.security)
+        }.value
+
+        guard probeInfo.isEnc else { return nil }
+        return try await PatchZipConverter.shared.openTotoHybridKey(
+            packageUUID: probeInfo.uuid,
+            security: probeInfo.sec,
+            intent: "install",
+            password: inputPassword
+        )
     }
 
     /// Nếu gói mod cũ là `.zip` nặng chứa `.assetbundle` / `.bnk` 3D, chỉ rút cấu hình nhẹ gửi lên Server
     /// và giữ danh sách header `.assetbundle` / `.bnk` để ghép luồng trực tiếp tại máy sau khi Server trả kết quả.
     private func prepareOldModUploadSlice(
         oldModURL: URL,
-        workDir: URL
+        workDir: URL,
+        totoContentKey: Data? = nil
     ) throws -> PreparedOldModSlice {
         let hasScope = oldModURL.startAccessingSecurityScopedResource()
         defer {
@@ -738,15 +770,21 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                 uploadFileURL: copied,
                 unwrappedZipURL: nil,
                 isTemporaryUploadFile: true,
-                localHeavyHeadersByRelLower: [:]
+                localHeavyHeadersByRelLower: [:],
+                isTotoSource: false
             )
         }
 
         // Bóc tự động nếu là `.toto` hoặc `.zip` bọc ngoài (chứa `Resources.zip` bên trong)
         let isTotoMagic = magic.count >= TotoConstants.magic.count && magic.prefix(TotoConstants.magic.count) == TotoConstants.magic
+        let isTotoSrc = isTotoMagic || oldModURL.pathExtension.lowercased() == "toto"
         let effectiveZipURL: URL
-        if isTotoMagic || oldModURL.pathExtension.lowercased() == "toto" {
-            effectiveZipURL = try AovModMergerEngine.materializeTotoAsStoredZip(at: oldModURL, into: workDir)
+        if isTotoSrc {
+            effectiveZipURL = try AovModMergerEngine.materializeTotoAsStoredZip(
+                at: oldModURL,
+                into: workDir,
+                key: totoContentKey
+            )
         } else {
             effectiveZipURL = try AovModMergerEngine.unwrapNestedModArchiveIfNeeded(at: oldModURL, into: workDir)
         }
@@ -808,7 +846,8 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             uploadFileURL: thinURL,
             unwrappedZipURL: effectiveZipURL,
             isTemporaryUploadFile: true,
-            localHeavyHeadersByRelLower: heavyMap
+            localHeavyHeadersByRelLower: heavyMap,
+            isTotoSource: isTotoSrc
         )
     }
 
@@ -831,8 +870,11 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         try Task.checkCancellation()
 
         progress(AppLanguage.current.text("modupdater.progress.preparing_old_mod"), 0.52)
+        let totoKey: Data? = detectOldModIsToto(oldModURL: oldModURL)
+            ? try await resolveOldModTotoKey(oldModURL: oldModURL, inputPassword: inputPassword)
+            : nil
         let slice = try await Task.detached(priority: .userInitiated) {
-            try self.prepareOldModUploadSlice(oldModURL: oldModURL, workDir: workDir)
+            try self.prepareOldModUploadSlice(oldModURL: oldModURL, workDir: workDir, totoContentKey: totoKey)
         }.value
 
         progress(AppLanguage.current.text("modupdater.progress.inspecting_server"), 0.75)
@@ -876,6 +918,7 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         inputPassword: String?,
         upgradeMissingFeatures: Bool,
         outputFormat: ModUpdaterOutputFormat = .zip,
+        outputPassword: String? = nil,
         totoAuthor: String = "Totorox",
         gateID: String? = nil,
         progress: @escaping @Sendable (String, Double) -> Void
@@ -883,6 +926,13 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         let token = await LicenseManager.shared.authToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else { throw AovModUpdaterError.notAuthenticated }
         let hwid = await LicenseManager.shared.deviceIdentifier
+
+        let isTotoSource = detectOldModIsToto(oldModURL: oldModURL)
+        if isTotoSource != (outputFormat == .toto) {
+            throw AovModUpdaterError.invalidOldModArchive(
+                AppLanguage.current.text("merge.error.format_mismatch")
+            )
+        }
 
         let workDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("TotoroxUpdRun_\(UUID().uuidString)", isDirectory: true)
@@ -893,22 +943,29 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         try Task.checkCancellation()
 
         progress(AppLanguage.current.text("modupdater.progress.preparing_old_mod"), 0.50)
+        let totoKey: Data? = isTotoSource
+            ? try await resolveOldModTotoKey(oldModURL: oldModURL, inputPassword: inputPassword)
+            : nil
+        let cleanOutputPwd = outputPassword?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let totoEncryption: TotoPackageWriter.EncryptionContext? = outputFormat == .toto
+            ? try await PatchZipConverter.shared.sealTotoHybridKey(
+                password: (cleanOutputPwd?.isEmpty == false) ? cleanOutputPwd : nil
+            )
+            : nil
         let slice = try await Task.detached(priority: .userInitiated) {
-            try self.prepareOldModUploadSlice(oldModURL: oldModURL, workDir: workDir)
+            try self.prepareOldModUploadSlice(oldModURL: oldModURL, workDir: workDir, totoContentKey: totoKey)
         }.value
 
+        let serverRequestedFormat = outputFormat == .toto ? "zip" : outputFormat.rawValue
         var optsDict: [String: Any] = [
             "upgrade_missing_features": upgradeMissingFeatures,
             "preserve_custom_assetbundles": true,
-            "output_format": outputFormat.rawValue,
+            "output_format": serverRequestedFormat,
         ]
         if let pw = inputPassword?.trimmingCharacters(in: .whitespacesAndNewlines), !pw.isEmpty {
             optsDict["input_password"] = pw
         }
-        let cleanAuthor = totoAuthor.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanAuthor.isEmpty {
-            optsDict["toto_author"] = cleanAuthor
-        }
+        optsDict["toto_author"] = "Totorox"
         let optsData = try JSONSerialization.data(withJSONObject: optsDict, options: [])
         let optsJSON = String(data: optsData, encoding: .utf8) ?? "{}"
 
@@ -1006,13 +1063,14 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                         destinationURL: finalURL,
                         options: TotoPackageWriter.Options(
                             name: stemName.isEmpty ? "Updated Mod" : stemName,
-                            author: cleanAuthor.isEmpty ? "Totorox" : cleanAuthor,
+                            author: "Totorox",
                             bundleIDs: ["com.garena.game.kgvn"],
                             rootAnchor: .documents,
                             installMode: .mergeOverwrite,
                             backupBeforeWrite: true,
                             minAppVersion: targetVer,
-                            appKind: "aov"
+                            appKind: "aov",
+                            encryption: totoEncryption
                         )
                     )
                     : nil
@@ -1085,9 +1143,11 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             try await PatchZipConverter.shared.convertZipToToto(
                 zipURL: serverZipURL,
                 destinationTotoURL: finalURL,
+                outputPassword: cleanOutputPwd,
                 customName: stemName.isEmpty ? "Updated Mod" : stemName,
-                customAuthor: cleanAuthor.isEmpty ? "Totorox" : cleanAuthor,
-                bundleIDs: ["com.garena.game.kgvn"]
+                customAuthor: "Totorox",
+                bundleIDs: ["com.garena.game.kgvn"],
+                encryptionContext: totoEncryption
             )
         } else {
             try FileManager.default.moveItem(at: serverZipURL, to: finalURL)

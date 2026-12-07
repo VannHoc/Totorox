@@ -271,6 +271,11 @@
 "converter.label.output_password" = "Mật khẩu cho tệp đầu ra (tùy chọn)";
 "converter.placeholder.output_password_3105" = "Đặt mật khẩu khóa file .3105 (để trống nếu không khóa)";
 "converter.placeholder.output_password_zip" = "Đặt mật khẩu khóa file .zip (để trống nếu không khóa)";
+"converter.placeholder.output_password_toto" = "Đặt mật khẩu khóa file .toto (để trống nếu không khóa)";
+"converter.placeholder.source_password_toto" = "Nhập mật khẩu mở khóa tệp .toto";
+"converter.error.source_password_required_toto" = "Tệp .toto nguồn có đặt mật khẩu. Vui lòng nhập mật khẩu trước khi chuyển đổi.";
+"converter.toto_unlock.title" = "Mở khóa .TOTO Hoàng Kim";
+"converter.toto_unlock.desc" = "Mở khóa vĩnh viễn tính năng giải mã / chuyển đổi tệp .toto sang .zip hoặc .3105 (xác thực trực tiếp trên máy chủ).";
 "converter.button.start" = "Bắt đầu chuyển đổi";
 "converter.result.success" = "Chuyển đổi thành công!";
 "converter.button.share_output" = "Lưu / Chia sẻ tệp kết quả";
@@ -343,6 +348,9 @@
 "merge.button.add_first" = "Thêm tệp mod (.zip / .toto)";
 "merge.button.add_more" = "Thêm tệp mod";
 "merge.output_format.title" = "Định dạng xuất:";
+"merge.output_format.locked_by_input" = "Theo đầu vào";
+"merge.error.mixed_formats" = "Không thể gộp chung tệp .zip và .toto. Vui lòng chỉ chọn các tệp cùng 1 định dạng.";
+"merge.error.format_mismatch" = "Định dạng xuất bắt buộc phải trùng với định dạng đầu vào (.zip → .zip, .toto → .toto).";
 "merge.button.importing" = "Đang nạp tệp mod...";
 "merge.button.clear_all" = "Xóa hết";
 "merge.button.merging" = "Đang gộp tệp mod...";
@@ -799,6 +807,15 @@
 "modstore.cart.total_label" = "Tổng thanh toán";
 "modstore.cart.checkout_fmt" = "Mua tất cả %lld gói (%@)";
 "modstore.purchased_badge" = "Đã mua";
+"modstore.tier.basic" = "Cơ bản";
+"modstore.tier.price_fmt" = "Giá cấp: %@/skin";
+"modstore.tier.3s_unlocked" = "Skin 3S: Đã mở";
+"modstore.tier.3s_locked" = "Skin 3S: Chưa mở";
+"modstore.tier.next_hint_fmt" = "Nạp thêm %@ để đạt cấp %@";
+"modstore.tier.locked_3s_fmt" = "Cấp bậc hiện tại (%@) chưa được phép tải Skin %@. Vui lòng nạp tích lũy tối thiểu %@ để mở khóa.";
+"modstore.tier.locked_3s_generic" = "Cấp bậc hiện tại (%@) chưa được phép tải Skin %@.";
+"modstore.tier.3s_badge" = "Cần cấp 3S";
+"modstore.tier.locked_action" = "Khóa 3S";
 "modstore.purchased.empty" = "Chưa có file mod nào đang lưu trên tài khoản. File đã mua được giữ 3 ngày kể từ lúc thanh toán.";
 "modstore.purchased.expires_days_hours" = "Còn %lld ngày %lld giờ";
 "modstore.purchased.expires_hours" = "Còn %lld giờ";

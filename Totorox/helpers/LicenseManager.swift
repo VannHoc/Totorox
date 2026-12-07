@@ -220,6 +220,22 @@ final class LicenseManager: ObservableObject {
         currentUser?.balanceVnd ?? 0
     }
 
+    var membershipTier: MembershipTierSummary? {
+        currentUser?.membershipTier
+    }
+
+    var canDownload3sSkins: Bool {
+        currentUser?.membershipTier?.allow3sSkins ?? true
+    }
+
+    var unlockedFeaturesKey: String {
+        let keys = Set(
+            featuresCatalog.filter { $0.isActive && ($0.isFree || $0.isUnlocked) }.map(\.featureKey)
+                + (currentUser?.unlockedFeatures ?? [])
+        )
+        return keys.sorted().joined(separator: ",")
+    }
+
     func featurePricing(for key: String) -> FeaturePricingItem? {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return featuresCatalog.first(where: { $0.featureKey == clean })

@@ -772,15 +772,128 @@ public final class PatchZipConverter {
         progressHandler?(destinationPatchURL.lastPathComponent, 1.0)
     }
 
+    // MARK: - Hướng A Server Key Helpers (.toto Hybrid Security)
+
+    public func sealTotoHybridKey(password: String?) async throws -> TotoPackageWriter.EncryptionContext {
+        let pkgUUID = UUID()
+        let cleanPassword = password.flatMap { $0.isEmpty ? nil : $0 }
+        let res = await APIService.shared.convertHeader(
+            fileURL: nil,
+            mode: "toto_seal",
+            password: cleanPassword,
+            token: LicenseManager.shared.authToken,
+            hwid: LicenseManager.shared.deviceIdentifier,
+            packageId: pkgUUID.uuidString.lowercased()
+        )
+        let response: ConvertHeaderResponse
+        switch res {
+        case .success(let okResp):
+            response = okResp
+        case .failure(let error):
+            throw PatchZipConverterError.ioFailure(
+                AppLanguage.current.text("error.patch_converter.server_header_error", error.localizedDescription)
+            )
+        }
+        guard let keyB64 = response.contentKeyB64,
+              let contentKey = Data(base64Encoded: keyB64),
+              contentKey.count == 32,
+              let wrappedKeyB64 = response.serverWrappedKeyB64,
+              !wrappedKeyB64.isEmpty else {
+            throw PatchZipConverterError.cryptoFailed(
+                response.note ?? AppLanguage.current.text("error.patch_converter.missing_content_key")
+            )
+        }
+        let resolvedUUID = response.packageId.flatMap(UUID.init(uuidString:)) ?? pkgUUID
+        return TotoPackageWriter.EncryptionContext(
+            packageUUID: resolvedUUID,
+            contentKey: contentKey,
+            keyMode: response.keyMode ?? "toto-hybrid-a-v1",
+            requiresPassword: response.isPasswordProtected ?? (cleanPassword != nil),
+            kdfSaltB64: response.kdfSaltB64,
+            kdfIterations: response.kdfIterations,
+            serverWrappedKeyB64: wrappedKeyB64,
+            keyFingerprint: response.keyFingerprint ?? ""
+        )
+    }
+
+    public func openTotoHybridKey(
+        packageUUID: UUID,
+        security: TotoSecurityMetadata,
+        intent: String,
+        password: String?
+    ) async throws -> Data {
+        guard security.isHybridServerWrapped else {
+            throw TotoError(.unsupportedFeature, "encrypted .toto packages require hybrid server security")
+        }
+        let cleanPassword = password.flatMap { $0.isEmpty ? nil : $0 }
+        if security.requiresPassword && cleanPassword == nil {
+            throw PatchZipConverterError.cryptoFailed(
+                AppLanguage.current.text("converter.error.source_password_required_toto")
+            )
+        }
+        let envelopeJSON = try security.toEnvelopeJSON(packageID: packageUUID.uuidString)
+        let res = await APIService.shared.convertHeader(
+            fileURL: nil,
+            mode: "toto_open",
+            password: cleanPassword,
+            token: LicenseManager.shared.authToken,
+            hwid: LicenseManager.shared.deviceIdentifier,
+            intent: intent,
+            packageId: packageUUID.uuidString.lowercased(),
+            envelopeJSON: envelopeJSON
+        )
+        let response: ConvertHeaderResponse
+        switch res {
+        case .success(let okResp):
+            response = okResp
+        case .failure(let error):
+            let msg = error.localizedDescription
+            let low = msg.lowercased()
+            if low.contains("mật khẩu") || low.contains("password") || low.contains("không đúng") || low.contains("khóa") {
+                throw PatchZipConverterError.cryptoFailed(msg)
+            }
+            throw PatchZipConverterError.ioFailure(
+                AppLanguage.current.text("error.patch_converter.server_header_error", msg)
+            )
+        }
+        guard let keyB64 = response.contentKeyB64,
+              let keyData = Data(base64Encoded: keyB64),
+              keyData.count == 32 else {
+            throw PatchZipConverterError.cryptoFailed(
+                response.note ?? AppLanguage.current.text("error.patch_converter.missing_content_key")
+            )
+        }
+        return keyData
+    }
+
+    public func verifyTotoExtractAccessOnServer() async throws {
+        switch await APIService.shared.convertHeader(
+            fileURL: nil,
+            mode: "toto_extract_check",
+            password: nil,
+            token: LicenseManager.shared.authToken,
+            hwid: LicenseManager.shared.deviceIdentifier
+        ) {
+        case .success:
+            return
+        case .failure(let error):
+            throw PatchZipConverterError.ioFailure(
+                AppLanguage.current.text("error.patch_converter.server_header_error", error.localizedDescription)
+            )
+        }
+    }
+
     // MARK: - .toto Two-Way Conversion
 
     public func convertZipToToto(
         zipURL: URL,
         destinationTotoURL: URL,
         sourcePassword: String? = nil,
+        outputPassword: String? = nil,
         customName: String? = nil,
         customAuthor: String? = nil,
         bundleIDs: [String]? = nil,
+        encryptionContext: TotoPackageWriter.EncryptionContext? = nil,
         progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
     ) async throws {
         try Task.checkCancellation()
@@ -824,9 +937,14 @@ public final class PatchZipConverter {
         let resolvedName = customName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             ? customName!.trimmingCharacters(in: .whitespacesAndNewlines)
             : (inspectInfo?.suggestedName ?? zipURL.deletingPathExtension().lastPathComponent)
-        let resolvedAuthor = customAuthor?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-            ? customAuthor!.trimmingCharacters(in: .whitespacesAndNewlines)
-            : "Totorox"
+        let resolvedAuthor = "Totorox"
+        let cleanOutputPwd = outputPassword.flatMap { $0.isEmpty ? nil : $0 }
+        let resolvedEncryption: TotoPackageWriter.EncryptionContext
+        if let providedEnc = encryptionContext {
+            resolvedEncryption = providedEnc
+        } else {
+            resolvedEncryption = try await sealTotoHybridKey(password: cleanOutputPwd)
+        }
 
         let detectedBundle: String = {
             if let explicit = bundleIDs?.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0 != "*" }) {
@@ -853,7 +971,8 @@ public final class PatchZipConverter {
                 installMode: .mergeOverwrite,
                 backupBeforeWrite: true,
                 minAppVersion: detectedVersion,
-                appKind: Self.isAovBundleID(detectedBundle) ? "aov" : nil
+                appKind: Self.isAovBundleID(detectedBundle) ? "aov" : nil,
+                encryption: resolvedEncryption
             ),
             fileManager: fileManager
         )
@@ -898,6 +1017,7 @@ public final class PatchZipConverter {
         patchURL: URL,
         destinationTotoURL: URL,
         sourcePassword: String? = nil,
+        outputPassword: String? = nil,
         customName: String? = nil,
         customAuthor: String? = nil,
         progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
@@ -939,8 +1059,9 @@ public final class PatchZipConverter {
             zipURL: tmpZipURL,
             destinationTotoURL: destinationTotoURL,
             sourcePassword: nil,
+            outputPassword: outputPassword,
             customName: resolvedName,
-            customAuthor: resolvedAuthor,
+            customAuthor: "Totorox",
             bundleIDs: projectMeta?.bundleIdentifiers
         ) { stage, frac in
             progressHandler?(stage, 0.55 + frac * 0.45)
@@ -950,6 +1071,7 @@ public final class PatchZipConverter {
     public func convertTotoToZip(
         totoURL: URL,
         destinationZipURL: URL,
+        sourcePassword: String? = nil,
         outputPassword: String? = nil,
         progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
     ) async throws {
@@ -969,7 +1091,26 @@ public final class PatchZipConverter {
         defer { try? fileManager.removeItem(at: workDir) }
 
         let stagingDir = workDir.appendingPathComponent("extracted", isDirectory: true)
-        let reader = try TotoReader.open(url: totoURL)
+        let probeReader = try TotoReader.open(url: totoURL)
+        let isEncrypted = probeReader.header.isEncrypted
+        let pkgUUID = probeReader.header.packageUUIDValue
+        let secMeta = probeReader.manifest.security
+        probeReader.close()
+
+        let resolvedKey: Data?
+        if isEncrypted {
+            resolvedKey = try await openTotoHybridKey(
+                packageUUID: pkgUUID,
+                security: secMeta,
+                intent: "extract",
+                password: sourcePassword
+            )
+        } else {
+            try await verifyTotoExtractAccessOnServer()
+            resolvedKey = nil
+        }
+
+        let reader = try TotoReader.open(url: totoURL, key: resolvedKey)
         let manifest = reader.manifest
         let entries = reader.entries
 
@@ -1018,6 +1159,7 @@ public final class PatchZipConverter {
     public func convertTotoToPatch(
         totoURL: URL,
         destinationPatchURL: URL,
+        sourcePassword: String? = nil,
         password: String? = nil,
         customProjectName: String? = nil,
         progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
@@ -1037,6 +1179,7 @@ public final class PatchZipConverter {
         try await convertTotoToZip(
             totoURL: totoURL,
             destinationZipURL: tmpZipURL,
+            sourcePassword: sourcePassword,
             outputPassword: nil
         ) { stage, frac in
             progressHandler?(stage, frac * 0.50)

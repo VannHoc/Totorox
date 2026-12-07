@@ -135,6 +135,19 @@ public struct TotoHeader: Equatable, Sendable {
 
     public var isEncrypted: Bool { (flags & TotoConstants.flagEncrypted) != 0 }
     public var isSigned: Bool { (flags & TotoConstants.flagSigned) != 0 }
+
+    public var packageUUIDValue: UUID {
+        guard packageUUID.count == 16 else { return UUID() }
+        return packageUUID.withUnsafeBytes { raw -> UUID in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            return UUID(uuid: (
+                bytes[0], bytes[1], bytes[2], bytes[3],
+                bytes[4], bytes[5], bytes[6], bytes[7],
+                bytes[8], bytes[9], bytes[10], bytes[11],
+                bytes[12], bytes[13], bytes[14], bytes[15]
+            ))
+        }
+    }
 }
 
 public struct TotoMeta: Equatable, Sendable {
@@ -153,12 +166,76 @@ public struct TotoTarget: Equatable, Sendable {
     public let minAppVersion: String?
 }
 
+public struct TotoSecurityMetadata: Equatable, Sendable {
+    public let cipher: String
+    public let keyMode: String?
+    public let requiresPassword: Bool
+    public let kdfSaltB64: String?
+    public let kdfIterations: Int?
+    public let serverWrappedKeyB64: String?
+    public let keyFingerprint: String?
+
+    public init(
+        cipher: String,
+        keyMode: String? = nil,
+        requiresPassword: Bool = false,
+        kdfSaltB64: String? = nil,
+        kdfIterations: Int? = nil,
+        serverWrappedKeyB64: String? = nil,
+        keyFingerprint: String? = nil
+    ) {
+        self.cipher = cipher
+        self.keyMode = keyMode
+        self.requiresPassword = requiresPassword
+        self.kdfSaltB64 = kdfSaltB64
+        self.kdfIterations = kdfIterations
+        self.serverWrappedKeyB64 = serverWrappedKeyB64
+        self.keyFingerprint = keyFingerprint
+    }
+
+    public var isHybridServerWrapped: Bool {
+        keyMode == "toto-hybrid-a-v1" && (serverWrappedKeyB64?.isEmpty == false)
+    }
+
+    public func toEnvelopeJSON(packageID: String) throws -> String {
+        var obj: [String: Any] = [
+            "package_id": packageID.lowercased(),
+            "cipher": cipher,
+            "requires_password": requiresPassword,
+        ]
+        if let km = keyMode, !km.isEmpty { obj["key_mode"] = km }
+        if let swk = serverWrappedKeyB64, !swk.isEmpty { obj["server_wrapped_key_b64"] = swk }
+        if let salt = kdfSaltB64, !salt.isEmpty { obj["kdf_salt_b64"] = salt }
+        if let iter = kdfIterations { obj["kdf_iterations"] = iter }
+        if let fp = keyFingerprint, !fp.isEmpty { obj["key_fingerprint"] = fp }
+        let data = try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys, .withoutEscapingSlashes])
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+}
+
 public struct TotoManifest: Equatable, Sendable {
     public let format: String
     public let version: Int
     public let meta: TotoMeta
     public let target: TotoTarget
     public let cipher: String
+    public let security: TotoSecurityMetadata
+
+    public init(
+        format: String,
+        version: Int,
+        meta: TotoMeta,
+        target: TotoTarget,
+        cipher: String,
+        security: TotoSecurityMetadata? = nil
+    ) {
+        self.format = format
+        self.version = version
+        self.meta = meta
+        self.target = target
+        self.cipher = cipher
+        self.security = security ?? TotoSecurityMetadata(cipher: cipher)
+    }
 }
 
 public struct TotoEntry: Equatable, Sendable {
@@ -629,6 +706,23 @@ public enum TotoPrimitives {
             throw TotoError(.authFailed, "chunk \(chunkIndex) failed authentication")
         }
     }
+
+    public static func encryptChunk(
+        chunkKey: SymmetricKey,
+        noncePrefix: Data,
+        packageUUID: Data,
+        chunkIndex: UInt64,
+        isLast: Bool,
+        plaintext: Data
+    ) throws -> Data {
+        let nonceData = chunkNonce(noncePrefix: noncePrefix, chunkIndex: chunkIndex)
+        guard let nonce = try? AES.GCM.Nonce(data: nonceData) else {
+            throw TotoError(.authFailed, "invalid GCM nonce for chunk \(chunkIndex)")
+        }
+        let aad = chunkAAD(packageUUID: packageUUID, chunkIndex: chunkIndex, isLast: isLast)
+        let box = try AES.GCM.seal(plaintext, using: chunkKey, nonce: nonce, authenticating: aad)
+        return Data(box.ciphertext) + Data(box.tag)
+    }
 }
 
 // MARK: - Path & Metadata Validation
@@ -948,6 +1042,40 @@ public enum TotoValidator {
             throw TotoError(.badManifest, "security.cipher does not match ENCRYPTED flag")
         }
 
+        let keyMode: String? = {
+            if case .string(let s) = sObj["key_mode"] { return s }
+            return nil
+        }()
+        let requiresPassword: Bool = {
+            if case .bool(let b) = sObj["requires_password"] { return b }
+            return false
+        }()
+        let kdfSaltB64: String? = {
+            if case .string(let s) = sObj["kdf_salt_b64"] { return s }
+            return nil
+        }()
+        let kdfIterations: Int? = {
+            if case .int(let n) = sObj["kdf_iterations"] { return Int(n) }
+            return nil
+        }()
+        let serverWrappedKeyB64: String? = {
+            if case .string(let s) = sObj["server_wrapped_key_b64"] { return s }
+            return nil
+        }()
+        let keyFingerprint: String? = {
+            if case .string(let s) = sObj["key_fingerprint"] { return s }
+            return nil
+        }()
+        let secMeta = TotoSecurityMetadata(
+            cipher: cipher,
+            keyMode: keyMode,
+            requiresPassword: requiresPassword,
+            kdfSaltB64: kdfSaltB64,
+            kdfIterations: kdfIterations,
+            serverWrappedKeyB64: serverWrappedKeyB64,
+            keyFingerprint: keyFingerprint
+        )
+
         return TotoManifest(
             format: "toto",
             version: Int(ver),
@@ -960,7 +1088,8 @@ public enum TotoValidator {
                 backupBeforeWrite: backupBeforeWrite,
                 minAppVersion: minAppVersion
             ),
-            cipher: cipher
+            cipher: cipher,
+            security: secMeta
         )
     }
 
@@ -1418,6 +1547,37 @@ public final class TotoReader {
 // MARK: - Streaming Writer (v1 Plain / Unsigned On-Device)
 
 public final class TotoPackageWriter {
+    public struct EncryptionContext: Sendable {
+        public let packageUUID: UUID
+        public let contentKey: Data
+        public let keyMode: String
+        public let requiresPassword: Bool
+        public let kdfSaltB64: String?
+        public let kdfIterations: Int?
+        public let serverWrappedKeyB64: String
+        public let keyFingerprint: String
+
+        public init(
+            packageUUID: UUID,
+            contentKey: Data,
+            keyMode: String = "toto-hybrid-a-v1",
+            requiresPassword: Bool,
+            kdfSaltB64: String? = nil,
+            kdfIterations: Int? = nil,
+            serverWrappedKeyB64: String,
+            keyFingerprint: String
+        ) {
+            self.packageUUID = packageUUID
+            self.contentKey = contentKey
+            self.keyMode = keyMode
+            self.requiresPassword = requiresPassword
+            self.kdfSaltB64 = kdfSaltB64
+            self.kdfIterations = kdfIterations
+            self.serverWrappedKeyB64 = serverWrappedKeyB64
+            self.keyFingerprint = keyFingerprint
+        }
+    }
+
     public struct Options: Sendable {
         public let name: String
         public let author: String
@@ -1430,6 +1590,7 @@ public final class TotoPackageWriter {
         public let appKind: String?
         public let createdAt: String?
         public let chunkSize: UInt32
+        public let encryption: EncryptionContext?
 
         public init(
             name: String,
@@ -1442,7 +1603,8 @@ public final class TotoPackageWriter {
             minAppVersion: String? = nil,
             appKind: String? = nil,
             createdAt: String? = nil,
-            chunkSize: UInt32 = TotoConstants.defaultChunkSize
+            chunkSize: UInt32 = TotoConstants.defaultChunkSize,
+            encryption: EncryptionContext? = nil
         ) {
             self.name = name
             self.author = author
@@ -1455,6 +1617,7 @@ public final class TotoPackageWriter {
             self.appKind = appKind
             self.createdAt = createdAt
             self.chunkSize = chunkSize
+            self.encryption = encryption
         }
     }
 
@@ -1721,12 +1884,59 @@ public final class TotoPackageWriter {
             targetDict["min_app_version"] = minVer
         }
 
+        let cs = UInt64(options.chunkSize)
+        let totalChunks: UInt64 = runningOffset == 0 ? 0 : (runningOffset + cs - 1) / cs
+
+        let pkgUUIDObj = options.encryption?.packageUUID ?? UUID()
+        let pkgUUID: Data = withUnsafeBytes(of: pkgUUIDObj.uuid) { Data($0) }
+
+        var noncePrefix = Data(count: TotoConstants.noncePrefixLength)
+        var flags: UInt16 = 0
+        var securityDict: [String: Any] = ["cipher": "none"]
+        let payloadStoredLen: UInt64
+        var chunkKey: SymmetricKey? = nil
+
+        if let enc = options.encryption {
+            guard enc.contentKey.count == 32 else {
+                throw TotoError(.badHeader, "encryption content key must be 32 bytes")
+            }
+            var npBytes = [UInt8](repeating: 0, count: TotoConstants.noncePrefixLength)
+            let rndStatus = SecRandomCopyBytes(kSecRandomDefault, npBytes.count, &npBytes)
+            guard rndStatus == errSecSuccess else {
+                throw TotoError(.authFailed, "failed to generate random nonce prefix")
+            }
+            noncePrefix = Data(npBytes)
+            flags = TotoConstants.flagEncrypted
+            payloadStoredLen = runningOffset + totalChunks * UInt64(TotoConstants.tagLength)
+            chunkKey = TotoPrimitives.deriveChunkKey(masterKey: enc.contentKey, packageUUID: pkgUUID)
+
+            var encSec: [String: Any] = [
+                "cipher": "aes-256-gcm-chunked",
+                "nonce_prefix_b64": noncePrefix.base64EncodedString(),
+                "chunk_size": options.chunkSize,
+                "chunk_count": totalChunks,
+                "key_mode": enc.keyMode,
+                "requires_password": enc.requiresPassword,
+                "server_wrapped_key_b64": enc.serverWrappedKeyB64,
+                "key_fingerprint": enc.keyFingerprint,
+            ]
+            if let salt = enc.kdfSaltB64, !salt.isEmpty {
+                encSec["kdf_salt_b64"] = salt
+            }
+            if let iter = enc.kdfIterations {
+                encSec["kdf_iterations"] = iter
+            }
+            securityDict = encSec
+        } else {
+            payloadStoredLen = runningOffset
+        }
+
         let manifestDict: [String: Any] = [
             "format": "toto",
             "version": 1,
             "meta": metaDict,
             "target": targetDict,
-            "security": ["cipher": "none"],
+            "security": securityDict,
         ]
         let manifestData = try JSONSerialization.data(
             withJSONObject: manifestDict,
@@ -1741,15 +1951,15 @@ public final class TotoPackageWriter {
             header: TotoHeader(
                 formatVersion: 1,
                 minReaderVersion: 1,
-                flags: 0,
+                flags: flags,
                 reserved: 0,
-                packageUUID: Data(count: 16),
+                packageUUID: pkgUUID,
                 chunkSize: options.chunkSize,
-                noncePrefix: Data(count: 4),
-                totalChunks: 0,
+                noncePrefix: noncePrefix,
+                totalChunks: totalChunks,
                 manifestLen: UInt32(manifestData.count),
                 tocLen: 1,
-                payloadStoredLen: 0,
+                payloadStoredLen: payloadStoredLen,
                 headerCRC64: 0
             )
         )
@@ -1774,24 +1984,20 @@ public final class TotoPackageWriter {
             throw TotoError(.limitExceeded, "TOC exceeds max length")
         }
 
-        let cs = UInt64(options.chunkSize)
-        let totalChunks: UInt64 = runningOffset == 0 ? 0 : (runningOffset + cs - 1) / cs
-        let pkgUUID: Data = withUnsafeBytes(of: UUID().uuid) { Data($0) }
-
         var headerPrefix = Data()
         headerPrefix.reserveCapacity(TotoConstants.headerLength)
         headerPrefix.append(TotoConstants.magic)
         headerPrefix.appendUInt16LE(TotoConstants.formatVersion)
         headerPrefix.appendUInt16LE(TotoConstants.readerVersion)
-        headerPrefix.appendUInt16LE(0) // unsigned, unencrypted
+        headerPrefix.appendUInt16LE(flags)
         headerPrefix.appendUInt16LE(0) // reserved
         headerPrefix.append(pkgUUID)
         headerPrefix.appendUInt32LE(options.chunkSize)
-        headerPrefix.append(Data(count: 4)) // zero nonce prefix when unencrypted
+        headerPrefix.append(noncePrefix)
         headerPrefix.appendUInt64LE(totalChunks)
         headerPrefix.appendUInt32LE(UInt32(manifestData.count))
         headerPrefix.appendUInt32LE(UInt32(tocData.count))
-        headerPrefix.appendUInt64LE(runningOffset)
+        headerPrefix.appendUInt64LE(payloadStoredLen)
         let crc64 = TotoPrimitives.crc64WE(headerPrefix)
         var fullHeader = headerPrefix
         fullHeader.appendUInt64LE(crc64)
@@ -1819,10 +2025,36 @@ public final class TotoPackageWriter {
             if runningOffset > 0 {
                 let spoolRead = try FileHandle(forReadingFrom: spoolURL)
                 defer { try? spoolRead.close() }
-                while true {
-                    let chunk = try spoolRead.read(upToCount: 1024 * 1024) ?? Data()
-                    if chunk.isEmpty { break }
-                    try finalHandle.write(contentsOf: chunk)
+                if let activeChunkKey = chunkKey {
+                    for chunkIdx in 0..<totalChunks {
+                        let offsetInStream = chunkIdx * cs
+                        let plainLen = Int(min(cs, runningOffset - offsetInStream))
+                        var plainChunk = Data()
+                        plainChunk.reserveCapacity(plainLen)
+                        while plainChunk.count < plainLen {
+                            let part = try spoolRead.read(upToCount: plainLen - plainChunk.count) ?? Data()
+                            if part.isEmpty { break }
+                            plainChunk.append(part)
+                        }
+                        guard plainChunk.count == plainLen else {
+                            throw TotoError(.sizeMismatch, "spool truncated while encrypting chunk \(chunkIdx)")
+                        }
+                        let encryptedBlob = try TotoPrimitives.encryptChunk(
+                            chunkKey: activeChunkKey,
+                            noncePrefix: noncePrefix,
+                            packageUUID: pkgUUID,
+                            chunkIndex: chunkIdx,
+                            isLast: (chunkIdx + 1) == totalChunks,
+                            plaintext: plainChunk
+                        )
+                        try finalHandle.write(contentsOf: encryptedBlob)
+                    }
+                } else {
+                    while true {
+                        let chunk = try spoolRead.read(upToCount: 1024 * 1024) ?? Data()
+                        if chunk.isEmpty { break }
+                        try finalHandle.write(contentsOf: chunk)
+                    }
                 }
             }
             try finalHandle.synchronize()

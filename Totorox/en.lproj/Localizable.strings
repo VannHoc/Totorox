@@ -271,6 +271,11 @@
 "converter.label.output_password" = "Output File Password (Optional)";
 "converter.placeholder.output_password_3105" = "Set password to lock .3105 (leave blank for none)";
 "converter.placeholder.output_password_zip" = "Set password to protect .zip (leave blank for none)";
+"converter.placeholder.output_password_toto" = "Set password to protect .toto (leave blank for none)";
+"converter.placeholder.source_password_toto" = "Enter password to unlock .toto";
+"converter.error.source_password_required_toto" = "This .toto file is password-protected. Please enter the password before converting.";
+"converter.toto_unlock.title" = "Unlock Golden .TOTO";
+"converter.toto_unlock.desc" = "Unlock converting .toto packages to .zip or .3105 forever (server-enforced verification).";
 "converter.button.start" = "Start Conversion";
 "converter.result.success" = "Conversion Succeeded!";
 "converter.button.share_output" = "Save / Share Output File";
@@ -343,6 +348,9 @@
 "merge.button.add_first" = "Select Mod Files (.zip / .toto)";
 "merge.button.add_more" = "Add More Mod Files";
 "merge.output_format.title" = "Output format:";
+"merge.output_format.locked_by_input" = "Follows input";
+"merge.error.mixed_formats" = "Cannot mix .zip and .toto files in one merge. Please pick files with the same format.";
+"merge.error.format_mismatch" = "Output format must match the input format (.zip → .zip, .toto → .toto).";
 "merge.button.importing" = "Loading mod files...";
 "merge.button.clear_all" = "Clear All";
 "merge.button.merging" = "Merging mod files...";
@@ -799,6 +807,15 @@
 "modstore.cart.total_label" = "Total";
 "modstore.cart.checkout_fmt" = "Buy %lld Mods (%@)";
 "modstore.purchased_badge" = "Owned";
+"modstore.tier.basic" = "Basic";
+"modstore.tier.price_fmt" = "Tier price: %@/skin";
+"modstore.tier.3s_unlocked" = "3S Skins: Unlocked";
+"modstore.tier.3s_locked" = "3S Skins: Locked";
+"modstore.tier.next_hint_fmt" = "Top up %@ more to reach %@";
+"modstore.tier.locked_3s_fmt" = "Your current tier (%@) cannot download %@ skins. Reach at least %@ total top-up to unlock.";
+"modstore.tier.locked_3s_generic" = "Your current tier (%@) cannot download %@ skins.";
+"modstore.tier.3s_badge" = "3S Tier Required";
+"modstore.tier.locked_action" = "3S Locked";
 "modstore.purchased.empty" = "No active purchased mods stored on your account. Purchased files are kept for 3 days.";
 "modstore.purchased.expires_days_hours" = "%lldd %lldh left";
 "modstore.purchased.expires_hours" = "%lldh left";

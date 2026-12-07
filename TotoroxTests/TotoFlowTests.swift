@@ -492,42 +492,175 @@ final class TotoFlowTests: XCTestCase {
         )
         try srcZipData.write(to: srcZipURL)
 
+        let testKey = Data(repeating: 0x4A, count: 32)
+        let testPkgUUID = UUID()
+        let mockEnc = TotoPackageWriter.EncryptionContext(
+            packageUUID: testPkgUUID,
+            contentKey: testKey,
+            keyMode: "toto-hybrid-a-v1",
+            requiresPassword: true,
+            kdfSaltB64: Data(repeating: 0x11, count: 16).base64EncodedString(),
+            kdfIterations: 100_000,
+            serverWrappedKeyB64: Data(repeating: 0x22, count: 48).base64EncodedString(),
+            keyFingerprint: SHA256.hash(data: testKey).map { String(format: "%02x", $0) }.joined()
+        )
+
         let totoURL = tmpDir.appendingPathComponent("Converted_Mod.toto")
         try await PatchZipConverter.shared.convertZipToToto(
             zipURL: srcZipURL,
             destinationTotoURL: totoURL,
             customName: "Nakroth Export Test",
-            customAuthor: "Totorox Author"
+            encryptionContext: mockEnc
         )
 
-        let reader = try TotoReader.open(url: totoURL)
-        XCTAssertEqual(reader.manifest.meta.name, "Nakroth Export Test")
-        XCTAssertEqual(reader.manifest.meta.author, "Totorox Author")
-        XCTAssertEqual(reader.manifest.target.minAppVersion, "1.64.1")
-        XCTAssertEqual(reader.manifest.meta.appKind, "aov")
-        XCTAssertEqual(reader.manifest.target.bundleIDs, ["com.garena.game.kgvn"])
-        XCTAssertTrue(reader.entries.contains { $0.path == "Resources/1.64.1/version.txt" })
-        XCTAssertTrue(reader.entries.contains { $0.path == "Resources/1.64.1/AssetBundle/custom_test.assetbundle" })
-        reader.close()
+        let probeReader = try TotoReader.open(url: totoURL)
+        XCTAssertTrue(probeReader.header.isEncrypted)
+        XCTAssertEqual(probeReader.manifest.meta.name, "Nakroth Export Test")
+        XCTAssertEqual(probeReader.manifest.meta.author, "Totorox")
+        XCTAssertEqual(probeReader.manifest.target.minAppVersion, "1.64.1")
+        XCTAssertEqual(probeReader.manifest.meta.appKind, "aov")
+        XCTAssertEqual(probeReader.manifest.target.bundleIDs, ["com.garena.game.kgvn"])
+        XCTAssertTrue(probeReader.manifest.security.isHybridServerWrapped)
+        XCTAssertTrue(probeReader.manifest.security.requiresPassword)
+        let summary = TotoPreviewModel.summary(from: probeReader)
+        XCTAssertTrue(summary.isSupportedForInstall)
+        XCTAssertTrue(summary.requiresPassword)
+        XCTAssertNil(summary.unsupportedMessage())
+        XCTAssertThrowsError(try probeReader.extract(to: tmpDir.appendingPathComponent("fail_no_key"))) { err in
+            XCTAssertEqual((err as? TotoError)?.errorCode, .keyRequired)
+        }
+        probeReader.close()
 
-        let roundTripZipURL = tmpDir.appendingPathComponent("RoundTrip.zip")
-        try await PatchZipConverter.shared.convertTotoToZip(
-            totoURL: totoURL,
-            destinationZipURL: roundTripZipURL
-        )
+        let unlockedReader = try TotoReader.open(url: totoURL, key: testKey)
+        let extractDir = tmpDir.appendingPathComponent("unlocked_extract")
+        let extracted = try unlockedReader.extract(to: extractDir)
+        unlockedReader.close()
+        XCTAssertEqual(extracted.files.count, 3)
+        XCTAssertEqual(try Data(contentsOf: extractDir.appendingPathComponent("Resources/1.64.1/version.txt")), versionBytes)
+        XCTAssertEqual(try Data(contentsOf: extractDir.appendingPathComponent("Resources/1.64.1/AssetBundle/custom_test.assetbundle")), bundleBytes)
 
-        let parsedRoundTrip = try PatchZipConverter.shared.parseZipArchive(Data(contentsOf: roundTripZipURL))
-        XCTAssertEqual(parsedRoundTrip["Resources/1.64.1/version.txt"], versionBytes)
-        XCTAssertEqual(parsedRoundTrip["Resources/1.64.1/AssetBundle/custom_test.assetbundle"], bundleBytes)
-        XCTAssertEqual(
-            parsedRoundTrip["Resources/1.64.1/Ages/Prefab_Characters/Prefab_Hero/CommonActions.pkg.bytes"],
-            pkgBytes
-        )
+        let wrongKey = Data(repeating: 0x99, count: 32)
+        let wrongReader = try TotoReader.open(url: totoURL, key: wrongKey)
+        XCTAssertThrowsError(try wrongReader.extract(to: tmpDir.appendingPathComponent("fail_wrong_key"))) { err in
+            XCTAssertEqual((err as? TotoError)?.errorCode, .authFailed)
+        }
+        wrongReader.close()
 
-        let materializedZipURL = try AovModMergerEngine.materializeTotoAsStoredZip(at: totoURL, into: tmpDir)
+        let materializedZipURL = try AovModMergerEngine.materializeTotoAsStoredZip(at: totoURL, into: tmpDir, key: testKey)
         let matHeaders = try PatchZipConverter.shared.readZipArchiveHeaders(from: materializedZipURL)
         XCTAssertEqual(matHeaders.count, 3)
         XCTAssertTrue(matHeaders.values.allSatisfy { $0.compressionMethod == 0 })
+    }
+
+    func testSameFormatMergeRejectionAndMembershipTierDecoding() async throws {
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("SameFormatMergeTest_\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        let zipURL = tmpDir.appendingPathComponent("modA.zip")
+        try PatchZipConverter.shared.buildZipArchive(
+            entries: [("Resources/1.64.1/version.txt", Data("1.64.1.14|1810130\n".utf8))],
+            compress: true
+        ).write(to: zipURL)
+
+        let totoURL = tmpDir.appendingPathComponent("modB.toto")
+        let tw = try TotoPackageWriter(
+            destinationURL: totoURL,
+            options: TotoPackageWriter.Options(name: "ModB", author: "Totorox", bundleIDs: ["com.garena.game.kgvn"])
+        )
+        try tw.add(path: "Resources/1.64.1/version.txt", data: Data("1.64.1.14|1810130\n".utf8))
+        _ = try tw.finish()
+
+        do {
+            _ = try await AovModMergerEngine.shared.mergeModArchives(
+                inputURLs: [zipURL, totoURL],
+                outputFormat: .zip
+            ) { _, _ in }
+            XCTFail("Expected mixed format merge to fail")
+        } catch {
+            // Expected mixed format rejection
+        }
+
+        do {
+            _ = try await AovModMergerEngine.shared.mergeModArchives(
+                inputURLs: [zipURL, zipURL],
+                outputFormat: .toto
+            ) { _, _ in }
+            XCTFail("Expected format mismatch to fail")
+        } catch {
+            // Expected zip -> toto mismatch rejection
+        }
+
+        let profileJSON = Data(
+            """
+            {
+              "id": 7,
+              "username": "vip_tester",
+              "expires_at": null,
+              "max_uses": 10,
+              "used_count": 0,
+              "remaining_uses": 10,
+              "has_active_plan": true,
+              "membership_tier": {
+                "tier_id": 1,
+                "tier_name": "Thành viên 20K",
+                "badge_color": "#64748B",
+                "total_topup_vnd": 20000,
+                "min_topup_vnd": 20000,
+                "mod_price_vnd": 700,
+                "allow_3s_skins": false,
+                "min_3s_topup_vnd": 30000,
+                "next_tier": {
+                  "id": 2,
+                  "name": "VIP 3S 30K",
+                  "min_topup_vnd": 30000,
+                  "mod_price_vnd": 500,
+                  "allow_3s_skins": true,
+                  "remaining_topup_vnd": 10000
+                }
+              }
+            }
+            """.utf8
+        )
+        let profile = try JSONDecoder().decode(UserProfile.self, from: profileJSON)
+        XCTAssertEqual(profile.membershipTier?.tierName, "Thành viên 20K")
+        XCTAssertEqual(profile.membershipTier?.modPriceVnd, 700)
+        XCTAssertEqual(profile.membershipTier?.allow3sSkins, false)
+        XCTAssertEqual(profile.membershipTier?.nextTier?.remainingTopupVnd, 10000)
+
+        let lockedModJSON = Data(
+            """
+            {
+              "id": 42,
+              "name": "Nakroth 3S",
+              "hero_name": "Nakroth",
+              "skin_name": "Thứ Nguyên",
+              "hero_id": 150,
+              "resource_version": "1.64.1",
+              "version": "1.64.1.14",
+              "category": "skin",
+              "frame_effect": "3s",
+              "price_vnd": 700,
+              "base_price_vnd": 500,
+              "requires_3s_tier": true,
+              "is_locked_by_tier": true,
+              "required_topup_vnd": 30000,
+              "is_purchased": false,
+              "skin_icon_url": null,
+              "hero_icon_url": null,
+              "file_name": "nak.zip",
+              "file_size": 1024,
+              "sha256": "abc",
+              "download_count": 1,
+              "created_at": 1700000000
+            }
+            """.utf8
+        )
+        let item = try JSONDecoder().decode(ModCatalogItem.self, from: lockedModJSON)
+        XCTAssertTrue(item.isTierLocked)
+        XCTAssertEqual(item.resolvedPriceVnd, 700)
+        XCTAssertEqual(item.requiredTopupVnd, 30000)
     }
 }
 

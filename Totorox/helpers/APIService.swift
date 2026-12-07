@@ -408,7 +408,10 @@ final class APIService {
         mode: String,
         password: String?,
         token: String,
-        hwid: String
+        hwid: String,
+        intent: String? = nil,
+        packageId: String? = nil,
+        envelopeJSON: String? = nil
     ) async -> Result<ConvertHeaderResponse, APIServiceError> {
         let path = ObfuscatedStrings.convertHeader
         do {
@@ -418,6 +421,15 @@ final class APIService {
             ]
             if !hwid.isEmpty {
                 fields["udid"] = hwid
+            }
+            if let intent, !intent.isEmpty {
+                fields["intent"] = intent
+            }
+            if let packageId, !packageId.isEmpty {
+                fields["package_id"] = packageId
+            }
+            if let envelopeJSON, !envelopeJSON.isEmpty {
+                fields["envelope_json"] = envelopeJSON
             }
             let body = try buildMultipartBody(
                 fields: fields,
@@ -460,6 +472,9 @@ final class APIService {
                 acceptedBytes: raw.acceptedBytes,
                 contentKeyB64: raw.contentKeyB64,
                 keyFingerprint: raw.keyFingerprint,
+                keyMode: raw.keyMode,
+                isPasswordProtected: raw.isPasswordProtected,
+                serverWrappedKeyB64: raw.serverWrappedKeyB64,
                 packageBytesB64: raw.packageBytesB64,
                 payloadBytesB64: raw.payloadBytesB64,
                 zipBytesB64: raw.zipBytesB64,
@@ -2044,6 +2059,47 @@ struct RedeemCodeRequest: Encodable, Equatable, Sendable {
     }
 }
 
+struct NextMembershipTierSummary: Codable, Equatable, Sendable {
+    let id: Int
+    let name: String
+    let minTopupVnd: Int
+    let modPriceVnd: Int?
+    let allow3sSkins: Bool
+    let remainingTopupVnd: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case minTopupVnd = "min_topup_vnd"
+        case modPriceVnd = "mod_price_vnd"
+        case allow3sSkins = "allow_3s_skins"
+        case remainingTopupVnd = "remaining_topup_vnd"
+    }
+}
+
+struct MembershipTierSummary: Codable, Equatable, Sendable {
+    let tierId: Int?
+    let tierName: String
+    let badgeColor: String
+    let totalTopupVnd: Int
+    let minTopupVnd: Int
+    let modPriceVnd: Int?
+    let allow3sSkins: Bool
+    let min3sTopupVnd: Int?
+    let nextTier: NextMembershipTierSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case tierId = "tier_id"
+        case tierName = "tier_name"
+        case badgeColor = "badge_color"
+        case totalTopupVnd = "total_topup_vnd"
+        case minTopupVnd = "min_topup_vnd"
+        case modPriceVnd = "mod_price_vnd"
+        case allow3sSkins = "allow_3s_skins"
+        case min3sTopupVnd = "min_3s_topup_vnd"
+        case nextTier = "next_tier"
+    }
+}
+
 struct UserProfile: Codable, Equatable, Sendable {
     let id: Int
     let username: String
@@ -2063,6 +2119,7 @@ struct UserProfile: Codable, Equatable, Sendable {
     let unlockedFeatures: [String]?
     let leaderboardAnonymous: Bool?
     let equippedFrameId: Int?
+    let membershipTier: MembershipTierSummary?
 
     init(
         id: Int,
@@ -2082,7 +2139,8 @@ struct UserProfile: Codable, Equatable, Sendable {
         balanceVnd: Int? = nil,
         unlockedFeatures: [String]? = nil,
         leaderboardAnonymous: Bool? = nil,
-        equippedFrameId: Int? = nil
+        equippedFrameId: Int? = nil,
+        membershipTier: MembershipTierSummary? = nil
     ) {
         self.id = id
         self.username = username
@@ -2102,6 +2160,7 @@ struct UserProfile: Codable, Equatable, Sendable {
         self.unlockedFeatures = unlockedFeatures
         self.leaderboardAnonymous = leaderboardAnonymous
         self.equippedFrameId = equippedFrameId
+        self.membershipTier = membershipTier
     }
 
     enum CodingKeys: String, CodingKey {
@@ -2120,6 +2179,7 @@ struct UserProfile: Codable, Equatable, Sendable {
         case unlockedFeatures = "unlocked_features"
         case leaderboardAnonymous = "leaderboard_anonymous"
         case equippedFrameId = "equipped_frame_id"
+        case membershipTier = "membership_tier"
     }
 
     var expiresDate: Date? {
@@ -2150,7 +2210,8 @@ struct UserProfile: Codable, Equatable, Sendable {
             balanceVnd: balanceVnd,
             unlockedFeatures: unlockedFeatures,
             leaderboardAnonymous: leaderboardAnonymous,
-            equippedFrameId: equippedFrameId
+            equippedFrameId: equippedFrameId,
+            membershipTier: membershipTier
         )
     }
 }
@@ -2298,6 +2359,9 @@ struct ConvertHeaderResponseBody: Decodable {
     let acceptedBytes: Int
     let contentKeyB64: String?
     let keyFingerprint: String?
+    let keyMode: String?
+    let isPasswordProtected: Bool?
+    let serverWrappedKeyB64: String?
     let packageBytesB64: String?
     let payloadBytesB64: String?
     let zipBytesB64: String?
@@ -2319,6 +2383,9 @@ struct ConvertHeaderResponseBody: Decodable {
         case acceptedBytes = "accepted_bytes"
         case contentKeyB64 = "content_key_b64"
         case keyFingerprint = "key_fingerprint"
+        case keyMode = "key_mode"
+        case isPasswordProtected = "is_password_protected"
+        case serverWrappedKeyB64 = "server_wrapped_key_b64"
         case packageBytesB64 = "package_bytes_b64"
         case payloadBytesB64 = "payload_bytes_b64"
         case zipBytesB64 = "zip_bytes_b64"
@@ -2342,6 +2409,9 @@ struct ConvertHeaderResponse {
     let acceptedBytes: Int
     let contentKeyB64: String?
     let keyFingerprint: String?
+    let keyMode: String?
+    let isPasswordProtected: Bool?
+    let serverWrappedKeyB64: String?
     let packageBytesB64: String?
     let payloadBytesB64: String?
     let zipBytesB64: String?
@@ -2530,6 +2600,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     let category: String
     var frameEffect: String? = nil
     var priceVnd: Int? = nil
+    var basePriceVnd: Int? = nil
+    var requires3sTier: Bool? = nil
+    var isLockedByTier: Bool? = nil
+    var requiredTopupVnd: Int? = nil
     var isPurchased: Bool? = nil
     var purchaseExpiresAt: Int? = nil
     var purchasedAt: Int? = nil
@@ -2552,6 +2626,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case category
         case frameEffect = "frame_effect"
         case priceVnd = "price_vnd"
+        case basePriceVnd = "base_price_vnd"
+        case requires3sTier = "requires_3s_tier"
+        case isLockedByTier = "is_locked_by_tier"
+        case requiredTopupVnd = "required_topup_vnd"
         case isPurchased = "is_purchased"
         case purchaseExpiresAt = "purchase_expires_at"
         case purchasedAt = "purchased_at"
@@ -2562,6 +2640,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case sha256
         case downloadCount = "download_count"
         case createdAt = "created_at"
+    }
+
+    var isTierLocked: Bool {
+        isLockedByTier == true
     }
 
     var resolvedPriceVnd: Int {

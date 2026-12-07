@@ -51,6 +51,9 @@ struct MergeFileView: View {
     }
     @State private var selectedMods: [AovModSummary] = []
     @State private var modContentHashes: [URL: String] = [:]
+    @State private var inputPasswordsByURL: [URL: String] = [:]
+    @State private var outputPasswordText: String = ""
+    @State private var showOutputPassword: Bool = false
 
     @State private var activeSheet: ActiveMergeSheet? = nil
     @State private var isImportingMods: Bool = false
@@ -230,50 +233,89 @@ struct MergeFileView: View {
             } else {
                 VStack(spacing: 8) {
                     ForEach(Array(selectedMods.enumerated()), id: \.element.id) { index, mod in
-                        HStack(spacing: 10) {
-                            Text("\(index + 1)")
-                                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.white)
-                                .frame(width: 24, height: 24)
-                                .background(mergePalette.primaryButtonGradient)
-                                .clipShape(Circle())
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 10) {
+                                Text("\(index + 1)")
+                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 24, height: 24)
+                                    .background(mergePalette.primaryButtonGradient)
+                                    .clipShape(Circle())
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(mod.fileName)
-                                    .font(.system(size: 13.5, weight: .bold))
-                                    .foregroundStyle(cardTextPrimary)
-                                    .lineLimit(1)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(mod.fileName)
+                                            .font(.system(size: 13.5, weight: .bold))
+                                            .foregroundStyle(cardTextPrimary)
+                                            .lineLimit(1)
 
-                                HStack(spacing: 6) {
-                                    Text(mod.heroBadgeText)
-                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(mergeAccent)
+                                        if mod.requiresPassword {
+                                            Image(systemName: "lock.fill")
+                                                .font(.system(size: 10.5, weight: .bold))
+                                                .foregroundStyle(Color.orange)
+                                        }
+                                    }
 
-                                    if let ver = mod.resourceVersion {
-                                        Text("• v\(ver)")
+                                    HStack(spacing: 6) {
+                                        Text(mod.heroBadgeText)
+                                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(mergeAccent)
+
+                                        if let ver = mod.resourceVersion {
+                                            Text("• v\(ver)")
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(cardTextSecondary)
+                                        }
+
+                                        Text("• \(ByteCountFormatter.string(fromByteCount: mod.fileSize, countStyle: .file))")
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(cardTextSecondary)
                                     }
-
-                                    Text("• \(ByteCountFormatter.string(fromByteCount: mod.fileSize, countStyle: .file))")
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(cardTextSecondary)
                                 }
+
+                                Spacer()
+
+                                Button {
+                                    TotoroxHaptics.lightTap()
+                                    removeMod(mod)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 18))
+                                        .foregroundStyle(cardTextSecondary.opacity(0.65))
+                                        .frame(width: 36, height: 36)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isMerging || isImportingMods)
                             }
 
-                            Spacer()
-
-                            Button {
-                                TotoroxHaptics.lightTap()
-                                removeMod(mod)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 18))
-                                    .foregroundStyle(cardTextSecondary.opacity(0.65))
-                                    .frame(width: 36, height: 36)
+                            if mod.requiresPassword {
+                                SecureField(
+                                    "",
+                                    text: Binding(
+                                        get: { inputPasswordsByURL[mod.url] ?? "" },
+                                        set: { inputPasswordsByURL[mod.url] = $0 }
+                                    ),
+                                    prompt: Text(language.text("converter.placeholder.source_password_toto"))
+                                        .foregroundColor(cardTextSecondary)
+                                )
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(cardTextPrimary)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled(true)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .background(TotoroxTheme.searchBackground)
+                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .stroke(
+                                            (inputPasswordsByURL[mod.url] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                                ? Color.orange.opacity(0.65)
+                                                : Color.clear,
+                                            lineWidth: 1
+                                        )
+                                )
                             }
-                            .buttonStyle(.plain)
-                            .disabled(isMerging || isImportingMods)
                         }
                         .padding(10)
                         .background(cardInnerSurface)
@@ -349,6 +391,7 @@ struct MergeFileView: View {
     // MARK: - Card 3: Nút Gộp & Tiến trình
 
     private var mergeActionCard: some View {
+        let effectiveFormat: AovMergeOutputFormat = selectedMods.first?.sourceFormat ?? outputFormat
         VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Text(language.text("merge.output_format.title"))
@@ -357,34 +400,77 @@ struct MergeFileView: View {
 
                 Spacer(minLength: 4)
 
-                ForEach(AovMergeOutputFormat.allCases) { fmt in
-                    let isSelected = (outputFormat == fmt)
-                    Button {
-                        TotoroxHaptics.lightTap()
-                        outputFormat = fmt
-                    } label: {
-                        Text(fmt.badgeTitle)
-                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(isSelected ? .white : cardTextPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background {
-                                if isSelected {
-                                    mergePalette.primaryButtonGradient
-                                } else {
-                                    cardInnerSurface
-                                }
-                            }
-                            .clipShape(Capsule())
-                            .overlay(
-                                Capsule().strokeBorder(
-                                    isSelected ? Color.clear : mergePalette.glassCardBorder(isDark: isDarkMode),
-                                    lineWidth: 0.8
-                                )
-                            )
+                HStack(spacing: 5) {
+                    Image(systemName: effectiveFormat == .toto ? "lock.shield.fill" : "doc.zipper")
+                        .font(.system(size: 11, weight: .bold))
+                    Text(effectiveFormat.badgeTitle)
+                        .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                    Text("(\(language.text("merge.output_format.locked_by_input")))")
+                        .font(.system(size: 10.5, weight: .medium))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(mergePalette.primaryButtonGradient)
+                .clipShape(Capsule())
+            }
+
+            if effectiveFormat == .toto {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(language.text("converter.label.output_password"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(cardTextSecondary)
+                        Spacer()
+                        Text("\(language.text("converter.label.toto_author")): Totorox")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(mergeAccent)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isMerging || isImportingMods)
+
+                    HStack(spacing: 8) {
+                        Image(systemName: outputPasswordText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "lock.open.fill" : "lock.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(cardTextSecondary)
+
+                        Group {
+                            if showOutputPassword {
+                                TextField(
+                                    "",
+                                    text: $outputPasswordText,
+                                    prompt: Text(language.text("converter.placeholder.output_password_toto"))
+                                        .foregroundColor(cardTextSecondary)
+                                )
+                            } else {
+                                SecureField(
+                                    "",
+                                    text: $outputPasswordText,
+                                    prompt: Text(language.text("converter.placeholder.output_password_toto"))
+                                        .foregroundColor(cardTextSecondary)
+                                )
+                            }
+                        }
+                        .font(.system(size: 13))
+                        .foregroundStyle(cardTextPrimary)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+
+                        Button {
+                            showOutputPassword.toggle()
+                        } label: {
+                            Image(systemName: showOutputPassword ? "eye.slash.fill" : "eye.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(cardTextSecondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
+                    .background(cardInnerSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(mergePalette.glassCardBorder(isDark: isDarkMode).opacity(0.85), lineWidth: 0.7)
+                    )
                 }
             }
 
@@ -400,7 +486,10 @@ struct MergeFileView: View {
                 )
             }
 
-            let canMerge = selectedMods.count >= 2 && !isMerging && !isImportingMods
+            let missingSourcePasswords = selectedMods.contains {
+                $0.requiresPassword && (inputPasswordsByURL[$0.url] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            let canMerge = selectedMods.count >= 2 && !missingSourcePasswords && !isMerging && !isImportingMods
             Button {
                 executeSmartMerge()
             } label: {
@@ -695,28 +784,45 @@ struct MergeFileView: View {
     private func removeMod(_ mod: AovModSummary) {
         selectedMods.removeAll { $0.id == mod.id }
         modContentHashes.removeValue(forKey: mod.url)
+        inputPasswordsByURL.removeValue(forKey: mod.url)
         Self.cleanupStagedDirectoryIfNeeded(for: mod.url)
         mergeResult = nil
+        if let first = selectedMods.first {
+            outputFormat = first.sourceFormat
+        } else {
+            outputFormat = .zip
+            outputPasswordText = ""
+        }
     }
 
     private func clearAllMods() {
         let removed = selectedMods
         selectedMods.removeAll()
         modContentHashes.removeAll()
+        inputPasswordsByURL.removeAll()
+        outputPasswordText = ""
+        outputFormat = .zip
         mergeResult = nil
         for mod in removed {
             Self.cleanupStagedDirectoryIfNeeded(for: mod.url)
         }
     }
 
-    private static func isZipArchiveFile(at url: URL) -> Bool {
+    private static func detectArchiveFormat(at url: URL) -> AovMergeOutputFormat? {
         if url.pathExtension.lowercased() == "3105" {
-            return false
+            return nil
         }
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard let magic = try? handle.read(upToCount: 4), magic.count == 4 else { return false }
-        return magic == Data([0x50, 0x4B, 0x03, 0x04]) || magic == Data([0x50, 0x4B, 0x05, 0x06])
+        guard let magic = try? handle.read(upToCount: 8), magic.count >= 4 else { return nil }
+        if magic.count >= TotoConstants.magic.count && magic.prefix(TotoConstants.magic.count) == TotoConstants.magic {
+            return .toto
+        }
+        let m4 = magic.prefix(4)
+        if m4 == Data([0x50, 0x4B, 0x03, 0x04]) || m4 == Data([0x50, 0x4B, 0x05, 0x06]) {
+            return .zip
+        }
+        return nil
     }
 
     private static func copyPickedFile(
@@ -817,18 +923,23 @@ struct MergeFileView: View {
                     }
                 }
                 if copyOK {
-                    guard Self.isZipArchiveFile(at: localCopy) else {
+                    guard let detectedFmt = Self.detectArchiveFormat(at: localCopy) else {
                         rejectedDetails.append("• \(activeLanguage.text("merge.error.not_valid_zip_entry", url.lastPathComponent))")
                         try? fm.removeItem(at: importDir)
                         continue
                     }
                     do {
-                        let resolvedURL = try AovModMergerEngine.unwrapNestedModArchiveIfNeeded(
-                            at: localCopy,
-                            into: importDir
-                        )
-                        if resolvedURL != localCopy {
-                            try? fm.removeItem(at: localCopy)
+                        let resolvedURL: URL
+                        if detectedFmt == .zip {
+                            resolvedURL = try AovModMergerEngine.unwrapNestedModArchiveIfNeeded(
+                                at: localCopy,
+                                into: importDir
+                            )
+                            if resolvedURL != localCopy {
+                                try? fm.removeItem(at: localCopy)
+                            }
+                        } else {
+                            resolvedURL = localCopy
                         }
                         let summary = try AovModMergerEngine.shared.inspectModArchive(at: resolvedURL)
                         let hash = Self.sha256Hex(forFileAt: resolvedURL)
@@ -847,8 +958,14 @@ struct MergeFileView: View {
                 self.isImportingMods = false
                 self.importProgressText = ""
                 var addedHashes = Set(self.modContentHashes.values)
+                var expectedBatchFormat: AovMergeOutputFormat? = self.selectedMods.first?.sourceFormat
                 var feedbackDetails = rejectedDetails
                 for item in newlyInspected {
+                    if let expected = expectedBatchFormat, item.summary.sourceFormat != expected {
+                        Self.cleanupStagedDirectoryIfNeeded(for: item.summary.url)
+                        feedbackDetails.append("• \(item.summary.fileName): \(activeLanguage.text("merge.error.mixed_formats"))")
+                        continue
+                    }
                     let isDuplicate: Bool
                     if let h = item.sha256 {
                         isDuplicate = addedHashes.contains(h)
@@ -862,12 +979,18 @@ struct MergeFileView: View {
                         Self.cleanupStagedDirectoryIfNeeded(for: item.summary.url)
                         feedbackDetails.append("• \(activeLanguage.text("merge.error.duplicate_mod", item.summary.fileName))")
                     } else {
+                        if expectedBatchFormat == nil {
+                            expectedBatchFormat = item.summary.sourceFormat
+                        }
                         self.selectedMods.append(item.summary)
                         if let h = item.sha256 {
                             self.modContentHashes[item.summary.url] = h
                             addedHashes.insert(h)
                         }
                     }
+                }
+                if let firstFmt = self.selectedMods.first?.sourceFormat {
+                    self.outputFormat = firstFmt
                 }
                 if !feedbackDetails.isEmpty {
                     let msg = self.language.text(
@@ -888,7 +1011,10 @@ struct MergeFileView: View {
     private func executeSmartMerge() {
         let urls = selectedMods.map(\.url)
         guard urls.count >= 2 else { return }
-        let selectedFormat = outputFormat
+        let selectedFormat = selectedMods.first?.sourceFormat ?? outputFormat
+        let capturedPasswords = inputPasswordsByURL
+        let trimmedOutPwd = outputPasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let outPwd = (selectedFormat == .toto && !trimmedOutPwd.isEmpty) ? trimmedOutPwd : nil
 
         let activeLanguage = language
         loadPersistedHistory()
@@ -907,6 +1033,9 @@ struct MergeFileView: View {
                 let res = try await AovModMergerEngine.shared.mergeModArchives(
                     inputURLs: urls,
                     outputFormat: selectedFormat,
+                    totoAuthor: "Totorox",
+                    inputPasswordsByURL: capturedPasswords,
+                    outputPassword: outPwd,
                     gateID: verifiedGateID
                 ) { status, pct in
                     Task { @MainActor in

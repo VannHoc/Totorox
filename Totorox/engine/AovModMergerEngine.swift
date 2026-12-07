@@ -13,6 +13,9 @@ public struct AovModSummary: Identifiable, Equatable, Sendable {
     public let heroIDs: [Int]
     public let skinIDs: [Int]
     public let resourceVersion: String?
+    public let sourceFormat: AovMergeOutputFormat
+    public let isEncryptedPackage: Bool
+    public let requiresPassword: Bool
 
     public init(
         id: UUID = UUID(),
@@ -23,7 +26,10 @@ public struct AovModSummary: Identifiable, Equatable, Sendable {
         skinID: Int?,
         resourceVersion: String?,
         heroIDs: [Int]? = nil,
-        skinIDs: [Int]? = nil
+        skinIDs: [Int]? = nil,
+        sourceFormat: AovMergeOutputFormat = .zip,
+        isEncryptedPackage: Bool = false,
+        requiresPassword: Bool = false
     ) {
         self.id = id
         self.url = url
@@ -36,6 +42,9 @@ public struct AovModSummary: Identifiable, Equatable, Sendable {
         self.heroID = heroID ?? resolvedHeroes.first
         self.skinID = skinID ?? resolvedSkins.first
         self.resourceVersion = resourceVersion
+        self.sourceFormat = sourceFormat
+        self.isEncryptedPackage = isEncryptedPackage
+        self.requiresPassword = requiresPassword
     }
 
     public var heroBadgeText: String {
@@ -157,7 +166,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 throw AovModMergerError.invalidArchive("\(url.lastPathComponent): \(error.localizedDescription)")
             }
             defer { reader.close() }
-            guard !reader.header.isEncrypted else {
+            guard !reader.header.isEncrypted || reader.manifest.security.isHybridServerWrapped else {
                 throw AovModMergerError.invalidArchive(
                     AppLanguage.current.text("merge.error.encrypted_zip", url.lastPathComponent)
                 )
@@ -175,7 +184,21 @@ public final class AovModMergerEngine: @unchecked Sendable {
                     AppLanguage.current.text("merge.error.empty_zip", url.lastPathComponent)
                 )
             }
-            let summary = Self.summary(url: url, fileSize: fileSize, entryNames: entryNames)
+            let baseSummary = Self.summary(url: url, fileSize: fileSize, entryNames: entryNames)
+            let summary = AovModSummary(
+                id: baseSummary.id,
+                url: baseSummary.url,
+                fileName: baseSummary.fileName,
+                fileSize: baseSummary.fileSize,
+                heroID: baseSummary.heroID,
+                skinID: baseSummary.skinID,
+                resourceVersion: baseSummary.resourceVersion,
+                heroIDs: baseSummary.heroIDs,
+                skinIDs: baseSummary.skinIDs,
+                sourceFormat: .toto,
+                isEncryptedPackage: reader.header.isEncrypted,
+                requiresPassword: reader.header.isEncrypted && reader.manifest.security.requiresPassword
+            )
             let fallbackVersion = summary.resourceVersion ?? "0.0.0"
             guard entryNames.contains(where: { Self.normalizeAovPath($0, fallbackVersion: fallbackVersion) != nil }) else {
                 throw AovModMergerError.missingResourceStructure(url.lastPathComponent)
@@ -239,15 +262,19 @@ public final class AovModMergerEngine: @unchecked Sendable {
     }
 
     /// Giải gói `.toto` thành tệp `.zip` (ZIP_STORED 256 KiB streaming) để nạp đồng nhất vào Merger / Updater.
-    public static func materializeTotoAsStoredZip(at totoURL: URL, into directory: URL) throws -> URL {
+    public static func materializeTotoAsStoredZip(
+        at totoURL: URL,
+        into directory: URL,
+        key: Data? = nil
+    ) throws -> URL {
         let fm = FileManager.default
         let hasScope = totoURL.startAccessingSecurityScopedResource()
         defer {
             if hasScope { totoURL.stopAccessingSecurityScopedResource() }
         }
 
-        let reader = try TotoReader.open(url: totoURL)
-        guard !reader.header.isEncrypted else {
+        let reader = try TotoReader.open(url: totoURL, key: key)
+        if reader.header.isEncrypted && (key == nil || key?.count != 32) {
             reader.close()
             throw AovModMergerError.invalidArchive(
                 AppLanguage.current.text("merge.error.encrypted_zip", totoURL.lastPathComponent)
@@ -404,6 +431,9 @@ public final class AovModMergerEngine: @unchecked Sendable {
         inputURLs: [URL],
         outputFormat: AovMergeOutputFormat = .zip,
         totoAuthor: String = "Totorox",
+        inputPasswordsByURL: [URL: String] = [:],
+        outputPassword: String? = nil,
+        encryptionContext: TotoPackageWriter.EncryptionContext? = nil,
         gateID: String? = nil,
         progress: @escaping @Sendable (String, Double) -> Void
     ) async throws -> AovMergeResult {
@@ -414,27 +444,78 @@ public final class AovModMergerEngine: @unchecked Sendable {
         // BƯỚC 1: Đọc nhanh danh mục Central Directory của tất cả các gói mod (< 5ms mỗi gói)
         progress(AppLanguage.current.text("merge.progress.reading_catalog"), 0.05)
 
+        var totoKeysByURL: [URL: Data] = [:]
+        var isTotoFlags: [Bool] = []
+        for url in inputURLs {
+            let isTotoInput: Bool = {
+                let hasScope = url.startAccessingSecurityScopedResource()
+                defer { if hasScope { url.stopAccessingSecurityScopedResource() } }
+                if url.pathExtension.lowercased() == "toto" { return true }
+                guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+                let m = (try? h.read(upToCount: 8)) ?? Data()
+                try? h.close()
+                return m == TotoConstants.magic
+            }()
+            isTotoFlags.append(isTotoInput)
+            if isTotoInput {
+                let hasScope = url.startAccessingSecurityScopedResource()
+                defer { if hasScope { url.stopAccessingSecurityScopedResource() } }
+                let probe = try TotoReader.open(url: url)
+                let isEnc = probe.header.isEncrypted
+                let pkgUUID = probe.header.packageUUIDValue
+                let secMeta = probe.manifest.security
+                probe.close()
+                if isEnc {
+                    let pw = inputPasswordsByURL[url]?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let resolvedKey = try await PatchZipConverter.shared.openTotoHybridKey(
+                        packageUUID: pkgUUID,
+                        security: secMeta,
+                        intent: "install",
+                        password: (pw?.isEmpty == false) ? pw : nil
+                    )
+                    totoKeysByURL[url] = resolvedKey
+                }
+            }
+        }
+
+        let allToto = isTotoFlags.allSatisfy { $0 }
+        let allZip = isTotoFlags.allSatisfy { !$0 }
+        guard allToto || allZip else {
+            throw AovModMergerError.invalidArchive(AppLanguage.current.text("merge.error.mixed_formats"))
+        }
+        let expectedOutputFormat: AovMergeOutputFormat = allToto ? .toto : .zip
+        guard outputFormat == expectedOutputFormat else {
+            throw AovModMergerError.invalidArchive(AppLanguage.current.text("merge.error.format_mismatch"))
+        }
+
+        let cleanOutputPwd = outputPassword?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedTotoEncryption: TotoPackageWriter.EncryptionContext?
+        if outputFormat == .toto {
+            if let providedEnc = encryptionContext {
+                resolvedTotoEncryption = providedEnc
+            } else {
+                resolvedTotoEncryption = try await PatchZipConverter.shared.sealTotoHybridKey(
+                    password: (cleanOutputPwd?.isEmpty == false) ? cleanOutputPwd : nil
+                )
+            }
+        } else {
+            resolvedTotoEncryption = nil
+        }
+
         let fmPrepare = FileManager.default
         let materializedDir = fmPrepare.temporaryDirectory
             .appendingPathComponent("TotoroxMergeInputs_\(UUID().uuidString)", isDirectory: true)
         try fmPrepare.createDirectory(at: materializedDir, withIntermediateDirectories: true)
         defer { try? fmPrepare.removeItem(at: materializedDir) }
 
+        let capturedTotoKeys = totoKeysByURL
         let preparedInputs: (effectiveURLs: [URL], modMetas: [ModMetadata]) = try await Task.detached(priority: .userInitiated) {
             var effURLs: [URL] = []
             var items: [ModMetadata] = []
-            for url in inputURLs {
-                let isTotoInput: Bool = {
-                    let hasScope = url.startAccessingSecurityScopedResource()
-                    defer { if hasScope { url.stopAccessingSecurityScopedResource() } }
-                    if url.pathExtension.lowercased() == "toto" { return true }
-                    guard let h = try? FileHandle(forReadingFrom: url) else { return false }
-                    let m = (try? h.read(upToCount: 8)) ?? Data()
-                    try? h.close()
-                    return m == TotoConstants.magic
-                }()
+            for (idx, url) in inputURLs.enumerated() {
+                let isTotoInput = isTotoFlags[idx]
                 let workingURL = isTotoInput
-                    ? try Self.materializeTotoAsStoredZip(at: url, into: materializedDir)
+                    ? try Self.materializeTotoAsStoredZip(at: url, into: materializedDir, key: capturedTotoKeys[url])
                     : url
                 let inspected = try Self.validatedHeadersAndSummary(at: workingURL)
                 let preservedSummary = isTotoInput
@@ -446,7 +527,8 @@ public final class AovModMergerEngine: @unchecked Sendable {
                         skinID: inspected.summary.skinID,
                         resourceVersion: inspected.summary.resourceVersion,
                         heroIDs: inspected.summary.heroIDs,
-                        skinIDs: inspected.summary.skinIDs
+                        skinIDs: inspected.summary.skinIDs,
+                        sourceFormat: .toto
                     )
                     : inspected.summary
                 effURLs.append(workingURL)
@@ -784,13 +866,14 @@ public final class AovModMergerEngine: @unchecked Sendable {
                     destinationURL: outURL,
                     options: TotoPackageWriter.Options(
                         name: packageTitle,
-                        author: totoAuthor,
+                        author: "Totorox",
                         bundleIDs: ["com.garena.game.kgvn"],
                         rootAnchor: .documents,
                         installMode: .mergeOverwrite,
                         backupBeforeWrite: true,
                         minAppVersion: targetVersion,
-                        appKind: "aov"
+                        appKind: "aov",
+                        encryption: resolvedTotoEncryption
                     )
                 )
                 : nil

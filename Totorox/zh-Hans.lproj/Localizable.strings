@@ -271,6 +271,11 @@
 "converter.label.output_password" = "输出文件密码（可选）";
 "converter.placeholder.output_password_3105" = "设置 .3105 加密密码（留空则不加密）";
 "converter.placeholder.output_password_zip" = "设置 .zip 压缩包密码（留空则不加密）";
+"converter.placeholder.output_password_toto" = "设置 .toto 加密密码（留空则不加密）";
+"converter.placeholder.source_password_toto" = "输入 .toto 解密密码";
+"converter.error.source_password_required_toto" = "源 .toto 文件已加密，转换前请输入密码。";
+"converter.toto_unlock.title" = "解锁黄金 .TOTO";
+"converter.toto_unlock.desc" = "永久解锁将 .toto 转换导出为 .zip 或 .3105（由服务器强制校验权限）。";
 "converter.button.start" = "开始转换";
 "converter.result.success" = "转换成功！";
 "converter.button.share_output" = "保存 / 分享输出文件";
@@ -343,6 +348,9 @@
 "merge.button.add_first" = "选择 Mod 文件 (.zip / .toto)";
 "merge.button.add_more" = "添加更多 Mod 文件";
 "merge.output_format.title" = "输出格式：";
+"merge.output_format.locked_by_input" = "与输入一致";
+"merge.error.mixed_formats" = "不能同时混合 .zip 和 .toto 文件进行合并，请使用同一种格式。";
+"merge.error.format_mismatch" = "输出格式必须与输入格式一致（.zip → .zip，.toto → .toto）。";
 "merge.button.importing" = "正在导入 Mod 文件...";
 "merge.button.clear_all" = "清空全部";
 "merge.button.merging" = "正在合并 Mod 文件...";
@@ -799,6 +807,15 @@
 "modstore.cart.total_label" = "合计";
 "modstore.cart.checkout_fmt" = "购买全部 %lld 个 (%@)";
 "modstore.purchased_badge" = "已购";
+"modstore.tier.basic" = "基础等级";
+"modstore.tier.price_fmt" = "等级价格：%@/款";
+"modstore.tier.3s_unlocked" = "3S 皮肤：已解锁";
+"modstore.tier.3s_locked" = "3S 皮肤：未解锁";
+"modstore.tier.next_hint_fmt" = "再充值 %@ 即可升级至 %@";
+"modstore.tier.locked_3s_fmt" = "当前等级（%@）暂不支持下载 %@ 皮肤，累计充值满 %@ 后即可解锁。";
+"modstore.tier.locked_3s_generic" = "当前等级（%@）暂不支持下载 %@ 皮肤。";
+"modstore.tier.3s_badge" = "需 3S 等级";
+"modstore.tier.locked_action" = "3S 受限";
 "modstore.purchased.empty" = "账号中暂无已购模组。购买的文件会在账号中保留 3 天。";
 "modstore.purchased.expires_days_hours" = "剩余 %lld 天 %lld 小时";
 "modstore.purchased.expires_hours" = "剩余 %lld 小时";
