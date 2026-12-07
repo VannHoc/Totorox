@@ -240,8 +240,7 @@
 "error.popup.ok" = "OK";
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
-"converter.header.title" = ".zip ⇄ .3105 ⇄ .toto 互转";
-"converter.header.subtitle" = "免费互转 .zip ⇄ .3105，解锁可将 .toto 导出为 .zip 或 .3105。";
+"converter.header.title" = "格式转换";
 "converter.label.source_format" = "源文件";
 "converter.label.target_format" = "输出为";
 "converter.dir.zip_to_patch" = ".zip ➔ .3105";
@@ -250,16 +249,16 @@
 "converter.badge.3105_source" = "源 .3105 文件";
 "converter.badge.toto_source" = "源 .toto 文件";
 "converter.button.change_file" = "更换文件";
-"converter.dropzone.pick_zip" = "选择要转换的 .zip 文件";
-"converter.dropzone.pick_3105" = "选择要转换的 .3105 文件";
-"converter.dropzone.pick_toto" = "选择要转换的 .toto 文件";
+"converter.dropzone.pick_zip" = "选择 .zip 文件";
+"converter.dropzone.pick_3105" = "选择 .3105 文件";
+"converter.dropzone.pick_toto" = "选择 .toto 文件";
 "converter.label.toto_author" = "作者名称 (.toto)";
 "converter.placeholder.toto_author" = "例如：Totorox";
-"converter.summary.toto_valid" = ".toto 文件包：%@ • 作者：%@ • %lld 个文件 • %@ • 目标：%@";
+"converter.summary.toto_valid" = ".toto 封装包：%@\n作者：%@ • %lld 个文件 • %@\n目标：%@";
 "converter.summary.toto_signed" = "已签名验证";
 "converter.summary.toto_unsigned" = "本地封装包";
 "converter.summary.toto_invalid" = "无法读取 .toto 文件包（%@）";
-"converter.dropzone.subtitle" = "支持自动检测密码并免费本地校验文件结构";
+"converter.dropzone.subtitle" = "自动检测密码与文件结构。";
 "converter.section.source_password" = "源文件解锁密码";
 "converter.badge.required" = "必填";
 "converter.placeholder.source_password_3105" = "请输入 .3105 解密密码";
@@ -267,15 +266,15 @@
 "converter.button.unlock_preview" = "解锁并查看包信息";
 "converter.section.output_config" = "输出设置";
 "converter.label.output_filename" = "输出文件名";
-"converter.placeholder.output_filename" = "例如：Skin_Mod_Pro";
+"converter.placeholder.output_filename" = "例如：Van Hoc deptrai";
 "converter.label.output_password" = "输出文件密码（可选）";
-"converter.placeholder.output_password_3105" = "设置 .3105 加密密码（留空则不加密）";
-"converter.placeholder.output_password_zip" = "设置 .zip 压缩包密码（留空则不加密）";
-"converter.placeholder.output_password_toto" = "设置 .toto 加密密码（留空则不加密）";
+"converter.placeholder.output_password_3105" = "设置 .3105 加密密码";
+"converter.placeholder.output_password_zip" = "设置 .zip 加密密码";
+"converter.placeholder.output_password_toto" = "设置 .toto 加密密码";
 "converter.placeholder.source_password_toto" = "输入 .toto 解密密码";
-"converter.error.source_password_required_toto" = "源 .toto 文件已加密，转换前请输入密码。";
+"converter.error.source_password_required_toto" = "请输入密码";
 "converter.toto_unlock.title" = "解锁黄金 .TOTO";
-"converter.toto_unlock.desc" = "永久解锁将 .toto 转换导出为 .zip 或 .3105（由服务器强制校验权限）。";
+"converter.toto_unlock.desc" = "解锁将 .toto 文件转换为 .zip 或 .3105";
 "converter.button.start" = "开始转换";
 "converter.result.success" = "转换成功！";
 "converter.button.share_output" = "保存 / 分享输出文件";

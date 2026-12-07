@@ -240,8 +240,7 @@
 "error.popup.ok" = "OK";
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
-"converter.header.title" = "Convert .zip ⇄ .3105 ⇄ .toto";
-"converter.header.subtitle" = "Convert freely between .zip ⇄ .3105, and unlock .toto ➔ .zip / .3105.";
+"converter.header.title" = "Format Converter";
 "converter.label.source_format" = "Source";
 "converter.label.target_format" = "Output";
 "converter.dir.zip_to_patch" = ".zip ➔ .3105";
@@ -250,16 +249,16 @@
 "converter.badge.3105_source" = "Source .3105";
 "converter.badge.toto_source" = "Source .toto";
 "converter.button.change_file" = "Change File";
-"converter.dropzone.pick_zip" = "Select a .zip archive to convert";
-"converter.dropzone.pick_3105" = "Select a .3105 package to convert";
-"converter.dropzone.pick_toto" = "Select a .toto package to convert";
+"converter.dropzone.pick_zip" = "Select .zip file";
+"converter.dropzone.pick_3105" = "Select .3105 file";
+"converter.dropzone.pick_toto" = "Select .toto file";
 "converter.label.toto_author" = "Author Name (.toto)";
 "converter.placeholder.toto_author" = "e.g. Totorox";
-"converter.summary.toto_valid" = "Package .toto: %@ • Author: %@ • %lld files • %@ • Target: %@";
+"converter.summary.toto_valid" = ".toto Package: %@\nAuthor: %@ • %lld files • %@\nTarget: %@";
 "converter.summary.toto_signed" = "Signed & Verified";
 "converter.summary.toto_unsigned" = "Local Package";
 "converter.summary.toto_invalid" = "Unable to read .toto package (%@)";
-"converter.dropzone.subtitle" = "Automatically detects encryption and inspects metadata locally";
+"converter.dropzone.subtitle" = "Automatically detects passwords and file structure.";
 "converter.section.source_password" = "Source Unlock Password";
 "converter.badge.required" = "Required";
 "converter.placeholder.source_password_3105" = "Enter .3105 decryption password";
@@ -267,15 +266,15 @@
 "converter.button.unlock_preview" = "Unlock & Inspect Metadata";
 "converter.section.output_config" = "Output Customization";
 "converter.label.output_filename" = "Output File Name";
-"converter.placeholder.output_filename" = "e.g. Skin_Mod_Pro";
+"converter.placeholder.output_filename" = "e.g. Van Hoc deptrai";
 "converter.label.output_password" = "Output File Password (Optional)";
-"converter.placeholder.output_password_3105" = "Set password to lock .3105 (leave blank for none)";
-"converter.placeholder.output_password_zip" = "Set password to protect .zip (leave blank for none)";
-"converter.placeholder.output_password_toto" = "Set password to protect .toto (leave blank for none)";
+"converter.placeholder.output_password_3105" = "Set password to lock .3105";
+"converter.placeholder.output_password_zip" = "Set password to lock .zip";
+"converter.placeholder.output_password_toto" = "Set password to lock .toto";
 "converter.placeholder.source_password_toto" = "Enter password to unlock .toto";
-"converter.error.source_password_required_toto" = "This .toto file is password-protected. Please enter the password before converting.";
+"converter.error.source_password_required_toto" = "Enter password";
 "converter.toto_unlock.title" = "Unlock Golden .TOTO";
-"converter.toto_unlock.desc" = "Unlock converting .toto packages to .zip or .3105 forever (server-enforced verification).";
+"converter.toto_unlock.desc" = "Unlock converting .toto files to .zip or .3105";
 "converter.button.start" = "Start Conversion";
 "converter.result.success" = "Conversion Succeeded!";
 "converter.button.share_output" = "Save / Share Output File";

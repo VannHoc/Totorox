@@ -128,17 +128,10 @@ struct PatchConverterView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 18) {
                     // Header description
-                    VStack(spacing: 4) {
-                        Text(language.text("converter.header.title"))
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .multilineTextAlignment(.center)
-
-                        Text(language.text("converter.header.subtitle"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-                            .multilineTextAlignment(.center)
-                    }
+                    Text(language.text("converter.header.title"))
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .multilineTextAlignment(.center)
 
                     // Source ➔ Target Format Switcher (.zip ⇄ .3105, và .toto ➔ .zip / .3105)
                     VStack(spacing: 10) {
@@ -583,7 +576,7 @@ struct PatchConverterView: View {
                         FeatureUnlockGateView(
                             featureKey: "patch_converter",
                             fallbackTitle: language.text("converter.header.title"),
-                            fallbackDescription: language.text("converter.header.subtitle"),
+                            fallbackDescription: "",
                             accentColor: TotoroxTheme.mintAccent
                         )
                     } else {
