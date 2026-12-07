@@ -3,12 +3,19 @@ import SwiftUI
 
 // MARK: - Response Model
 
+struct CoreBootstrapConfig: Decodable {
+    let cdn_base: String?
+    let telegram_bot_url: String?
+    let telegram_bot_username: String?
+}
+
 struct BootstrapResponse: Decodable {
     let status: String
     let force_update: Bool
     let min_build: Int?
     let download_url: String?
     let message: String?
+    let core_config: CoreBootstrapConfig?
 }
 
 // MARK: - BootstrapManager
@@ -24,6 +31,8 @@ final class BootstrapManager: ObservableObject {
     @Published var mustUpdate: Bool = false
     @Published var updateMessage: String = "Phiên bản này đã cũ. Vui lòng tải bản mới để tiếp tục sử dụng."
     @Published var updateURL: String = ""
+    @Published var telegramBotURL: String = ""
+    @Published var telegramBotUsername: String = ""
     /// false → đang chờ kết quả check; true → đã check xong (dù pass hay fail)
     @Published var bootstrapChecked: Bool = false
 
@@ -48,6 +57,14 @@ final class BootstrapManager: ObservableObject {
         do {
             let (data, _) = try await URLSession.shared.data(for: urlRequest)
             let res = try JSONDecoder().decode(BootstrapResponse.self, from: data)
+            if let cfg = res.core_config {
+                if let botURL = cfg.telegram_bot_url, !botURL.isEmpty {
+                    telegramBotURL = botURL
+                }
+                if let botUsername = cfg.telegram_bot_username, !botUsername.isEmpty {
+                    telegramBotUsername = botUsername
+                }
+            }
             if res.force_update {
                 updateMessage = res.message ?? updateMessage
                 updateURL = res.download_url ?? ""

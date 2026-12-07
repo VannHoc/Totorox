@@ -55,6 +55,7 @@ struct SettingsView: View {
     @State private var didCopyUDID = false
     @State private var showRedeemSheet = false
     @State private var showChangePasswordSheet = false
+    @State private var showTelegramLinkSheet = false
     @State private var showLogoutConfirm = false
 
     private var appShortVersion: String {
@@ -112,36 +113,56 @@ struct SettingsView: View {
                 ChangePasswordSheet()
                     .preferredColorScheme(themeManager.mode.colorScheme)
             }
-            .alert(language.text("settings.clear_cache_confirm_title"), isPresented: $showClearCacheAlert) {
-                Button(language.text("common.delete"), role: .destructive) {
-                    clearTemporaryCache()
-                }
-                Button(language.text("common.cancel"), role: .cancel) {}
-            } message: {
-                Text(language.text("settings.clear_cache_confirm_msg"))
+            .sheet(isPresented: $showTelegramLinkSheet) {
+                TelegramLinkSheet()
+                    .preferredColorScheme(themeManager.mode.colorScheme)
             }
-            .alert(language.text("settings.clear_cache_success"), isPresented: $cacheClearedMessage) {
-                Button(language.text("common.ok"), role: .cancel) {}
-            }
-            .alert(language.text("account.logout_confirm_title"), isPresented: $showLogoutConfirm) {
-                Button(language.text("account.logout_button"), role: .destructive) {
-                    dismiss()
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 180_000_000)
-                        await license.logout()
-                    }
-                }
-                Button(language.text("common.cancel"), role: .cancel) {}
-            } message: {
-                Text(language.text("account.logout_confirm_msg"))
-            }
-            .alert(item: settingsUDIDAlertBinding) { alertItem in
-                Alert(
-                    title: Text(alertItem.title),
-                    message: Text(alertItem.message),
-                    dismissButton: .default(Text(language.text("common.ok")))
+            .totoroxCenteredOverlay(
+                isPresented: showClearCacheAlert,
+                maxWidth: 360,
+                onDismiss: { showClearCacheAlert = false }
+            ) {
+                TotoroxDialogCard(
+                    icon: "trash.fill",
+                    tone: .destructive,
+                    title: language.text("settings.clear_cache_confirm_title"),
+                    message: language.text("settings.clear_cache_confirm_msg"),
+                    primaryAction: TotoroxDialogAction(
+                        title: language.text("common.delete"),
+                        isDestructive: true
+                    ) {
+                        showClearCacheAlert = false
+                        clearTemporaryCache()
+                    },
+                    secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                        showClearCacheAlert = false
+                    },
+                    onDismiss: { showClearCacheAlert = false }
                 )
             }
+            .totoroxCenteredOverlay(
+                isPresented: cacheClearedMessage,
+                maxWidth: 360,
+                onDismiss: { cacheClearedMessage = false }
+            ) {
+                TotoroxDialogCard(
+                    icon: "checkmark.circle.fill",
+                    tone: .mint,
+                    title: language.text("settings.clear_cache_success"),
+                    primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                        cacheClearedMessage = false
+                    },
+                    onDismiss: { cacheClearedMessage = false }
+                )
+            }
+            .totoroxLogoutConfirmDialog(isPresented: $showLogoutConfirm, language: language) {
+                dismiss()
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+                    await license.logout()
+                }
+            }
+            .totoroxUDIDAlert(settingsUDIDAlertBinding)
         }
     }
 
@@ -525,6 +546,53 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                 }
                 .disabled(license.isRefreshing)
+            }
+
+            Divider()
+
+            if let user = license.currentUser, user.isWalletProtectedLocked {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.orange)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(language.text("account.wallet_lock_title"))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color.orange)
+                        Text(language.text("account.wallet_lock_desc_fmt", Self.formatSecurityTimestamp(user.walletLockedDate)))
+                            .font(.system(size: 12))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            // Telegram Recovery Link Button
+            Button {
+                showTelegramLinkSheet = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "paperplane.circle.fill")
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(language.text("account.telegram_button"))
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                        Text(telegramStatusText)
+                            .font(.system(size: 12))
+                            .foregroundStyle(license.currentUser?.isTelegramLinked == true ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12))
+                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
+                }
+                .padding(.vertical, 4)
             }
 
             Divider()
@@ -1092,6 +1160,218 @@ private struct LoopingBannerVideoView: UIViewRepresentable {
             looper?.disableLooping()
             player?.pause()
             player?.removeAllItems()
+        }
+    }
+}
+
+private extension SettingsView {
+    var telegramStatusText: String {
+        guard let user = license.currentUser, user.isTelegramLinked else {
+            return language.text("account.telegram_unlinked")
+        }
+        if let tgUser = user.telegramUsername, !tgUser.isEmpty {
+            return "@\(tgUser)"
+        }
+        return language.text("account.telegram_linked")
+    }
+
+    static func formatSecurityTimestamp(_ date: Date?) -> String {
+        guard let date else { return "—" }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "vi_VN")
+        df.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")
+        df.dateFormat = "HH:mm dd/MM/yyyy"
+        return df.string(from: date)
+    }
+}
+
+struct TelegramLinkSheet: View {
+    @ObservedObject private var license = LicenseManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @Environment(\.appLanguage) private var language
+
+    @State private var passwordInput: String = ""
+    @State private var showPassword: Bool = false
+    @State private var isSubmitting: Bool = false
+    @State private var generatedURL: URL? = nil
+    @State private var errorMessage: String? = nil
+    @State private var successMessage: String? = nil
+
+    private var isLinked: Bool {
+        license.currentUser?.isTelegramLinked ?? false
+    }
+
+    private var isWalletLocked: Bool {
+        license.currentUser?.isWalletProtectedLocked ?? false
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "paperplane.circle.fill")
+                                .font(.system(size: 24))
+                                .foregroundStyle(TotoroxTheme.mintAccent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(isLinked ? language.text("telegram.sheet_unlink_title") : language.text("telegram.sheet_link_title"))
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(TotoroxTheme.textPrimary)
+                                Text("@\(license.username)")
+                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(TotoroxTheme.mintAccent)
+                            }
+                        }
+
+                        Text(isLinked ? language.text("telegram.sheet_unlink_desc") : language.text("telegram.sheet_link_desc"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .totoroxCard()
+
+                    if isWalletLocked {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "lock.shield.fill")
+                                .foregroundStyle(Color.orange)
+                            Text(language.text("account.wallet_lock_title"))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.orange)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
+                    if let url = generatedURL {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(language.text("telegram.link_ready_note"))
+                                .font(.system(size: 13))
+                                .foregroundStyle(TotoroxTheme.mintAccent)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            TotoroxPrimaryButton(
+                                title: language.text("telegram.open_bot_button"),
+                                icon: "arrow.up.right.square.fill",
+                                isLoading: false,
+                                isEnabled: true
+                            ) {
+                                openURL(url)
+                            }
+
+                            Button {
+                                Task {
+                                    await license.refresh()
+                                    if license.currentUser?.isTelegramLinked == true {
+                                        dismiss()
+                                    }
+                                }
+                            } label: {
+                                Text(language.text("telegram.check_linked_button"))
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(TotoroxTheme.mintAccent)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                            }
+                        }
+                        .totoroxCard()
+                    } else {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "lock.fill")
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                Group {
+                                    if showPassword {
+                                        TextField(language.text("telegram.password_placeholder"), text: $passwordInput)
+                                            .textInputAutocapitalization(.never)
+                                            .autocorrectionDisabled()
+                                    } else {
+                                        SecureField(language.text("telegram.password_placeholder"), text: $passwordInput)
+                                    }
+                                }
+                                .font(.system(size: 15))
+                                Button {
+                                    showPassword.toggle()
+                                } label: {
+                                    Image(systemName: showPassword ? "eye.slash" : "eye")
+                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 11)
+                            .background(Color.primary.opacity(0.05))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                            if let errorMessage {
+                                Text(errorMessage)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Color.red)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let successMessage {
+                                Text(successMessage)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(TotoroxTheme.mintAccent)
+                            }
+
+                            TotoroxPrimaryButton(
+                                title: isLinked ? language.text("telegram.confirm_unlink_button") : language.text("telegram.create_link_button"),
+                                icon: isLinked ? "link.badge.minus" : "paperplane.fill",
+                                isLoading: isSubmitting,
+                                isEnabled: !isSubmitting && !passwordInput.isEmpty && !isWalletLocked
+                            ) {
+                                submit()
+                            }
+                        }
+                        .totoroxCard()
+                    }
+                }
+                .padding(16)
+            }
+            .background(TotoroxTheme.pageBackground.ignoresSafeArea())
+            .navigationTitle(isLinked ? language.text("telegram.sheet_unlink_title") : language.text("telegram.sheet_link_title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(language.text("common.close")) { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func submit() {
+        errorMessage = nil
+        successMessage = nil
+        isSubmitting = true
+        Task {
+            if isLinked {
+                let res = await license.unlinkTelegram(password: passwordInput)
+                isSubmitting = false
+                switch res {
+                case .success(let resp):
+                    passwordInput = ""
+                    successMessage = resp.message ?? language.text("telegram.unlinked_success")
+                case .failure(let err):
+                    errorMessage = err.localizedDescription
+                }
+            } else {
+                let res = await license.createTelegramLink(password: passwordInput)
+                isSubmitting = false
+                switch res {
+                case .success(let resp):
+                    passwordInput = ""
+                    if let url = URL(string: resp.deepUrl) {
+                        generatedURL = url
+                    } else {
+                        errorMessage = language.text("api.error.invalid_response")
+                    }
+                case .failure(let err):
+                    errorMessage = err.localizedDescription
+                }
+            }
         }
     }
 }

@@ -13,21 +13,58 @@ private enum OnboardingNavigationDirection {
     case backward
 }
 
+private struct VersionCardContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct SupportedIOSVersionItem: Identifiable {
+    let id: String
+    let title: String
+    let rangeText: String?
+    let isFullBadge: Bool
+}
+
 struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.systemDefault.rawValue
     @State private var step: OnboardingStep = .language
     @State private var navigationDirection: OnboardingNavigationDirection = .forward
+    @State private var versionContentHeight: CGFloat = 0
     var onComplete: () -> Void
+
+    @ScaledMetric(relativeTo: .title2) private var heroTitleSize: CGFloat = 26
+    @ScaledMetric(relativeTo: .body) private var languageTitleSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .headline) private var versionTitleSize: CGFloat = 18
+    @ScaledMetric(relativeTo: .caption) private var versionRangeSize: CGFloat = 12
 
     private var language: AppLanguage { AppLanguage(rawValue: languageCode) ?? .english }
     private var motionAnimation: Animation? {
         reduceMotion ? nil : .easeInOut(duration: 0.24)
     }
 
+    private var versionGridColumns: [GridItem] {
+        let count = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+        return Array(
+            repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
+            count: count
+        )
+    }
+
+    private let supportedVersions: [SupportedIOSVersionItem] = [
+        SupportedIOSVersionItem(id: "ios16", title: "iOS 16", rangeText: nil, isFullBadge: true),
+        SupportedIOSVersionItem(id: "ios17", title: "iOS 17", rangeText: "17.0 – 17.7", isFullBadge: false),
+        SupportedIOSVersionItem(id: "ios18", title: "iOS 18", rangeText: "18.0 – 18.7.1", isFullBadge: false),
+        SupportedIOSVersionItem(id: "ios26", title: "iOS 26+", rangeText: "26.0 – 27.3 Beta 1", isFullBadge: false)
+    ]
+
     var body: some View {
         ZStack {
-            AppTheme.pageBackground
+            TotoroxTheme.pageBackground
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
@@ -38,7 +75,7 @@ struct OnboardingView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             controls
         }
-        .tint(AppTheme.accent)
+        .tint(TotoroxTheme.mintAccent)
     }
 
     // MARK: - Progress (2 bars only)
@@ -47,7 +84,7 @@ struct OnboardingView: View {
         HStack(spacing: 8) {
             ForEach(OnboardingStep.allCases, id: \.rawValue) { s in
                 Capsule()
-                    .fill(s.rawValue <= step.rawValue ? AppTheme.accent : TotoroxTheme.textSecondary.opacity(0.22))
+                    .fill(s.rawValue <= step.rawValue ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary.opacity(0.22))
                     .frame(height: 4)
                     .frame(maxWidth: s == step ? 36 : 22)
                     .animation(motionAnimation, value: step)
@@ -58,7 +95,7 @@ struct OnboardingView: View {
         .padding(.top, 18)
         .padding(.bottom, 6)
         .frame(maxWidth: .infinity)
-        .background(AppTheme.pageBackground)
+        .background(TotoroxTheme.pageBackground)
     }
 
     // MARK: - Pages
@@ -106,12 +143,20 @@ struct OnboardingView: View {
     // MARK: - Step 1: Language
 
     private var languagePage: some View {
-        VStack(spacing: 26) {
-            AppLogo(size: 72)
+        VStack(spacing: 24) {
+            ZStack {
+                Circle()
+                    .fill(TotoroxTheme.mintAccent.opacity(0.12))
+                    .frame(width: 112, height: 112)
+                    .blur(radius: 24)
+                    .accessibilityHidden(true)
+
+                AppLogo(size: 72)
+            }
 
             VStack(spacing: 8) {
                 Text(language.text("onboarding.language_title"))
-                    .font(.title2.weight(.bold))
+                    .font(.system(size: heroTitleSize, weight: .bold, design: .rounded))
                     .foregroundStyle(TotoroxTheme.textPrimary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -124,39 +169,83 @@ struct OnboardingView: View {
 
             VStack(spacing: 12) {
                 ForEach(AppLanguage.allCases) { option in
-                    let isSelected = languageCode == option.rawValue
-                    Button {
-                        languageCode = option.rawValue
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text(option.displayName)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer()
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(isSelected ? AppTheme.accent : TotoroxTheme.textSecondary.opacity(0.5))
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 56)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(TotoroxTheme.cardBackground)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(isSelected ? AppTheme.accent : TotoroxTheme.cardBorderColor, lineWidth: 1)
-                                )
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    .animation(motionAnimation, value: languageCode)
+                    languageCard(for: option)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private func languageCard(for option: AppLanguage) -> some View {
+        let isSelected = (languageCode == option.rawValue)
+
+        return Button {
+            TotoroxHaptics.lightTap()
+            withAnimation(motionAnimation) {
+                languageCode = option.rawValue
+            }
+        } label: {
+            HStack(spacing: 14) {
+                languageIcon(for: option)
+
+                Text(option.displayName)
+                    .font(.system(size: languageTitleSize, weight: .bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 2)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 8)
+
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(
+                        isSelected
+                            ? TotoroxTheme.mintAccent
+                            : TotoroxTheme.textSecondary.opacity(0.35)
+                    )
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+            .background(isSelected ? TotoroxTheme.mintAccent.opacity(0.10) : Color.clear)
+            .totoroxCard(cornerRadius: 16, padding: 0)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(isSelected ? TotoroxTheme.mintAccent : Color.clear, lineWidth: 1.2)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(option.displayName)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .animation(motionAnimation, value: languageCode)
+    }
+
+    @ViewBuilder
+    private func languageIcon(for option: AppLanguage) -> some View {
+        switch option {
+        case .vietnamese:
+            AppIconAvatarView(icon: nil, title: "", size: 36)
+        case .english:
+            languageCodeTile("EN")
+        case .simplifiedChinese:
+            languageCodeTile("ZH")
+        }
+    }
+
+    private func languageCodeTile(_ code: String) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 36 * 0.22, style: .continuous)
+                .fill(TotoroxTheme.mintAccent.opacity(0.14))
+            Text(code)
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(TotoroxTheme.mintAccent)
+        }
+        .frame(width: 36, height: 36)
+        .accessibilityHidden(true)
     }
 
     // MARK: - Step 2: Supported iOS
@@ -165,7 +254,7 @@ struct OnboardingView: View {
         VStack(spacing: 20) {
             VStack(spacing: 8) {
                 Text(language.text("onboarding.versions_title"))
-                    .font(.title2.weight(.bold))
+                    .font(.system(size: heroTitleSize, weight: .bold, design: .rounded))
                     .foregroundStyle(TotoroxTheme.textPrimary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -176,62 +265,82 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(spacing: 0) {
-                versionRow(title: "iOS 16", value: "Full", badge: true)
-                Divider().overlay(TotoroxTheme.dividerColor)
-                versionRow(title: "iOS 17", value: "17.0 – 17.7")
-                Divider().overlay(TotoroxTheme.dividerColor)
-                versionRow(title: "iOS 18", value: "18.0 – 18.7.1")
-                Divider().overlay(TotoroxTheme.dividerColor)
-                versionRow(title: "iOS 26+", value: "26.0 – 27.3 Beta 1")
+            LazyVGrid(columns: versionGridColumns, spacing: 12) {
+                ForEach(supportedVersions) { item in
+                    versionCard(for: item)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(TotoroxTheme.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(TotoroxTheme.cardBorderColor, lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.04), radius: 8, y: 3)
+            .onPreferenceChange(VersionCardContentHeightKey.self) { measured in
+                if abs(versionContentHeight - measured) > 0.5 {
+                    versionContentHeight = measured
+                }
+            }
 
-            Text(language.text("onboarding.versions_footer"))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "info.circle")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .padding(.top, 1)
+                    .accessibilityHidden(true)
+
+                Text(language.text("onboarding.versions_footer"))
+                    .font(.footnote)
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(TotoroxTheme.searchBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
-    private func versionRow(title: String, value: String, badge: Bool = false) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(AppTheme.accent)
-                .font(.body.weight(.semibold))
-                .accessibilityHidden(true)
-            Text(title)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(TotoroxTheme.textPrimary)
-            Spacer(minLength: 8)
-            if badge {
-                Text(value == "Full" ? language.text("onboarding.full") : value)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(AppTheme.accent.opacity(0.12), in: Capsule())
-            } else {
-                Text(value)
-                    .font(.subheadline.monospaced())
-                    .foregroundStyle(TotoroxTheme.textSecondary)
+    private func versionCard(for item: SupportedIOSVersionItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            AppRowIcon(
+                systemName: "checkmark.circle.fill",
+                tint: TotoroxTheme.mintAccent
+            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .font(.system(size: versionTitleSize, weight: .bold, design: .rounded))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+
+                if item.isFullBadge {
+                    TotoroxBadge(title: language.text("onboarding.full"), isAccent: false)
+                } else if let rangeText = item.rangeText {
+                    Text(rangeText)
+                        .font(.system(size: versionRangeSize, weight: .regular, design: .monospaced))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+                        .minimumScaleFactor(0.82)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: VersionCardContentHeightKey.self,
+                    value: proxy.size.height
+                )
+            }
+        )
+        .frame(
+            maxWidth: .infinity,
+            minHeight: max(72, versionContentHeight),
+            alignment: .topLeading
+        )
+        .totoroxCard()
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Controls
@@ -257,28 +366,33 @@ struct OnboardingView: View {
     private var controlButtons: some View {
         if step != .language {
             Button {
+                TotoroxHaptics.lightTap()
                 guard let previousStep = step.prev else { return }
                 navigate(to: previousStep, direction: .backward)
             } label: {
                 Text(language.text("common.back"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
                     .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(TotoroxTheme.searchBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .buttonStyle(.plain)
         }
 
-        Button {
+        TotoroxPrimaryButton(
+            title: language.text(step == .versions ? "onboarding.get_started" : "onboarding.continue")
+        ) {
+            TotoroxHaptics.lightTap()
             if let nextStep = step.next {
                 navigate(to: nextStep, direction: .forward)
             } else {
                 onComplete()
             }
-        } label: {
-            Text(language.text(step == .versions ? "onboarding.get_started" : "onboarding.continue"))
-                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
     }
 
     private func navigate(to destination: OnboardingStep, direction: OnboardingNavigationDirection) {

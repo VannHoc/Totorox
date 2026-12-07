@@ -175,33 +175,25 @@ struct ContentView: View {
                 gateManager.gateSheetDidDismiss()
             }
         }
-        .alert(language.text("account.logout_confirm_title"), isPresented: $showLogoutConfirm) {
-            Button(language.text("account.logout_button"), role: .destructive) {
-                Task { await license.logout() }
-            }
-            Button(language.text("common.cancel"), role: .cancel) {}
-        } message: {
-            Text(language.text("account.logout_confirm_msg"))
+        .totoroxLogoutConfirmDialog(isPresented: $showLogoutConfirm, language: language) {
+            Task { await license.logout() }
         }
-        .alert(item: rootUDIDAlertBinding) { alertItem in
-            Alert(
-                title: Text(alertItem.title),
-                message: Text(alertItem.message),
-                dismissButton: .default(Text(language.text("common.ok")))
-            )
-        }
-        .alert(
-            language.text("toto.recover.rolled_back_title"),
-            isPresented: Binding(
-                get: { totoCoordinator.startupRollbackNotice != nil },
-                set: { if !$0 { totoCoordinator.startupRollbackNotice = nil } }
-            )
+        .totoroxUDIDAlert(rootUDIDAlertBinding)
+        .totoroxCenteredOverlay(
+            isPresented: totoCoordinator.startupRollbackNotice != nil,
+            maxWidth: 360,
+            onDismiss: { totoCoordinator.startupRollbackNotice = nil }
         ) {
-            Button(language.text("common.ok"), role: .cancel) {
-                totoCoordinator.startupRollbackNotice = nil
-            }
-        } message: {
-            Text(totoCoordinator.startupRollbackNotice ?? "")
+            TotoroxDialogCard(
+                icon: "arrow.uturn.backward.circle.fill",
+                tone: .warning,
+                title: language.text("toto.recover.rolled_back_title"),
+                message: totoCoordinator.startupRollbackNotice ?? "",
+                primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                    totoCoordinator.startupRollbackNotice = nil
+                },
+                onDismiss: { totoCoordinator.startupRollbackNotice = nil }
+            )
         }
         .onAppear {
             Self.purgeLegacyCustomWallpaperIfNeeded()

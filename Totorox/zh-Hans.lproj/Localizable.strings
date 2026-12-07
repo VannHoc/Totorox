@@ -192,16 +192,16 @@
 "account.logout_confirm_title" = "确认退出登录？";
 "account.logout_confirm_msg" = "当前登录会话将从此设备上清除。";
 "activation.web_store_title" = "在线购卡网站";
-"activation.web_store_subtitle" = "24 小时自动购买与即时开通套餐";
+"activation.web_store_subtitle" = "24 小时自动购卡";
 "activation.buy_support_title" = "Telegram 客服支持";
-"activation.buy_support_subtitle" = "若网页异常购卡或需要帮助请联系";
+"activation.buy_support_subtitle" = "联系客服或直接购卡";
 "search.default_placeholder" = "搜索...";
 "auth.mode_login" = "登录";
 "auth.mode_register" = "注册";
 "auth.title_login" = "登录 Totorox";
 "auth.title_register" = "创建新账户";
-"auth.subtitle_login" = "使用您的账户登录。每个账户同一时间仅限在一台设备上在线。";
-"auth.subtitle_register" = "免费注册账户，随后可在“设置”中兑换激活码。";
+"auth.subtitle_login" = "每个账户同一时间仅限一台设备";
+"auth.subtitle_register" = "免费注册，在设置中兑换激活码";
 "auth.username_label" = "用户名";
 "auth.username_placeholder" = "请输入用户名";
 "auth.password_label" = "密码";
@@ -604,6 +604,7 @@
 "modstore.action.cached_overwrite" = "立即覆盖（已保存）";
 "modstore.action.download_short" = "下载文件";
 "modstore.download_complete" = "下载成功";
+"modstore.download_failed" = "下载失败";
 "modstore.action.save_share" = "保存 / 分享";
 "modstore.action.overwrite_short" = "覆盖文件";
 "modstore.action.send_to_merge_one" = "下载并送至合并";
@@ -828,3 +829,24 @@
 "modstore.purchase.storage_notice" = "文件将在您的账号中保留 3 天，之后将自动删除以释放服务器空间，请及时保存到本机设备。";
 "modstore.purchase.total_summary_fmt" = "数量：%lld 个 • 合计：%@";
 "modstore.purchase.insufficient_fmt" = "钱包余额不足（还差 %@），请先充值或联系管理员。";
+
+/* --- Telegram 找回密码与 24 小时钱包保护 --- */
+"auth.session_evicted_title" = "登录会话安全提醒";
+"auth.forgot_password_button" = "忘记密码？(Telegram 机器人)";
+"auth.forgot_password_unavailable" = "Telegram 机器人暂不可用，请稍后重试。";
+"account.wallet_lock_title" = "24 小时钱包保护锁生效中";
+"account.wallet_lock_desc_fmt" = "密码重置后，钱包消费、兑换码、UDID 更换与 Telegram 绑定变更将锁定至 %@。";
+"account.telegram_button" = "找回密码用 Telegram";
+"account.telegram_linked" = "已绑定";
+"account.telegram_unlinked" = "未绑定";
+"telegram.sheet_link_title" = "绑定 Telegram";
+"telegram.sheet_unlink_title" = "解除 Telegram 绑定";
+"telegram.sheet_link_desc" = "每个 Telegram 账号仅限绑定 1 个 Totorox 账号。请重新输入当前密码生成一次性 10 分钟绑定链接。";
+"telegram.sheet_unlink_desc" = "请重新输入当前密码以解除 Telegram 绑定，原 Telegram 账号将收到安全通知。";
+"telegram.link_ready_note" = "一次性链接已生成（10 分钟有效）。点击下方按钮打开 Telegram 并点击 Start。";
+"telegram.open_bot_button" = "打开 Telegram 机器人确认";
+"telegram.check_linked_button" = "已点击 Start — 刷新状态";
+"telegram.password_placeholder" = "输入当前密码确认";
+"telegram.create_link_button" = "生成 Telegram 绑定链接";
+"telegram.confirm_unlink_button" = "确认解除绑定";
+"telegram.unlinked_success" = "已从账号解除 Telegram 绑定。";

@@ -662,5 +662,83 @@ final class TotoFlowTests: XCTestCase {
         XCTAssertEqual(item.resolvedPriceVnd, 700)
         XCTAssertEqual(item.requiredTopupVnd, 30000)
     }
+
+    func testTelegramRecoveryModelsAndResetEvictionNoticeDecoding() throws {
+        let userJSON = Data(
+            """
+            {
+              "id": 9,
+              "username": "tg_alice",
+              "expires_at": null,
+              "max_uses": 0,
+              "used_count": 0,
+              "remaining_uses": 0,
+              "has_active_plan": false,
+              "daily_used": 0,
+              "daily_cap": 300,
+              "hwid": null,
+              "udid": null,
+              "is_udid_verified": false,
+              "is_banned": false,
+              "telegram_linked": true,
+              "telegram_username": "alice_tg",
+              "telegram_linked_at": 1796600000,
+              "wallet_locked_until": 1896600000,
+              "is_wallet_locked": true,
+              "last_password_reset_notice_at": 1796513600,
+              "last_password_reset_source": "telegram_a"
+            }
+            """.utf8
+        )
+        let profile = try JSONDecoder().decode(UserProfile.self, from: userJSON)
+        XCTAssertTrue(profile.isTelegramLinked)
+        XCTAssertEqual(profile.telegramUsername, "alice_tg")
+        XCTAssertTrue(profile.isWalletProtectedLocked)
+        XCTAssertNotNil(profile.walletLockedDate)
+        XCTAssertEqual(profile.lastPasswordResetSource, "telegram_a")
+
+        let linkJSON = Data(
+            """
+            {
+              "ok": true,
+              "message": "OK",
+              "deep_url": "https://t.me/TotoroxBot?start=link_abc123",
+              "bot_username": "TotoroxBot",
+              "expires_at": 1796600600,
+              "expires_in": 600
+            }
+            """.utf8
+        )
+        let linkResp = try JSONDecoder().decode(TelegramLinkTokenResponse.self, from: linkJSON)
+        XCTAssertTrue(linkResp.ok)
+        XCTAssertEqual(linkResp.deepUrl, "https://t.me/TotoroxBot?start=link_abc123")
+        XCTAssertEqual(linkResp.expiresIn, 600)
+
+        let bootJSON = Data(
+            """
+            {
+              "status": "ok",
+              "force_update": false,
+              "min_build": 7,
+              "download_url": null,
+              "message": null,
+              "core_config": {
+                "cdn_base": "https://api.totorox.io.vn",
+                "telegram_bot_url": "https://t.me/TotoroxBot",
+                "telegram_bot_username": "TotoroxBot"
+              }
+            }
+            """.utf8
+        )
+        let boot = try JSONDecoder().decode(BootstrapResponse.self, from: bootJSON)
+        XCTAssertEqual(boot.core_config?.telegram_bot_url, "https://t.me/TotoroxBot")
+        XCTAssertEqual(boot.core_config?.telegram_bot_username, "TotoroxBot")
+
+        let evictedErr = APIServiceError.serverRejected(
+            status: 401,
+            message: "Tài khoản vừa đặt lại mật khẩu qua Telegram lúc 12:00 08/12/2026."
+        )
+        XCTAssertTrue(evictedErr.localizedDescription.contains("Telegram"))
+    }
 }
 

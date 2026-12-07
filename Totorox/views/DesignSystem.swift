@@ -1314,15 +1314,19 @@ struct TotoroxErrorModalView: View {
     @Environment(\.appLanguage) private var language
     @ObservedObject private var licenseManager = LicenseManager.shared
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 18.5
+    @ScaledMetric(relativeTo: .subheadline) private var bodySize: CGFloat = 14
 
     @State private var isReporting: Bool = false
     @State private var didReport: Bool = false
 
     private var isDark: Bool { colorScheme == .dark }
+    private var errorRed: Color { Color(red: 0.90, green: 0.24, blue: 0.25) }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(isDark ? 0.65 : 0.45)
+            Color.black.opacity(isDark ? 0.65 : 0.48)
                 .ignoresSafeArea()
                 .onTapGesture {
                     if !isReporting {
@@ -1330,105 +1334,127 @@ struct TotoroxErrorModalView: View {
                     }
                 }
 
-            VStack(spacing: 18) {
-                ZStack {
-                    Circle()
-                        .fill(Color(red: 0.94, green: 0.27, blue: 0.27).opacity(isDark ? 0.22 : 0.12))
-                        .frame(width: 54, height: 54)
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(Color(red: 0.94, green: 0.27, blue: 0.27))
-                }
-                .padding(.top, 4)
-
-                Text(presentation.message)
-                    .font(.system(size: 15.5, weight: .medium))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4)
+            ViewThatFits(in: .vertical) {
+                modalCard
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 6)
-
-                HStack(spacing: 12) {
-                    Button {
-                        submitReport()
-                    } label: {
-                        HStack(spacing: 6) {
-                            if isReporting {
-                                ProgressView()
-                                    .progressViewStyle(.circular)
-                                    .tint(.white)
-                                    .scaleEffect(0.8)
-                            } else {
-                                Image(systemName: didReport ? "checkmark.circle.fill" : "exclamationmark.bubble.fill")
-                                    .font(.system(size: 14, weight: .semibold))
-                            }
-                            Text(didReport ? language.text("error.popup.reported") : language.text("error.popup.report"))
-                                .font(.system(size: 14.5, weight: .bold))
-                        }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.93, green: 0.24, blue: 0.24),
-                                    Color(red: 0.80, green: 0.14, blue: 0.18)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isReporting || didReport)
-
-                    Button {
-                        onDismiss()
-                    } label: {
-                        Text(language.text("error.popup.ok"))
-                            .font(.system(size: 14.5, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 46)
-                            .background(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0.13, green: 0.77, blue: 0.45),
-                                        Color(red: 0.06, green: 0.63, blue: 0.36)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isReporting)
+                ScrollView(showsIndicators: false) {
+                    modalCard
                 }
             }
-            .padding(22)
-            .frame(maxWidth: 340)
-            .background(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(TotoroxTheme.cardBackground)
-                    .shadow(color: .black.opacity(isDark ? 0.55 : 0.18), radius: 28, x: 0, y: 12)
+            .frame(maxWidth: 360)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 24)
+            .transition(
+                reduceMotion
+                    ? .opacity
+                    : .scale(scale: 0.95).combined(with: .opacity)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(
-                        isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.06),
-                        lineWidth: 1
-                    )
-            )
-            .padding(.horizontal, 24)
-            .transition(.scale(scale: 0.92).combined(with: .opacity))
         }
-        .animation(.spring(response: 0.28, dampingFraction: 0.84), value: presentation.id)
+        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.86), value: presentation.id)
         .onAppear {
             TotoroxHaptics.error()
         }
+    }
+
+    private var modalCard: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(errorRed.opacity(isDark ? 0.22 : 0.13))
+                    .frame(width: 56, height: 56)
+                Circle()
+                    .strokeBorder(errorRed.opacity(0.26), lineWidth: 1)
+                    .frame(width: 56, height: 56)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(errorRed)
+            }
+
+            VStack(spacing: 8) {
+                Text(language.text("common.notice"))
+                    .font(.system(size: titleSize, weight: .bold, design: .rounded))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(presentation.message)
+                    .font(.system(size: bodySize))
+                    .foregroundStyle(TotoroxTheme.textPrimary.opacity(0.84))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3.5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 4)
+
+            HStack(spacing: 10) {
+                Button {
+                    submitReport()
+                } label: {
+                    HStack(spacing: 6) {
+                        if isReporting {
+                            ProgressView()
+                                .progressViewStyle(.circular)
+                                .tint(.white)
+                                .scaleEffect(0.8)
+                        } else {
+                            Image(systemName: didReport ? "checkmark.circle.fill" : "exclamationmark.bubble.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                        }
+                        Text(didReport ? language.text("error.popup.reported") : language.text("error.popup.report"))
+                            .font(.system(size: 14.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(errorRed, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(isReporting || didReport)
+
+                Button {
+                    onDismiss()
+                } label: {
+                    Text(language.text("error.popup.ok"))
+                        .font(.system(size: 14.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(TotoroxTheme.mintAccent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .shadow(color: TotoroxTheme.mintAccent.opacity(0.24), radius: 6, x: 0, y: 3)
+                }
+                .buttonStyle(.plain)
+                .disabled(isReporting)
+            }
+        }
+        .padding(20)
+        .overlay(alignment: .topTrailing) {
+            if !isReporting {
+                Button {
+                    TotoroxHaptics.lightTap()
+                    onDismiss()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.65))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(language.text("common.close"))
+                .padding(14)
+            }
+        }
+        .background(TotoroxTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(errorRed.opacity(isDark ? 0.34 : 0.22), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(isDark ? 0.50 : 0.16), radius: 24, x: 0, y: 10)
     }
 
     private func submitReport() {
@@ -1460,11 +1486,267 @@ struct TotoroxErrorModalView: View {
     }
 }
 
+// MARK: - Unified App Alert Dialogs (Prominent Soft Mint Clean)
+
+enum TotoroxDialogTone {
+    case mint
+    case warning
+    case destructive
+
+    var color: Color {
+        switch self {
+        case .mint:
+            return TotoroxTheme.mintAccent
+        case .warning:
+            return Color.orange
+        case .destructive:
+            return Color(red: 0.90, green: 0.24, blue: 0.25)
+        }
+    }
+}
+
+struct TotoroxDialogAction {
+    let title: String
+    var isDestructive: Bool = false
+    let action: () -> Void
+}
+
+struct TotoroxDialogCard<Accessory: View>: View {
+    let icon: String
+    var tone: TotoroxDialogTone = .mint
+    let title: String
+    var message: String? = nil
+    var highlightText: String? = nil
+    var primaryAction: TotoroxDialogAction
+    var secondaryAction: TotoroxDialogAction? = nil
+    var onDismiss: (() -> Void)? = nil
+    @ViewBuilder let accessory: () -> Accessory
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appLanguage) private var language
+    @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 18.5
+    @ScaledMetric(relativeTo: .subheadline) private var bodySize: CGFloat = 14
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    private var primaryButtonFill: Color {
+        if primaryAction.isDestructive {
+            return TotoroxDialogTone.destructive.color
+        }
+        return tone == .warning ? TotoroxTheme.mintAccent : tone.color
+    }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(tone.color.opacity(isDark ? 0.22 : 0.13))
+                    .frame(width: 56, height: 56)
+                Circle()
+                    .strokeBorder(tone.color.opacity(0.25), lineWidth: 1)
+                    .frame(width: 56, height: 56)
+                Image(systemName: icon)
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(tone.color)
+            }
+
+            VStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: titleSize, weight: .bold, design: .rounded))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let message, !message.isEmpty {
+                    Text(message)
+                        .font(.system(size: bodySize))
+                        .lineSpacing(3.5)
+                        .foregroundStyle(TotoroxTheme.textPrimary.opacity(0.84))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 4)
+
+            if let highlightText, !highlightText.isEmpty {
+                Text(highlightText)
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(tone == .mint ? TotoroxTheme.mintAccent : TotoroxTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity)
+                    .background(tone.color.opacity(isDark ? 0.16 : 0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(tone.color.opacity(0.24), lineWidth: 0.8)
+                    )
+            }
+
+            accessory()
+
+            actionButtons
+        }
+        .padding(20)
+        .overlay(alignment: .topTrailing) {
+            if let onDismiss {
+                Button {
+                    TotoroxHaptics.lightTap()
+                    onDismiss()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.65))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(language.text("common.close"))
+                .padding(14)
+            }
+        }
+        .background(TotoroxTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(tone.color.opacity(isDark ? 0.34 : 0.22), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(isDark ? 0.50 : 0.16), radius: 24, x: 0, y: 10)
+    }
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        if let secondary = secondaryAction {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    secondaryButtonView(secondary, fixedLabel: true)
+                    primaryButtonView(primaryAction, fixedLabel: true)
+                }
+
+                VStack(spacing: 10) {
+                    primaryButtonView(primaryAction, fixedLabel: false)
+                    secondaryButtonView(secondary, fixedLabel: false)
+                }
+            }
+        } else {
+            primaryButtonView(primaryAction, fixedLabel: false)
+        }
+    }
+
+    private func primaryButtonView(_ actionItem: TotoroxDialogAction, fixedLabel: Bool) -> some View {
+        Button {
+            TotoroxHaptics.lightTap()
+            actionItem.action()
+        } label: {
+            Text(actionItem.title)
+                .font(.system(size: 14.5, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: fixedLabel, vertical: false)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .shadow(color: primaryButtonFill.opacity(0.24), radius: 6, x: 0, y: 3)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func secondaryButtonView(_ actionItem: TotoroxDialogAction, fixedLabel: Bool) -> some View {
+        Button {
+            TotoroxHaptics.lightTap()
+            actionItem.action()
+        } label: {
+            Text(actionItem.title)
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(TotoroxTheme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: fixedLabel, vertical: false)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(TotoroxTheme.searchBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+extension TotoroxDialogCard where Accessory == EmptyView {
+    init(
+        icon: String,
+        tone: TotoroxDialogTone = .mint,
+        title: String,
+        message: String? = nil,
+        highlightText: String? = nil,
+        primaryAction: TotoroxDialogAction,
+        secondaryAction: TotoroxDialogAction? = nil,
+        onDismiss: (() -> Void)? = nil
+    ) {
+        self.icon = icon
+        self.tone = tone
+        self.title = title
+        self.message = message
+        self.highlightText = highlightText
+        self.primaryAction = primaryAction
+        self.secondaryAction = secondaryAction
+        self.onDismiss = onDismiss
+        self.accessory = { EmptyView() }
+    }
+}
+
+struct TotoroxDialogInputField: View {
+    let placeholder: String
+    @Binding var text: String
+    var isSecure: Bool = false
+    var submitLabel: SubmitLabel = .done
+    var onSubmit: (() -> Void)? = nil
+
+    var body: some View {
+        Group {
+            if isSecure {
+                SecureField(
+                    "",
+                    text: $text,
+                    prompt: Text(placeholder).foregroundColor(TotoroxTheme.textSecondary)
+                )
+            } else {
+                TextField(
+                    "",
+                    text: $text,
+                    prompt: Text(placeholder).foregroundColor(TotoroxTheme.textSecondary)
+                )
+            }
+        }
+        .font(.system(size: 15))
+        .foregroundStyle(TotoroxTheme.textPrimary)
+        .tint(TotoroxTheme.mintAccent)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .submitLabel(submitLabel)
+        .onSubmit {
+            onSubmit?()
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 46)
+        .background(TotoroxTheme.searchBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
 // MARK: - Centered Notification Modal Overlay
 
 private struct TotoroxCenteredOverlayModifier<ModalContent: View>: ViewModifier {
     let isPresented: Bool
     let maxWidth: CGFloat
+    let dismissOnBackdropTap: Bool
     let onDismiss: () -> Void
     @ViewBuilder let modalContent: () -> ModalContent
 
@@ -1479,6 +1761,7 @@ private struct TotoroxCenteredOverlayModifier<ModalContent: View>: ViewModifier 
                         Color.black.opacity(themeManager.mode == .dark ? 0.62 : 0.45)
                             .ignoresSafeArea()
                             .onTapGesture {
+                                guard dismissOnBackdropTap else { return }
                                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
                                     onDismiss()
                                 }
@@ -1507,10 +1790,38 @@ private struct TotoroxCenteredOverlayModifier<ModalContent: View>: ViewModifier 
     }
 }
 
+private struct TotoroxUDIDAlertModifier: ViewModifier {
+    @Binding var alertItem: LicenseManager.UDIDVerificationAlert?
+    @Environment(\.appLanguage) private var language
+
+    func body(content: Content) -> some View {
+        let isSuccess = alertItem?.title == language.text("udid.verify.alert.success_title")
+        content.totoroxCenteredOverlay(
+            isPresented: alertItem != nil,
+            maxWidth: 360,
+            onDismiss: { alertItem = nil }
+        ) {
+            if let alertItem {
+                TotoroxDialogCard(
+                    icon: isSuccess ? "checkmark.shield.fill" : "exclamationmark.shield.fill",
+                    tone: isSuccess ? .mint : .warning,
+                    title: alertItem.title,
+                    message: alertItem.message,
+                    primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                        self.alertItem = nil
+                    },
+                    onDismiss: { self.alertItem = nil }
+                )
+            }
+        }
+    }
+}
+
 extension View {
     func totoroxCenteredOverlay<ModalContent: View>(
         isPresented: Bool,
         maxWidth: CGFloat = 380,
+        dismissOnBackdropTap: Bool = true,
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: @escaping () -> ModalContent
     ) -> some View {
@@ -1518,21 +1829,57 @@ extension View {
             TotoroxCenteredOverlayModifier(
                 isPresented: isPresented,
                 maxWidth: maxWidth,
+                dismissOnBackdropTap: dismissOnBackdropTap,
                 onDismiss: onDismiss,
                 modalContent: content
             )
         )
     }
+
+    func totoroxUDIDAlert(_ binding: Binding<LicenseManager.UDIDVerificationAlert?>) -> some View {
+        modifier(TotoroxUDIDAlertModifier(alertItem: binding))
+    }
+
+    func totoroxLogoutConfirmDialog(
+        isPresented: Binding<Bool>,
+        language: AppLanguage,
+        onConfirm: @escaping () -> Void
+    ) -> some View {
+        totoroxCenteredOverlay(
+            isPresented: isPresented.wrappedValue,
+            maxWidth: 360,
+            onDismiss: { isPresented.wrappedValue = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "rectangle.portrait.and.arrow.right",
+                tone: .destructive,
+                title: language.text("account.logout_confirm_title"),
+                message: language.text("account.logout_confirm_msg"),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("account.logout_button"),
+                    isDestructive: true
+                ) {
+                    isPresented.wrappedValue = false
+                    onConfirm()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    isPresented.wrappedValue = false
+                },
+                onDismiss: { isPresented.wrappedValue = false }
+            )
+        }
+    }
 }
 
 private struct TotoroxErrorPopupModifier: ViewModifier {
     @Binding var error: AppErrorPresentation?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content.overlay {
             if let presentation = error {
                 TotoroxErrorModalView(presentation: presentation) {
-                    withAnimation(.easeOut(duration: 0.18)) {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
                         error = nil
                     }
                 }

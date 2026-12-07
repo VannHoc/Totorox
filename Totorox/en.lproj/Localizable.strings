@@ -192,16 +192,16 @@
 "account.logout_confirm_title" = "Sign Out of Account?";
 "account.logout_confirm_msg" = "Your current session will be cleared from this device.";
 "activation.web_store_title" = "Key Store Website";
-"activation.web_store_subtitle" = "Fast automatic 24/7 plan purchase";
+"activation.web_store_subtitle" = "Auto key store 24/7";
 "activation.buy_support_title" = "Telegram Support";
-"activation.buy_support_subtitle" = "Contact to buy a key if the website fails or for help";
+"activation.buy_support_subtitle" = "Direct support & key purchase";
 "search.default_placeholder" = "Search...";
 "auth.mode_login" = "Sign In";
 "auth.mode_register" = "Register";
 "auth.title_login" = "Sign In to Totorox";
 "auth.title_register" = "Create Account";
-"auth.subtitle_login" = "Sign in with your account. Each account stays signed in on one device at a time.";
-"auth.subtitle_register" = "Create a free account, then redeem an activation code in Settings.";
+"auth.subtitle_login" = "1 active device per account";
+"auth.subtitle_register" = "Register free, redeem key in Settings";
 "auth.username_label" = "Username";
 "auth.username_placeholder" = "Enter username";
 "auth.password_label" = "Password";
@@ -604,6 +604,7 @@
 "modstore.action.cached_overwrite" = "Overwrite Now (Saved)";
 "modstore.action.download_short" = "Download";
 "modstore.download_complete" = "Download complete";
+"modstore.download_failed" = "Download failed";
 "modstore.action.save_share" = "Save / Share";
 "modstore.action.overwrite_short" = "Overwrite";
 "modstore.action.send_to_merge_one" = "Download & Send to Merge";
@@ -828,3 +829,24 @@
 "modstore.purchase.storage_notice" = "Files are stored in your account for 3 days before being deleted to free server space. Please save the files to your device.";
 "modstore.purchase.total_summary_fmt" = "Items: %lld • Total: %@";
 "modstore.purchase.insufficient_fmt" = "Insufficient wallet balance (%@ short). Top up or contact Admin.";
+
+/* --- Telegram Recovery & 24h Wallet Protection --- */
+"auth.session_evicted_title" = "Session Security Alert";
+"auth.forgot_password_button" = "Forgot password? (Telegram Bot)";
+"auth.forgot_password_unavailable" = "Telegram Bot URL is not available right now. Please try again later.";
+"account.wallet_lock_title" = "24h Wallet Protection Lock Active";
+"account.wallet_lock_desc_fmt" = "After a password reset, wallet spending, gift codes, UDID changes, and Telegram link changes are locked until %@.";
+"account.telegram_button" = "Password Recovery Telegram";
+"account.telegram_linked" = "Linked";
+"account.telegram_unlinked" = "Not linked";
+"telegram.sheet_link_title" = "Link Telegram";
+"telegram.sheet_unlink_title" = "Unlink Telegram";
+"telegram.sheet_link_desc" = "One Telegram account maps to one Totorox account. Re-enter your current password to create a one-time 10-minute link.";
+"telegram.sheet_unlink_desc" = "Re-enter your current password to unlink Telegram from your account. Your previous Telegram will be notified.";
+"telegram.link_ready_note" = "One-time link ready (10 min). Tap below to open Telegram and press Start in the Bot.";
+"telegram.open_bot_button" = "Open Telegram Bot to Link";
+"telegram.check_linked_button" = "I Pressed Start — Refresh Status";
+"telegram.password_placeholder" = "Enter current password to confirm";
+"telegram.create_link_button" = "Create Telegram Link";
+"telegram.confirm_unlink_button" = "Confirm Unlink";
+"telegram.unlinked_success" = "Telegram has been unlinked from your account.";

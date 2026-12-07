@@ -249,19 +249,40 @@ struct OverwriteFileView: View {
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
         }
-        .alert(language.text("toto.confirm.title"), isPresented: $showTotoConfirmDialog) {
-            Button(language.text("toto.confirm.continue"), role: .destructive) {
-                executeTotoInstall(policyConfirmed: true)
-            }
-            Button(language.text("common.cancel"), role: .cancel) {
+        .totoroxCenteredOverlay(
+            isPresented: showTotoConfirmDialog,
+            maxWidth: 360,
+            dismissOnBackdropTap: false,
+            onDismiss: {
+                showTotoConfirmDialog = false
                 totoPendingRiskReasons = []
                 totoConfirmHasElevatedPolicy = false
             }
-        } message: {
-            Text(
-                totoConfirmHasElevatedPolicy
+        ) {
+            TotoroxDialogCard(
+                icon: "exclamationmark.shield.fill",
+                tone: .destructive,
+                title: language.text("toto.confirm.title"),
+                message: totoConfirmHasElevatedPolicy
                     ? language.text("toto.confirm.message_fmt", totoPendingRiskReasons.map { "• \($0)" }.joined(separator: "\n"))
-                    : totoPendingRiskReasons.joined(separator: "\n")
+                    : totoPendingRiskReasons.joined(separator: "\n"),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("toto.confirm.continue"),
+                    isDestructive: true
+                ) {
+                    showTotoConfirmDialog = false
+                    executeTotoInstall(policyConfirmed: true)
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showTotoConfirmDialog = false
+                    totoPendingRiskReasons = []
+                    totoConfirmHasElevatedPolicy = false
+                },
+                onDismiss: {
+                    showTotoConfirmDialog = false
+                    totoPendingRiskReasons = []
+                    totoConfirmHasElevatedPolicy = false
+                }
             )
         }
         .sheet(item: $outcomeResult) { wrapper in
@@ -279,27 +300,64 @@ struct OverwriteFileView: View {
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
         }
-        .alert(language.text("overwrite.backup.clear_all_title"), isPresented: $showClearAllBackupsConfirm) {
-            Button(language.text("common.delete"), role: .destructive) {
-                backupManager.clearAllSessions()
-            }
-            Button(language.text("common.cancel"), role: .cancel) { }
-        } message: {
-            Text(language.text("overwrite.backup.clear_all_message"))
+        .totoroxCenteredOverlay(
+            isPresented: showClearAllBackupsConfirm,
+            maxWidth: 360,
+            onDismiss: { showClearAllBackupsConfirm = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "trash.fill",
+                tone: .destructive,
+                title: language.text("overwrite.backup.clear_all_title"),
+                message: language.text("overwrite.backup.clear_all_message"),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("common.delete"),
+                    isDestructive: true
+                ) {
+                    showClearAllBackupsConfirm = false
+                    backupManager.clearAllSessions()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showClearAllBackupsConfirm = false
+                },
+                onDismiss: { showClearAllBackupsConfirm = false }
+            )
         }
         .totoroxErrorPopup(
             message: $alertMessage,
             action: "overwrite_file",
             endpoint: "/api/v1/overwrite-plan"
         )
-        .alert(language.text("overwrite.alert.password_title"), isPresented: $showPasswordPromptDialog) {
-            SecureField(language.text("overwrite.alert.password_placeholder"), text: $patchPassword)
-            Button(language.text("overwrite.alert.password_confirm")) {
-                executePatch()
+        .totoroxCenteredOverlay(
+            isPresented: showPasswordPromptDialog,
+            maxWidth: 360,
+            dismissOnBackdropTap: false,
+            onDismiss: { showPasswordPromptDialog = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "lock.fill",
+                tone: .mint,
+                title: language.text("overwrite.alert.password_title"),
+                message: language.text("overwrite.alert.password_message"),
+                primaryAction: TotoroxDialogAction(title: language.text("overwrite.alert.password_confirm")) {
+                    showPasswordPromptDialog = false
+                    executePatch()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showPasswordPromptDialog = false
+                },
+                onDismiss: { showPasswordPromptDialog = false }
+            ) {
+                TotoroxDialogInputField(
+                    placeholder: language.text("overwrite.alert.password_placeholder"),
+                    text: $patchPassword,
+                    isSecure: true,
+                    submitLabel: .done
+                ) {
+                    showPasswordPromptDialog = false
+                    executePatch()
+                }
             }
-            Button(language.text("common.cancel"), role: .cancel) { }
-        } message: {
-            Text(language.text("overwrite.alert.password_message"))
         }
         .task {
             if scanner.apps.isEmpty {
@@ -2764,37 +2822,73 @@ private struct OverwriteBackupDetailSheet: View {
                 }
             }
         }
-        .alert(language.text("overwrite.backup.restore_confirm_title"), isPresented: $showRestoreConfirm) {
-            Button(language.text("overwrite.backup.restore_confirm_action"), role: .destructive) {
-                runRestore()
-            }
-            Button(language.text("common.cancel"), role: .cancel) { }
-        } message: {
-            Text(language.text(
-                "overwrite.backup.restore_confirm_message",
-                liveSession.appName,
-                liveSession.overwrittenCount,
-                liveSession.addedCount
-            ))
+        .totoroxCenteredOverlay(
+            isPresented: showRestoreConfirm,
+            maxWidth: 360,
+            onDismiss: { showRestoreConfirm = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "arrow.counterclockwise.circle.fill",
+                tone: .destructive,
+                title: language.text("overwrite.backup.restore_confirm_title"),
+                message: language.text(
+                    "overwrite.backup.restore_confirm_message",
+                    liveSession.appName,
+                    liveSession.overwrittenCount,
+                    liveSession.addedCount
+                ),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("overwrite.backup.restore_confirm_action"),
+                    isDestructive: true
+                ) {
+                    showRestoreConfirm = false
+                    runRestore()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showRestoreConfirm = false
+                },
+                onDismiss: { showRestoreConfirm = false }
+            )
         }
-        .alert(language.text("overwrite.backup.delete_confirm_title"), isPresented: $showDeleteConfirm) {
-            Button(language.text("common.delete"), role: .destructive) {
-                backupManager.deleteSession(liveSession)
-                onDismiss()
-            }
-            Button(language.text("common.cancel"), role: .cancel) { }
-        } message: {
-            Text(language.text("overwrite.backup.delete_confirm_message"))
+        .totoroxCenteredOverlay(
+            isPresented: showDeleteConfirm,
+            maxWidth: 360,
+            onDismiss: { showDeleteConfirm = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "trash.fill",
+                tone: .destructive,
+                title: language.text("overwrite.backup.delete_confirm_title"),
+                message: language.text("overwrite.backup.delete_confirm_message"),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("common.delete"),
+                    isDestructive: true
+                ) {
+                    showDeleteConfirm = false
+                    backupManager.deleteSession(liveSession)
+                    onDismiss()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showDeleteConfirm = false
+                },
+                onDismiss: { showDeleteConfirm = false }
+            )
         }
-        .alert(language.text("common.notice"), isPresented: Binding(
-            get: { restoreResultMessage != nil },
-            set: { if !$0 { restoreResultMessage = nil } }
-        )) {
-            Button(language.text("common.ok"), role: .cancel) {
-                restoreResultMessage = nil
-            }
-        } message: {
-            Text(restoreResultMessage ?? "")
+        .totoroxCenteredOverlay(
+            isPresented: restoreResultMessage != nil,
+            maxWidth: 360,
+            onDismiss: { restoreResultMessage = nil }
+        ) {
+            TotoroxDialogCard(
+                icon: "checkmark.circle.fill",
+                tone: .mint,
+                title: language.text("common.notice"),
+                message: restoreResultMessage ?? "",
+                primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                    restoreResultMessage = nil
+                },
+                onDismiss: { restoreResultMessage = nil }
+            )
         }
     }
 

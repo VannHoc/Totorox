@@ -65,14 +65,26 @@ private struct ModShareItem: Identifiable {
 
 private struct DownloadedCatalogMod: Identifiable {
     let id = UUID()
-    let url: URL
+    let url: URL?
     let name: String
+    let isSuccess: Bool
+    let errorMessage: String?
+    let retryItems: [ModCatalogItem]
+    let retryDestination: ModDestinationAction
 }
 
 private struct PendingModPurchase: Identifiable {
     let id = UUID()
     let items: [ModCatalogItem]
     let autoDownloadAfterPurchase: Bool
+}
+
+private struct ModStoreNoticePrompt: Identifiable {
+    let id = UUID()
+    let icon: String
+    let tone: TotoroxDialogTone
+    let title: String
+    let message: String
 }
 
 private enum ModDestinationAction {
@@ -127,6 +139,7 @@ struct ModStoreView: View {
     @State private var showCartSheet: Bool = false
     @State private var cartSheetInitialTab: Int = 0
     @State private var pendingPurchase: PendingModPurchase? = nil
+    @State private var noticePrompt: ModStoreNoticePrompt? = nil
     @State private var isPurchasing: Bool = false
 
     @State private var isLoading: Bool = false
@@ -263,15 +276,6 @@ struct ModStoreView: View {
             ActivityViewControllerWrapper(activityItems: [item.url])
                 .preferredColorScheme(themeManager.mode.colorScheme)
         }
-        .sheet(item: $downloadedMod, onDismiss: finishDownloadedFile) { item in
-            CatalogDownloadResultView(item: item, accentColor: accentColor) {
-                overwriteDownloadedFile = true
-                downloadedMod = nil
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .preferredColorScheme(themeManager.mode.colorScheme)
-        }
         .sheet(isPresented: $showCartSheet) {
             AOVModCartSheet(
                 cartMods: cartMods,
@@ -281,6 +285,9 @@ struct ModStoreView: View {
                 isDark: isDarkMode,
                 isBusy: isPurchasing || isDownloading,
                 initialTab: cartSheetInitialTab,
+                pendingPurchase: $pendingPurchase,
+                noticePrompt: $noticePrompt,
+                errorMessage: $alertMessage,
                 onRemoveFromCart: { id in
                     cartIDs.removeAll { $0 == id }
                 },
@@ -289,6 +296,9 @@ struct ModStoreView: View {
                 },
                 onCheckoutCart: {
                     initiateBatchPurchase(items: cartMods)
+                },
+                onConfirmPurchase: { req in
+                    performPurchase(items: req.items, autoDownload: req.autoDownloadAfterPurchase)
                 },
                 onDownloadMod: { mod in
                     showCartSheet = false
@@ -314,26 +324,75 @@ struct ModStoreView: View {
             )
             .preferredColorScheme(themeManager.mode.colorScheme)
         }
-        .alert(
-            language.text("modstore.purchase.confirm_title"),
-            isPresented: Binding(
-                get: { pendingPurchase != nil },
-                set: { if !$0 { pendingPurchase = nil } }
-            ),
-            presenting: pendingPurchase
-        ) { req in
-            Button(language.text("modstore.purchase.confirm_action")) {
-                performPurchase(items: req.items, autoDownload: req.autoDownloadAfterPurchase)
+        .totoroxCenteredOverlay(
+            isPresented: !showCartSheet && pendingPurchase != nil,
+            maxWidth: 360,
+            dismissOnBackdropTap: false,
+            onDismiss: { pendingPurchase = nil }
+        ) {
+            if let req = pendingPurchase {
+                ModPurchaseConfirmDialogCard(
+                    request: req,
+                    onConfirm: {
+                        performPurchase(items: req.items, autoDownload: req.autoDownloadAfterPurchase)
+                    },
+                    onCancel: {
+                        pendingPurchase = nil
+                    }
+                )
             }
-            Button(language.text("common.cancel"), role: .cancel) {
-                pendingPurchase = nil
+        }
+        .totoroxCenteredOverlay(
+            isPresented: !showCartSheet && noticePrompt != nil,
+            maxWidth: 360,
+            onDismiss: { noticePrompt = nil }
+        ) {
+            if let notice = noticePrompt {
+                TotoroxDialogCard(
+                    icon: notice.icon,
+                    tone: notice.tone,
+                    title: notice.title,
+                    message: notice.message,
+                    primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                        noticePrompt = nil
+                    },
+                    onDismiss: { noticePrompt = nil }
+                )
             }
-        } message: { req in
-            let total = req.items.reduce(0) { $0 + $1.resolvedPriceVnd }
-            Text("\(language.text("modstore.purchase.storage_notice"))\n\n\(language.text("modstore.purchase.total_summary_fmt", Int64(req.items.count), TotoroxCurrency.formatVND(total)))")
+        }
+        .totoroxCenteredOverlay(
+            isPresented: !showCartSheet && downloadedMod != nil,
+            maxWidth: 356,
+            onDismiss: { dismissDownloadResult(overwrite: false) }
+        ) {
+            if let resultItem = downloadedMod {
+                CatalogDownloadResultCard(
+                    item: resultItem,
+                    onOverwrite: {
+                        dismissDownloadResult(overwrite: true)
+                    },
+                    onShare: {
+                        if let fileURL = resultItem.url {
+                            activeShareItem = ModShareItem(url: fileURL)
+                        }
+                    },
+                    onRetry: {
+                        let retryItems = resultItem.retryItems
+                        let retryDest = resultItem.retryDestination
+                        dismissDownloadResult(overwrite: false)
+                        executeBatch(items: retryItems, destination: retryDest)
+                    },
+                    onClose: {
+                        dismissDownloadResult(overwrite: false)
+                    }
+                )
+            }
         }
         .totoroxErrorPopup(
-            message: $alertMessage,
+            message: Binding(
+                get: { showCartSheet ? nil : alertMessage },
+                set: { if $0 == nil { alertMessage = nil } }
+            ),
             action: "mod_store",
             endpoint: "/api/v1/mods/download"
         )
@@ -1206,16 +1265,23 @@ struct ModStoreView: View {
     private func presentTierLockedAlert(for item: ModCatalogItem) {
         let tierName = license.membershipTier?.tierName ?? language.text("modstore.tier.basic")
         let frameLabel = (item.frameEffect ?? "3S").uppercased()
+        let msg: String
         if let minTopup = item.requiredTopupVnd ?? license.membershipTier?.min3sTopupVnd {
-            alertMessage = language.text(
+            msg = language.text(
                 "modstore.tier.locked_3s_fmt",
                 tierName,
                 frameLabel,
                 TotoroxCurrency.formatVND(minTopup)
             )
         } else {
-            alertMessage = language.text("modstore.tier.locked_3s_generic", tierName, frameLabel)
+            msg = language.text("modstore.tier.locked_3s_generic", tierName, frameLabel)
         }
+        noticePrompt = ModStoreNoticePrompt(
+            icon: "crown.fill",
+            tone: .warning,
+            title: language.text("modstore.tier.3s_locked"),
+            message: msg
+        )
     }
 
     private func handlePrimaryModAction(_ item: ModCatalogItem) {
@@ -1232,9 +1298,14 @@ struct ModStoreView: View {
         } else {
             let need = item.resolvedPriceVnd
             if license.balanceVnd < need {
-                alertMessage = language.text(
-                    "modstore.purchase.insufficient_fmt",
-                    TotoroxCurrency.formatVND(need - license.balanceVnd)
+                noticePrompt = ModStoreNoticePrompt(
+                    icon: "wallet.pass.fill",
+                    tone: .warning,
+                    title: language.text("account.wallet_balance_label"),
+                    message: language.text(
+                        "modstore.purchase.insufficient_fmt",
+                        TotoroxCurrency.formatVND(need - license.balanceVnd)
+                    )
                 )
                 return
             }
@@ -1246,9 +1317,14 @@ struct ModStoreView: View {
         guard !items.isEmpty, !isPurchasing else { return }
         let need = items.reduce(0) { $0 + $1.resolvedPriceVnd }
         if license.balanceVnd < need {
-            alertMessage = language.text(
-                "modstore.purchase.insufficient_fmt",
-                TotoroxCurrency.formatVND(need - license.balanceVnd)
+            noticePrompt = ModStoreNoticePrompt(
+                icon: "wallet.pass.fill",
+                tone: .warning,
+                title: language.text("account.wallet_balance_label"),
+                message: language.text(
+                    "modstore.purchase.insufficient_fmt",
+                    TotoroxCurrency.formatVND(need - license.balanceVnd)
+                )
             )
             return
         }
@@ -1396,7 +1472,12 @@ struct ModStoreView: View {
                         guard !Task.isCancelled else { return }
                         await MainActor.run {
                             self.finishDownloadFlow()
-                            self.alertMessage = error.localizedDescription
+                            self.presentDownloadFailure(
+                                items: items,
+                                failedItem: item,
+                                destination: destination,
+                                message: error.localizedDescription
+                            )
                         }
                         return
                     }
@@ -1442,7 +1523,12 @@ struct ModStoreView: View {
                             await LicenseManager.shared.refresh()
                             await MainActor.run {
                                 self.finishDownloadFlow()
-                                self.alertMessage = error.localizedDescription
+                                self.presentDownloadFailure(
+                                    items: items,
+                                    failedItem: item,
+                                    destination: destination,
+                                    message: error.localizedDescription
+                                )
                             }
                             return
                         }
@@ -1468,7 +1554,12 @@ struct ModStoreView: View {
                             }
                             await MainActor.run {
                                 self.finishDownloadFlow()
-                                self.alertMessage = error.localizedDescription
+                                self.presentDownloadFailure(
+                                    items: items,
+                                    failedItem: item,
+                                    destination: destination,
+                                    message: error.localizedDescription
+                                )
                             }
                             return
                         }
@@ -1480,7 +1571,12 @@ struct ModStoreView: View {
                         let wasCancelled = Task.isCancelled
                         self.finishDownloadFlow()
                         if !wasCancelled {
-                            self.alertMessage = error.localizedDescription
+                            self.presentDownloadFailure(
+                                items: items,
+                                failedItem: item,
+                                destination: destination,
+                                message: error.localizedDescription
+                            )
                         }
                     }
                     return
@@ -1505,7 +1601,11 @@ struct ModStoreView: View {
                         self.overwriteDownloadedFile = false
                         self.downloadedMod = DownloadedCatalogMod(
                             url: first,
-                            name: self.resolvedDisplayName(for: items[0])
+                            name: self.resolvedDisplayName(for: items[0]),
+                            isSuccess: true,
+                            errorMessage: nil,
+                            retryItems: items,
+                            retryDestination: destination
                         )
                     }
                 case .overwrite:
@@ -1543,6 +1643,32 @@ struct ModStoreView: View {
     }
 
     @MainActor
+    private func presentDownloadFailure(
+        items: [ModCatalogItem],
+        failedItem: ModCatalogItem,
+        destination: ModDestinationAction,
+        message: String
+    ) {
+        pendingDownloadedFileURL = nil
+        overwriteDownloadedFile = false
+        downloadedMod = DownloadedCatalogMod(
+            url: nil,
+            name: resolvedDisplayName(for: failedItem),
+            isSuccess: false,
+            errorMessage: message,
+            retryItems: items,
+            retryDestination: destination
+        )
+    }
+
+    @MainActor
+    private func dismissDownloadResult(overwrite: Bool) {
+        overwriteDownloadedFile = overwrite
+        downloadedMod = nil
+        finishDownloadedFile()
+    }
+
+    @MainActor
     private func finishDownloadedFile() {
         guard let url = pendingDownloadedFileURL else { return }
         pendingDownloadedFileURL = nil
@@ -1559,50 +1685,281 @@ struct ModStoreView: View {
     }
 }
 
-private struct CatalogDownloadResultView: View {
-    let item: DownloadedCatalogMod
-    let accentColor: Color
-    let onOverwrite: () -> Void
+private struct ModPurchaseConfirmDialogCard: View {
+    let request: PendingModPurchase
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
     @Environment(\.appLanguage) private var language
-    @Environment(\.dismiss) private var dismiss
-    @State private var showShareSheet = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(accentColor)
-                    .accessibilityHidden(true)
-                Text(language.text("modstore.download_complete"))
-                    .font(.title2.bold())
+        let total = request.items.reduce(0) { $0 + $1.resolvedPriceVnd }
+        TotoroxDialogCard(
+            icon: "bag.fill",
+            tone: .mint,
+            title: language.text("modstore.purchase.confirm_title"),
+            message: language.text("modstore.purchase.storage_notice"),
+            highlightText: language.text(
+                "modstore.purchase.total_summary_fmt",
+                Int64(request.items.count),
+                TotoroxCurrency.formatVND(total)
+            ),
+            primaryAction: TotoroxDialogAction(title: language.text("modstore.purchase.confirm_action")) {
+                onConfirm()
+            },
+            secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                onCancel()
+            },
+            onDismiss: onCancel
+        )
+    }
+}
+
+private struct CatalogDownloadResultCard: View {
+    let item: DownloadedCatalogMod
+    let onOverwrite: () -> Void
+    let onShare: () -> Void
+    let onRetry: () -> Void
+    let onClose: () -> Void
+
+    @Environment(\.appLanguage) private var language
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 19.5
+    @ScaledMetric(relativeTo: .subheadline) private var fileNameSize: CGFloat = 14
+
+    private var isDark: Bool { colorScheme == .dark }
+    private var statusColor: Color {
+        item.isSuccess
+            ? TotoroxTheme.mintAccent
+            : Color(red: 0.90, green: 0.24, blue: 0.25)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Tầng 1: Tích V xanh / Tích X đỏ + Trạng thái + Nút đóng góc phải
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(statusColor.opacity(isDark ? 0.22 : 0.14))
+                        .frame(width: 36, height: 36)
+                    Circle()
+                        .strokeBorder(statusColor.opacity(0.26), lineWidth: 1)
+                        .frame(width: 36, height: 36)
+                    Image(systemName: item.isSuccess ? "checkmark" : "xmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(statusColor)
+                }
+                .accessibilityHidden(true)
+
+                Text(language.text(item.isSuccess ? "modstore.download_complete" : "modstore.download_failed"))
+                    .font(.system(size: titleSize, weight: .bold, design: .rounded))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .accessibilityAddTraits(.isHeader)
-                Text(item.name)
-                    .font(.callout)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                Button(action: onOverwrite) {
-                    Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
-                        .frame(maxWidth: .infinity, minHeight: 30)
-                }
-                .buttonStyle(.borderedProminent)
+
+                Spacer(minLength: 6)
+
                 Button {
-                    showShareSheet = true
+                    TotoroxHaptics.lightTap()
+                    onClose()
                 } label: {
-                    Label(language.text("modstore.action.save_share"), systemImage: "square.and.arrow.up")
-                        .frame(maxWidth: .infinity, minHeight: 30)
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.65))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.bordered)
-                Button(language.text("common.close"), role: .cancel) { dismiss() }
-                    .frame(minHeight: 44)
+                .buttonStyle(.plain)
+                .accessibilityLabel(language.text("common.close"))
             }
+
+            // Tầng 2: Tên file (kèm lý do ngắn nếu tải lỗi)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 9) {
+                    Image(systemName: "doc.zipper")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(statusColor)
+                    Text(item.name)
+                        .font(.system(size: fileNameSize, weight: .semibold))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(TotoroxTheme.searchBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
+                )
+
+                if !item.isSuccess, let errorMessage = item.errorMessage, !errorMessage.isEmpty {
+                    Text(errorMessage)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .multilineTextAlignment(.leading)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 2)
+                }
+            }
+
+            // Tầng 3: Đè file & Lưu/Chia sẻ (hoặc Đóng & Thử tải lại)
+            actionRow
+        }
+        .padding(18)
+        .background(TotoroxTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(statusColor.opacity(isDark ? 0.34 : 0.22), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(isDark ? 0.50 : 0.16), radius: 24, x: 0, y: 10)
+        .onAppear {
+            if item.isSuccess {
+                TotoroxHaptics.success()
+            } else {
+                TotoroxHaptics.error()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var actionRow: some View {
+        if item.isSuccess {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    secondaryPill(
+                        title: language.text("modstore.action.save_share"),
+                        icon: "square.and.arrow.up",
+                        fixedLabel: true,
+                        action: onShare
+                    )
+                    primaryPill(
+                        title: language.text("modstore.action.overwrite_short"),
+                        icon: "bolt.fill",
+                        fixedLabel: true,
+                        action: onOverwrite
+                    )
+                }
+
+                VStack(spacing: 10) {
+                    primaryPill(
+                        title: language.text("modstore.action.overwrite_short"),
+                        icon: "bolt.fill",
+                        fixedLabel: false,
+                        action: onOverwrite
+                    )
+                    secondaryPill(
+                        title: language.text("modstore.action.save_share"),
+                        icon: "square.and.arrow.up",
+                        fixedLabel: false,
+                        action: onShare
+                    )
+                }
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    secondaryPill(
+                        title: language.text("common.close"),
+                        icon: nil,
+                        fixedLabel: true,
+                        action: onClose
+                    )
+                    primaryPill(
+                        title: language.text("modstore.retry"),
+                        icon: "arrow.clockwise",
+                        fixedLabel: true,
+                        action: onRetry
+                    )
+                }
+
+                VStack(spacing: 10) {
+                    primaryPill(
+                        title: language.text("modstore.retry"),
+                        icon: "arrow.clockwise",
+                        fixedLabel: false,
+                        action: onRetry
+                    )
+                    secondaryPill(
+                        title: language.text("common.close"),
+                        icon: nil,
+                        fixedLabel: false,
+                        action: onClose
+                    )
+                }
+            }
+        }
+    }
+
+    private func primaryPill(
+        title: String,
+        icon: String?,
+        fixedLabel: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            TotoroxHaptics.lightTap()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 13.5, weight: .bold))
+                }
+                Text(title)
+                    .font(.system(size: 14.5, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .padding(24)
+            .frame(height: 46)
+            .background(TotoroxTheme.mintAccent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: TotoroxTheme.mintAccent.opacity(0.24), radius: 6, x: 0, y: 3)
         }
-        .tint(accentColor)
-        .sheet(isPresented: $showShareSheet) {
-            ActivityViewControllerWrapper(activityItems: [item.url])
+        .buttonStyle(.plain)
+    }
+
+    private func secondaryPill(
+        title: String,
+        icon: String?,
+        fixedLabel: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            TotoroxHaptics.lightTap()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 13.5, weight: .semibold))
+                }
+                Text(title)
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+            }
+            .foregroundStyle(TotoroxTheme.textPrimary)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+            .background(TotoroxTheme.searchBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
+            )
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -1797,29 +2154,21 @@ private struct ModStoreItemRow: View {
         HStack(alignment: .center, spacing: 12) {
             avatarBadge(size: 72, cornerRadius: 14)
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(item.name)
                     .font(.system(size: 15.5, weight: .bold))
                     .foregroundStyle(primaryTextColor)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                if !item.heroName.isEmpty {
-                    Text(item.heroName)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(accentColor)
-                        .lineLimit(1)
-                }
-
-                HStack(spacing: 5) {
-                    Text("v\(item.displayVersion)")
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(accentColor.opacity(0.12), in: Capsule())
-                        .foregroundStyle(accentColor)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                HStack(alignment: .center, spacing: 6) {
+                    if !item.heroName.isEmpty {
+                        Text(item.heroName)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(accentColor)
+                            .lineLimit(1)
+                    }
 
                     if item.isTotoPackage {
                         Text("TOTO")
@@ -1828,92 +2177,135 @@ private struct ModStoreItemRow: View {
                             .background(accentColor.opacity(0.16), in: Capsule())
                             .foregroundStyle(accentColor)
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
 
-                    Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(innerSurfaceColor, in: Capsule())
-                        .foregroundStyle(secondaryTextColor)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                    aovHeaderPriceOrStatusPill
+                        .fixedSize(horizontal: true, vertical: false)
 
-                    if item.isTierLocked {
-                        HStack(spacing: 3) {
-                            Image(systemName: "lock.fill")
-                                .font(.system(size: 9, weight: .bold))
-                            Text(language.text("modstore.tier.3s_badge"))
-                                .font(.system(size: 10, weight: .bold))
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.orange.opacity(0.16), in: Capsule())
-                        .foregroundStyle(Color.orange)
-                        .lineLimit(1)
-                    } else if item.isPurchasedActive {
-                        Text(language.text("modstore.purchased_badge"))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.green.opacity(0.16), in: Capsule())
-                            .foregroundStyle(Color.green)
-                            .font(.system(size: 10, weight: .bold))
-                            .lineLimit(1)
-                    } else {
-                        let price = item.resolvedPriceVnd
-                        Text(price == 0 ? language.text("feature.unlock.free") : TotoroxCurrency.formatVND(price))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(accentColor.opacity(0.14), in: Capsule())
-                            .foregroundStyle(accentColor)
-                            .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                            .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        aovMetadataChips
+                        Spacer(minLength: 4)
+                        aovActionButtons
                     }
 
-                    Spacer(minLength: 4)
-
-                    if item.isTierLocked {
-                        aovPrimaryButton(
-                            title: language.text("modstore.tier.locked_action"),
-                            symbol: "lock.fill",
-                            action: onDownload
-                        )
-                    } else if !item.isPurchasedActive && item.resolvedPriceVnd > 0 {
-                        Button(action: onToggleCart) {
-                            Image(systemName: isInCart ? "checkmark.circle.fill" : "cart.badge.plus")
-                                .font(.system(size: 13.5, weight: .bold))
-                                .foregroundStyle(isInCart ? .white : accentColor)
-                                .frame(width: 32, height: 30)
-                                .background(
-                                    isInCart
-                                        ? AnyShapeStyle(palette.primaryButtonGradient)
-                                        : AnyShapeStyle(innerSurfaceColor)
-                                )
-                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .stroke(accentColor.opacity(0.35), lineWidth: 0.9)
-                                )
+                    VStack(alignment: .leading, spacing: 7) {
+                        aovMetadataChips
+                        HStack(spacing: 6) {
+                            Spacer(minLength: 0)
+                            aovActionButtons
                         }
-                        .buttonStyle(AOVActionPressStyle())
-                        .disabled(isDisabled)
-
-                        aovPrimaryButton(
-                            title: language.text("modstore.action.buy_short"),
-                            symbol: "bag.fill",
-                            action: onDownload
-                        )
-                    } else {
-                        aovPrimaryButton(
-                            title: language.text("modstore.action.download_short"),
-                            symbol: "arrow.down.to.line",
-                            action: onDownload
-                        )
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var aovHeaderPriceOrStatusPill: some View {
+        if item.isTierLocked {
+            HStack(spacing: 3) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(language.text("modstore.tier.3s_badge"))
+                    .font(.system(size: 10.5, weight: .bold))
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Color.orange.opacity(0.16), in: Capsule())
+            .foregroundStyle(Color.orange)
+        } else if item.isPurchasedActive {
+            HStack(spacing: 3) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(language.text("modstore.purchased_badge"))
+                    .font(.system(size: 10.5, weight: .bold))
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(TotoroxTheme.mintAccent.opacity(0.15), in: Capsule())
+            .foregroundStyle(TotoroxTheme.mintAccent)
+        } else {
+            let price = item.resolvedPriceVnd
+            Text(price == 0 ? language.text("feature.unlock.free") : TotoroxCurrency.formatVND(price))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(accentColor.opacity(0.14), in: Capsule())
+                .foregroundStyle(accentColor)
+                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+        }
+    }
+
+    private var aovMetadataChips: some View {
+        HStack(spacing: 5) {
+            Text("v\(item.displayVersion)")
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(accentColor.opacity(0.12), in: Capsule())
+                .foregroundStyle(accentColor)
+                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .fixedSize(horizontal: true, vertical: false)
+
+            Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(innerSurfaceColor, in: Capsule())
+                .foregroundStyle(secondaryTextColor)
+                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    @ViewBuilder
+    private var aovActionButtons: some View {
+        if item.isTierLocked {
+            aovPrimaryButton(
+                title: language.text("modstore.tier.locked_action"),
+                symbol: "lock.fill",
+                action: onDownload
+            )
+        } else if !item.isPurchasedActive && item.resolvedPriceVnd > 0 {
+            HStack(spacing: 6) {
+                Button {
+                    TotoroxHaptics.lightTap()
+                    onToggleCart()
+                } label: {
+                    Image(systemName: isInCart ? "checkmark.circle.fill" : "cart.badge.plus")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(isInCart ? .white : accentColor)
+                        .frame(width: 34, height: 30)
+                        .background(
+                            isInCart
+                                ? AnyShapeStyle(palette.primaryButtonGradient)
+                                : AnyShapeStyle(innerSurfaceColor)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .stroke(accentColor.opacity(0.35), lineWidth: 0.9)
+                        )
+                }
+                .buttonStyle(AOVActionPressStyle())
+                .disabled(isDisabled)
+                .accessibilityLabel(language.text("modstore.cart.button"))
+
+                aovPrimaryButton(
+                    title: language.text("modstore.action.buy_short"),
+                    symbol: "bag.fill",
+                    action: onDownload
+                )
+            }
+        } else {
+            aovPrimaryButton(
+                title: language.text("modstore.action.download_short"),
+                symbol: "arrow.down.to.line",
+                action: onDownload
+            )
         }
     }
 
@@ -2403,9 +2795,13 @@ private struct AOVModCartSheet: View {
     let isDark: Bool
     let isBusy: Bool
     let initialTab: Int
+    @Binding var pendingPurchase: PendingModPurchase?
+    @Binding var noticePrompt: ModStoreNoticePrompt?
+    @Binding var errorMessage: String?
     let onRemoveFromCart: (Int) -> Void
     let onClearCart: () -> Void
     let onCheckoutCart: () -> Void
+    let onConfirmPurchase: (PendingModPurchase) -> Void
     let onDownloadMod: (ModCatalogItem) -> Void
     let onOverwriteMod: (ModCatalogItem) -> Void
     let onMergeMods: ([ModCatalogItem]) -> Void
@@ -2497,6 +2893,75 @@ private struct AOVModCartSheet: View {
                 onRefreshPurchased()
             }
         }
+        .totoroxCenteredOverlay(
+            isPresented: pendingPurchase != nil,
+            maxWidth: 360,
+            dismissOnBackdropTap: false,
+            onDismiss: { pendingPurchase = nil }
+        ) {
+            if let req = pendingPurchase {
+                ModPurchaseConfirmDialogCard(
+                    request: req,
+                    onConfirm: {
+                        onConfirmPurchase(req)
+                    },
+                    onCancel: {
+                        pendingPurchase = nil
+                    }
+                )
+            }
+        }
+        .totoroxCenteredOverlay(
+            isPresented: noticePrompt != nil,
+            maxWidth: 360,
+            onDismiss: { noticePrompt = nil }
+        ) {
+            if let notice = noticePrompt {
+                TotoroxDialogCard(
+                    icon: notice.icon,
+                    tone: notice.tone,
+                    title: notice.title,
+                    message: notice.message,
+                    primaryAction: TotoroxDialogAction(title: language.text("common.ok")) {
+                        noticePrompt = nil
+                    },
+                    onDismiss: { noticePrompt = nil }
+                )
+            }
+        }
+        .totoroxCenteredOverlay(
+            isPresented: !showCartSheet && downloadedMod != nil,
+            maxWidth: 356,
+            onDismiss: { dismissDownloadResult(overwrite: false) }
+        ) {
+            if let resultItem = downloadedMod {
+                CatalogDownloadResultCard(
+                    item: resultItem,
+                    onOverwrite: {
+                        dismissDownloadResult(overwrite: true)
+                    },
+                    onShare: {
+                        if let fileURL = resultItem.url {
+                            activeShareItem = ModShareItem(url: fileURL)
+                        }
+                    },
+                    onRetry: {
+                        let retryItems = resultItem.retryItems
+                        let retryDest = resultItem.retryDestination
+                        dismissDownloadResult(overwrite: false)
+                        executeBatch(items: retryItems, destination: retryDest)
+                    },
+                    onClose: {
+                        dismissDownloadResult(overwrite: false)
+                    }
+                )
+            }
+        }
+        .totoroxErrorPopup(
+            message: $errorMessage,
+            action: "mod_store_cart",
+            endpoint: "/api/v1/mods/purchase"
+        )
     }
 
     @ViewBuilder

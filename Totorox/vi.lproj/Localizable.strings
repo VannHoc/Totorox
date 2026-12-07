@@ -192,16 +192,16 @@
 "account.logout_confirm_title" = "Đăng xuất tài khoản?";
 "account.logout_confirm_msg" = "Phiên đăng nhập hiện tại sẽ bị xóa khỏi thiết bị này.";
 "activation.web_store_title" = "Web mua key";
-"activation.web_store_subtitle" = "Mua gói tự động nhanh chóng 24/7";
+"activation.web_store_subtitle" = "Mua gói tự động 24/7";
 "activation.buy_support_title" = "Telegram hỗ trợ";
-"activation.buy_support_subtitle" = "Liên hệ mua key nếu web lỗi hoặc cần hỗ trợ";
+"activation.buy_support_subtitle" = "Hỗ trợ & mua key trực tiếp";
 "search.default_placeholder" = "Tìm kiếm...";
 "auth.mode_login" = "Đăng nhập";
 "auth.mode_register" = "Đăng ký";
 "auth.title_login" = "Đăng nhập Totorox";
 "auth.title_register" = "Tạo tài khoản mới";
-"auth.subtitle_login" = "Đăng nhập bằng tài khoản của bạn. Mỗi tài khoản chỉ trực tuyến trên 1 thiết bị tại một thời điểm.";
-"auth.subtitle_register" = "Đăng ký tài khoản miễn phí, sau đó nạp mã kích hoạt trong phần Cài đặt.";
+"auth.subtitle_login" = "Mỗi tài khoản chỉ dùng trên 1 thiết bị";
+"auth.subtitle_register" = "Đăng ký miễn phí, nạp mã trong Cài đặt";
 "auth.username_label" = "Tên đăng nhập";
 "auth.username_placeholder" = "Nhập tên đăng nhập";
 "auth.password_label" = "Mật khẩu";
@@ -604,6 +604,7 @@
 "modstore.action.cached_overwrite" = "Đè file ngay (Đã lưu)";
 "modstore.action.download_short" = "Tải file";
 "modstore.download_complete" = "Tải thành công";
+"modstore.download_failed" = "Tải không thành công";
 "modstore.action.save_share" = "Lưu / Chia sẻ";
 "modstore.action.overwrite_short" = "Đè file";
 "modstore.action.send_to_merge_one" = "Tải & Đưa sang Gộp file";
@@ -828,3 +829,24 @@
 "modstore.purchase.storage_notice" = "File sẽ được lưu theo acc 3 ngày, sau đó sẽ xoá để giải phóng sever, vui lòng lưu file trên thiết bị";
 "modstore.purchase.total_summary_fmt" = "Số lượng: %lld gói • Tổng: %@";
 "modstore.purchase.insufficient_fmt" = "Số dư ví không đủ (cần thêm %@). Vui lòng nạp ví hoặc liên hệ Admin.";
+
+/* --- Khôi phục mật khẩu Telegram & Bảo vệ ví 24h --- */
+"auth.session_evicted_title" = "Cảnh báo bảo mật phiên đăng nhập";
+"auth.forgot_password_button" = "Quên mật khẩu? (Bot Telegram)";
+"auth.forgot_password_unavailable" = "Bot Telegram chưa sẵn sàng trên máy chủ. Vui lòng thử lại sau.";
+"account.wallet_lock_title" = "Khóa bảo vệ ví 24h đang bật";
+"account.wallet_lock_desc_fmt" = "Vì vừa đặt lại mật khẩu, tính năng tiêu ví, giftcode, đổi UDID và đổi liên kết Telegram tạm khóa đến %@.";
+"account.telegram_button" = "Telegram khôi phục mật khẩu";
+"account.telegram_linked" = "Đã liên kết";
+"account.telegram_unlinked" = "Chưa liên kết";
+"telegram.sheet_link_title" = "Liên kết Telegram";
+"telegram.sheet_unlink_title" = "Hủy liên kết Telegram";
+"telegram.sheet_link_desc" = "Mỗi tài khoản Telegram chỉ liên kết với 1 tài khoản Totorox. Cần nhập lại mật khẩu hiện tại để tạo liên kết dùng 1 lần (10 phút).";
+"telegram.sheet_unlink_desc" = "Cần nhập lại mật khẩu hiện tại để gỡ tài khoản Telegram khỏi Totorox. Nick Telegram cũ sẽ nhận thông báo cảnh báo.";
+"telegram.link_ready_note" = "Đã tạo mã liên kết (hiệu lực 10 phút). Nhấn nút dưới để mở Telegram và bấm Start trong Bot.";
+"telegram.open_bot_button" = "Mở Bot Telegram để xác nhận";
+"telegram.check_linked_button" = "Đã bấm Start — Làm mới trạng thái";
+"telegram.password_placeholder" = "Nhập mật khẩu hiện tại để xác nhận";
+"telegram.create_link_button" = "Tạo liên kết Telegram";
+"telegram.confirm_unlink_button" = "Xác nhận hủy liên kết";
+"telegram.unlinked_success" = "Đã hủy liên kết Telegram khỏi tài khoản.";

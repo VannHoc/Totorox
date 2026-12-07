@@ -862,35 +862,109 @@ struct FolderExplorerView: View {
                 navigateTo(url)
             }
         }
-        .alert(language.text("folders.new_folder.title"), isPresented: $showNewFolderDialog) {
-            TextField(language.text("folders.new_folder.placeholder"), text: $newFolderName)
-            Button(language.text("folders.new_folder.create_btn")) {
-                createNewFolder()
+        .totoroxCenteredOverlay(
+            isPresented: showNewFolderDialog,
+            maxWidth: 360,
+            dismissOnBackdropTap: false,
+            onDismiss: { showNewFolderDialog = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "folder.badge.plus",
+                tone: .mint,
+                title: language.text("folders.new_folder.title"),
+                primaryAction: TotoroxDialogAction(title: language.text("folders.new_folder.create_btn")) {
+                    showNewFolderDialog = false
+                    createNewFolder()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showNewFolderDialog = false
+                },
+                onDismiss: { showNewFolderDialog = false }
+            ) {
+                TotoroxDialogInputField(
+                    placeholder: language.text("folders.new_folder.placeholder"),
+                    text: $newFolderName,
+                    submitLabel: .done
+                ) {
+                    showNewFolderDialog = false
+                    createNewFolder()
+                }
             }
-            Button(language.text("common.cancel"), role: .cancel) {}
         }
-        .alert(language.text("folders.rename.title"), isPresented: $showRenameDialog) {
-            TextField(language.text("folders.rename.placeholder"), text: $newRenameName)
-            Button(language.text("folders.rename.save_btn")) {
-                applyRename()
+        .totoroxCenteredOverlay(
+            isPresented: showRenameDialog,
+            maxWidth: 360,
+            dismissOnBackdropTap: false,
+            onDismiss: { showRenameDialog = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "pencil",
+                tone: .mint,
+                title: language.text("folders.rename.title"),
+                primaryAction: TotoroxDialogAction(title: language.text("folders.rename.save_btn")) {
+                    showRenameDialog = false
+                    applyRename()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showRenameDialog = false
+                },
+                onDismiss: { showRenameDialog = false }
+            ) {
+                TotoroxDialogInputField(
+                    placeholder: language.text("folders.rename.placeholder"),
+                    text: $newRenameName,
+                    submitLabel: .done
+                ) {
+                    showRenameDialog = false
+                    applyRename()
+                }
             }
-            Button(language.text("common.cancel"), role: .cancel) {}
         }
-        .alert(language.text("folders.delete_confirm_title"), isPresented: $showDeleteConfirmation) {
-            Button(language.text("folders.delete_forever_btn"), role: .destructive) {
-                applyDelete()
-            }
-            Button(language.text("common.cancel"), role: .cancel) {}
-        } message: {
-            Text(language.text("folders.delete_confirm_message", itemToDelete?.name ?? ""))
+        .totoroxCenteredOverlay(
+            isPresented: showDeleteConfirmation,
+            maxWidth: 360,
+            onDismiss: { showDeleteConfirmation = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "trash.fill",
+                tone: .destructive,
+                title: language.text("folders.delete_confirm_title"),
+                message: language.text("folders.delete_confirm_message", itemToDelete?.name ?? ""),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("folders.delete_forever_btn"),
+                    isDestructive: true
+                ) {
+                    showDeleteConfirmation = false
+                    applyDelete()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showDeleteConfirmation = false
+                },
+                onDismiss: { showDeleteConfirmation = false }
+            )
         }
-        .alert(language.text("folders.multi.delete_confirm_title", Int64(selectedPaths.count)), isPresented: $showBatchDeleteConfirmation) {
-            Button(language.text("folders.delete_forever_btn"), role: .destructive) {
-                applyBatchDelete()
-            }
-            Button(language.text("common.cancel"), role: .cancel) {}
-        } message: {
-            Text(language.text("folders.multi.delete_confirm_message", Int64(selectedPaths.count)))
+        .totoroxCenteredOverlay(
+            isPresented: showBatchDeleteConfirmation,
+            maxWidth: 360,
+            onDismiss: { showBatchDeleteConfirmation = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "trash.fill",
+                tone: .destructive,
+                title: language.text("folders.multi.delete_confirm_title", Int64(selectedPaths.count)),
+                message: language.text("folders.multi.delete_confirm_message", Int64(selectedPaths.count)),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("folders.delete_forever_btn"),
+                    isDestructive: true
+                ) {
+                    showBatchDeleteConfirmation = false
+                    applyBatchDelete()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showBatchDeleteConfirmation = false
+                },
+                onDismiss: { showBatchDeleteConfirmation = false }
+            )
         }
         .totoroxErrorPopup(
             message: Binding(
@@ -916,23 +990,47 @@ struct FolderExplorerView: View {
             FileInfoInspectorSheet(entry: entry)
                 .preferredColorScheme(themeManager.mode.colorScheme)
         }
-        .confirmationDialog(
-            language.text("folders.extract.title", selectedArchiveForExtraction?.name ?? ""),
-            isPresented: Binding(
-                get: { selectedArchiveForExtraction != nil },
-                set: { if !$0 { selectedArchiveForExtraction = nil } }
-            ),
-            titleVisibility: .visible
+        .totoroxCenteredOverlay(
+            isPresented: selectedArchiveForExtraction != nil,
+            maxWidth: 360,
+            onDismiss: { selectedArchiveForExtraction = nil }
         ) {
             if let entry = selectedArchiveForExtraction {
-                Button(language.text("folders.extract.here")) {
-                    extractArchive(entry: entry, intoNewFolder: false)
-                }
-                Button(language.text("folders.extract.into_new_folder")) {
-                    extractArchive(entry: entry, intoNewFolder: true)
-                }
-                Button(language.text("common.cancel"), role: .cancel) {
-                    selectedArchiveForExtraction = nil
+                TotoroxDialogCard(
+                    icon: "doc.zipper",
+                    tone: .mint,
+                    title: language.text("folders.extract.title", entry.name),
+                    primaryAction: TotoroxDialogAction(title: language.text("folders.extract.here")) {
+                        selectedArchiveForExtraction = nil
+                        extractArchive(entry: entry, intoNewFolder: false)
+                    },
+                    secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                        selectedArchiveForExtraction = nil
+                    },
+                    onDismiss: { selectedArchiveForExtraction = nil }
+                ) {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        selectedArchiveForExtraction = nil
+                        extractArchive(entry: entry, intoNewFolder: true)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "folder.badge.plus")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text(language.text("folders.extract.into_new_folder"))
+                                .font(.system(size: 14.5, weight: .semibold))
+                        }
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(TotoroxTheme.mintAccent.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(TotoroxTheme.mintAccent.opacity(0.28), lineWidth: 0.8)
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }

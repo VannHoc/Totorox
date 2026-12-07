@@ -20,6 +20,11 @@ enum APIServiceError: Error, Equatable, LocalizedError {
             return lang.text("api.error.payload_too_large")
         case .serverRejected(let status, let message):
             if status == 401 {
+                if let message, !message.isEmpty,
+                   message.localizedCaseInsensitiveContains("telegram") ||
+                   message.localizedCaseInsensitiveContains("đặt lại mật khẩu") {
+                    return message
+                }
                 return lang.text("api.error.unauthorized")
             }
             if status == 403 {
@@ -325,6 +330,38 @@ final class APIService {
         return result
     }
 
+    func createTelegramLinkToken(
+        password: String,
+        token: String,
+        hwid: String
+    ) async -> Result<TelegramLinkTokenResponse, APIServiceError> {
+        let body = TelegramPasswordConfirmRequest(password: password)
+        return await postJSON(
+            "api/v1/auth/telegram/link-token",
+            body: body,
+            token: token,
+            hwid: hwid
+        )
+    }
+
+    func unlinkTelegram(
+        password: String,
+        token: String,
+        hwid: String
+    ) async -> Result<TelegramUnlinkResponse, APIServiceError> {
+        let body = TelegramPasswordConfirmRequest(password: password)
+        let result: Result<TelegramUnlinkResponse, APIServiceError> = await postJSON(
+            "api/v1/auth/telegram/unlink",
+            body: body,
+            token: token,
+            hwid: hwid
+        )
+        if case .success(let response) = result {
+            notifyUserProfileUpdated(response.user)
+        }
+        return result
+    }
+
     func redeem(
         code: String,
         token: String,
@@ -360,7 +397,7 @@ final class APIService {
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
                 if http.statusCode == 401 {
-                    notifyUnauthorized(msg)
+                    notifyUnauthorized(msg, notice: http.value(forHTTPHeaderField: "X-Totorox-Session-Notice"))
                 }
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
@@ -941,7 +978,7 @@ final class APIService {
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
                 if token != nil, http.statusCode == 401 {
-                    notifyUnauthorized(msg)
+                    notifyUnauthorized(msg, notice: http.value(forHTTPHeaderField: "X-Totorox-Session-Notice"))
                 }
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
@@ -1040,11 +1077,16 @@ final class APIService {
         request.setValue(signature, forHTTPHeaderField: "X-Signature")
     }
 
-    private func notifyUnauthorized(_ message: String?) {
+    private func notifyUnauthorized(_ message: String?, notice: String? = nil) {
         DispatchQueue.main.async {
+            var userInfo: [AnyHashable: Any] = [:]
+            if let notice, !notice.isEmpty {
+                userInfo["notice"] = notice
+            }
             NotificationCenter.default.post(
                 name: APIService.sessionUnauthorizedNotification,
-                object: message
+                object: message,
+                userInfo: userInfo.isEmpty ? nil : userInfo
             )
         }
     }
@@ -2049,6 +2091,33 @@ struct ChangePasswordResponse: Decodable, Equatable, Sendable {
     let user: UserProfile
 }
 
+struct TelegramPasswordConfirmRequest: Encodable, Equatable, Sendable {
+    let password: String
+}
+
+struct TelegramLinkTokenResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+    let deepUrl: String
+    let botUsername: String?
+    let expiresAt: Int?
+    let expiresIn: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, message
+        case deepUrl = "deep_url"
+        case botUsername = "bot_username"
+        case expiresAt = "expires_at"
+        case expiresIn = "expires_in"
+    }
+}
+
+struct TelegramUnlinkResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+    let user: UserProfile
+}
+
 struct RedeemCodeRequest: Encodable, Equatable, Sendable {
     let code: String
     let udid: String?
@@ -2120,6 +2189,13 @@ struct UserProfile: Codable, Equatable, Sendable {
     let leaderboardAnonymous: Bool?
     let equippedFrameId: Int?
     let membershipTier: MembershipTierSummary?
+    let telegramLinked: Bool?
+    let telegramUsername: String?
+    let telegramLinkedAt: Int?
+    let walletLockedUntil: Int?
+    let isWalletLocked: Bool?
+    let lastPasswordResetNoticeAt: Int?
+    let lastPasswordResetSource: String?
 
     init(
         id: Int,
@@ -2140,7 +2216,14 @@ struct UserProfile: Codable, Equatable, Sendable {
         unlockedFeatures: [String]? = nil,
         leaderboardAnonymous: Bool? = nil,
         equippedFrameId: Int? = nil,
-        membershipTier: MembershipTierSummary? = nil
+        membershipTier: MembershipTierSummary? = nil,
+        telegramLinked: Bool? = nil,
+        telegramUsername: String? = nil,
+        telegramLinkedAt: Int? = nil,
+        walletLockedUntil: Int? = nil,
+        isWalletLocked: Bool? = nil,
+        lastPasswordResetNoticeAt: Int? = nil,
+        lastPasswordResetSource: String? = nil
     ) {
         self.id = id
         self.username = username
@@ -2161,6 +2244,13 @@ struct UserProfile: Codable, Equatable, Sendable {
         self.leaderboardAnonymous = leaderboardAnonymous
         self.equippedFrameId = equippedFrameId
         self.membershipTier = membershipTier
+        self.telegramLinked = telegramLinked
+        self.telegramUsername = telegramUsername
+        self.telegramLinkedAt = telegramLinkedAt
+        self.walletLockedUntil = walletLockedUntil
+        self.isWalletLocked = isWalletLocked
+        self.lastPasswordResetNoticeAt = lastPasswordResetNoticeAt
+        self.lastPasswordResetSource = lastPasswordResetSource
     }
 
     enum CodingKeys: String, CodingKey {
@@ -2180,6 +2270,35 @@ struct UserProfile: Codable, Equatable, Sendable {
         case leaderboardAnonymous = "leaderboard_anonymous"
         case equippedFrameId = "equipped_frame_id"
         case membershipTier = "membership_tier"
+        case telegramLinked = "telegram_linked"
+        case telegramUsername = "telegram_username"
+        case telegramLinkedAt = "telegram_linked_at"
+        case walletLockedUntil = "wallet_locked_until"
+        case isWalletLocked = "is_wallet_locked"
+        case lastPasswordResetNoticeAt = "last_password_reset_notice_at"
+        case lastPasswordResetSource = "last_password_reset_source"
+    }
+
+    var isTelegramLinked: Bool {
+        telegramLinked ?? false
+    }
+
+    var isWalletProtectedLocked: Bool {
+        if let isWalletLocked { return isWalletLocked }
+        if let walletLockedUntil {
+            return walletLockedUntil > Int(Date().timeIntervalSince1970)
+        }
+        return false
+    }
+
+    var walletLockedDate: Date? {
+        guard let walletLockedUntil, walletLockedUntil > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(walletLockedUntil))
+    }
+
+    var lastPasswordResetDate: Date? {
+        guard let lastPasswordResetNoticeAt, lastPasswordResetNoticeAt > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(lastPasswordResetNoticeAt))
     }
 
     var expiresDate: Date? {

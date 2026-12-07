@@ -12,7 +12,9 @@ struct ActivationView: View {
 
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
+    @ObservedObject private var bootstrap = BootstrapManager.shared
     @Environment(\.appLanguage) private var language
+    @Environment(\.openURL) private var openURL
 
     @State private var authMode: AuthMode = .login
     @State private var usernameInput: String = ""
@@ -231,7 +233,26 @@ struct ActivationView: View {
                 }
             }
 
-            if let errorMessage = activeErrorMessage {
+            if let evictionNotice = license.sessionEvictionNotice, !evictionNotice.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "shield.lefthalf.filled.trianglebadge.exclamationmark")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color.orange)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(language.text("auth.session_evicted_title"))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color.orange)
+                        Text(evictionNotice)
+                            .font(.system(size: 12))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else if let errorMessage = activeErrorMessage {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(Color.red)
@@ -250,6 +271,23 @@ struct ActivationView: View {
                 isEnabled: !isBusy && canSubmit
             ) {
                 submitAuth()
+            }
+
+            if authMode == .login {
+                Button {
+                    openForgotPasswordBot()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(language.text("auth.forgot_password_button"))
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(TotoroxTheme.mintAccent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
+                }
+                .buttonStyle(.plain)
             }
         }
         .totoroxCard()
@@ -289,6 +327,34 @@ struct ActivationView: View {
                 _ = await license.register(username: cleanUser, password: passwordInput)
             }
         }
+    }
+
+    private func openForgotPasswordBot() {
+        localError = nil
+        if let direct = resolvedTelegramBotURL() {
+            openURL(direct)
+            return
+        }
+        Task {
+            await bootstrap.checkBootstrap()
+            if let fetched = resolvedTelegramBotURL() {
+                openURL(fetched)
+            } else {
+                localError = language.text("auth.forgot_password_unavailable")
+            }
+        }
+    }
+
+    private func resolvedTelegramBotURL() -> URL? {
+        let raw = bootstrap.telegramBotURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !raw.isEmpty, let url = URL(string: raw) {
+            return url
+        }
+        let user = bootstrap.telegramBotUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !user.isEmpty, let url = URL(string: "https://t.me/\(user)") {
+            return url
+        }
+        return nil
     }
 }
 
@@ -469,13 +535,7 @@ struct RedeemCodeSheet: View {
                     Button(language.text("common.close")) { dismiss() }
                 }
             }
-            .alert(item: $license.udidVerificationAlert) { alertItem in
-                Alert(
-                    title: Text(alertItem.title),
-                    message: Text(alertItem.message),
-                    dismissButton: .default(Text(language.text("common.ok")))
-                )
-            }
+            .totoroxUDIDAlert($license.udidVerificationAlert)
         }
     }
 

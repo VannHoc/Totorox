@@ -48,6 +48,7 @@ final class LicenseManager: ObservableObject {
     @Published private(set) var featuresCatalog: [FeaturePricingItem] = []
     @Published private(set) var isLoadingFeatures: Bool = false
     @Published var udidVerificationAlert: UDIDVerificationAlert?
+    @Published private(set) var sessionEvictionNotice: String? = nil
 
     private let api: APIService
     private let defaults: UserDefaults
@@ -125,8 +126,9 @@ final class LicenseManager: ObservableObject {
                 queue: .main
             ) { [weak self] note in
                 let message = note.object as? String
+                let notice = note.userInfo?["notice"] as? String
                 Task { @MainActor [weak self] in
-                    self?.handleSessionEvicted(message: message)
+                    self?.handleSessionEvicted(message: message, notice: notice)
                 }
             }
             let profileObserver = NotificationCenter.default.addObserver(
@@ -390,6 +392,38 @@ final class LicenseManager: ObservableObject {
         return result
     }
 
+    func createTelegramLink(password: String) async -> Result<TelegramLinkTokenResponse, APIServiceError> {
+        guard !authToken.isEmpty else {
+            return .failure(.serverRejected(status: 401, message: AppLanguage.current.text("api.error.unauthorized")))
+        }
+        let result = await api.createTelegramLinkToken(
+            password: password,
+            token: authToken,
+            hwid: deviceIdentifier
+        )
+        if case .failure(let err) = result, Self.isUnauthorized(err) {
+            handleSessionEvicted(message: err.localizedDescription)
+        }
+        return result
+    }
+
+    func unlinkTelegram(password: String) async -> Result<TelegramUnlinkResponse, APIServiceError> {
+        guard !authToken.isEmpty else {
+            return .failure(.serverRejected(status: 401, message: AppLanguage.current.text("api.error.unauthorized")))
+        }
+        let result = await api.unlinkTelegram(
+            password: password,
+            token: authToken,
+            hwid: deviceIdentifier
+        )
+        if case .success(let resp) = result {
+            applyUserProfile(resp.user)
+        } else if case .failure(let err) = result, Self.isUnauthorized(err) {
+            handleSessionEvicted(message: err.localizedDescription)
+        }
+        return result
+    }
+
     func refresh() async {
         if let existing = inFlightRefreshTask {
             await existing.value
@@ -532,6 +566,7 @@ final class LicenseManager: ObservableObject {
     // MARK: - Internal Helpers
 
     private func storeAuthenticatedSession(token: String, user: UserProfile) {
+        sessionEvictionNotice = nil
         authToken = token
         tokenWriter(token)
         defaults.set(true, forKey: Keys.installInitialized)
@@ -573,16 +608,31 @@ final class LicenseManager: ObservableObject {
         case .failure(let error):
             guard !Task.isCancelled, authToken == tokenAtStart else { return }
             if Self.isSessionInvalidation(error) {
-                clearLocalSession(status: .rejected(error.localizedDescription))
+                let msg = error.localizedDescription
+                if case .serverRejected(let code, let rawMsg) = error,
+                   code == 401,
+                   let rawMsg,
+                   (rawMsg.localizedCaseInsensitiveContains("telegram") ||
+                    rawMsg.localizedCaseInsensitiveContains("đặt lại mật khẩu")) {
+                    sessionEvictionNotice = rawMsg
+                    clearLocalSession(status: .rejected(rawMsg))
+                } else {
+                    clearLocalSession(status: .rejected(msg))
+                }
             } else if !status.isAuthenticated {
                 status = .rejected(error.localizedDescription)
             }
         }
     }
 
-    private func handleSessionEvicted(message: String?) {
-        guard !authToken.isEmpty else { return }
+    private func handleSessionEvicted(message: String?, notice: String? = nil) {
         let msg = (message?.isEmpty == false ? message! : AppLanguage.current.text("api.error.unauthorized"))
+        if notice == "password_reset_telegram" {
+            sessionEvictionNotice = msg
+            clearLocalSession(status: .rejected(msg))
+            return
+        }
+        guard !authToken.isEmpty else { return }
         clearLocalSession(status: .rejected(msg))
     }
 
