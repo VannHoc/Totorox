@@ -50,6 +50,20 @@ enum ConverterFormat: String, CaseIterable, Identifiable {
     }
 }
 
+enum ConverterTargetFormat: String, CaseIterable, Identifiable {
+    case zip
+    case patch3105 = "3105"
+
+    var id: String { rawValue }
+    var fileExtension: String { rawValue }
+    var label: String {
+        switch self {
+        case .zip: return ".zip"
+        case .patch3105: return ".3105"
+        }
+    }
+}
+
 struct ConversionHistoryItem: Identifiable, Codable, Equatable {
     let id: UUID
     let sourceName: String
@@ -69,7 +83,7 @@ struct PatchConverterView: View {
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @State private var sourceFormat: ConverterFormat = .zip
-    @State private var targetFormat: ConverterFormat = .patch3105
+    @State private var targetFormat: ConverterTargetFormat = .patch3105
     @State private var selectedSourceURL: URL? = nil
     @State private var sourceFileSizeText: String = ""
     @State private var sourceMetadataSummary: String? = nil
@@ -126,7 +140,7 @@ struct PatchConverterView: View {
                             .multilineTextAlignment(.center)
                     }
 
-                    // Source ➔ Target Format Switcher (.zip ⇄ .3105 ⇄ .toto)
+                    // Source ➔ Target Format Switcher (.zip ⇄ .3105, và .toto ➔ .zip / .3105)
                     VStack(spacing: 10) {
                         HStack(spacing: 8) {
                             Text(language.text("converter.label.source_format"))
@@ -145,10 +159,15 @@ struct PatchConverterView: View {
                                     }
                                     withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                                         if sourceFormat != fmt {
-                                            if targetFormat == fmt {
-                                                targetFormat = sourceFormat
-                                            }
                                             sourceFormat = fmt
+                                            switch fmt {
+                                            case .zip:
+                                                targetFormat = .patch3105
+                                            case .patch3105:
+                                                targetFormat = .zip
+                                            case .toto:
+                                                break
+                                            }
                                             inspectGeneration = UUID()
                                             selectedSourceURL = nil
                                             sourceMetadataSummary = nil
@@ -196,19 +215,16 @@ struct PatchConverterView: View {
                                 .foregroundStyle(TotoroxTheme.textSecondary)
                                 .frame(width: 68, alignment: .leading)
 
-                            ForEach(ConverterFormat.allCases) { fmt in
+                            ForEach(ConverterTargetFormat.allCases) { fmt in
                                 let isSelected = (targetFormat == fmt)
                                 Button {
                                     TotoroxHaptics.lightTap()
-                                    if fmt == sourceFormat && targetFormat == .toto && !license.isFeatureUnlocked("toto_converter") {
-                                        showTotoUnlockSheet = true
-                                        return
-                                    }
                                     withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                                        if fmt == sourceFormat {
-                                            let oldTarget = targetFormat
+                                        if sourceFormat == .toto {
                                             targetFormat = fmt
-                                            sourceFormat = oldTarget
+                                        } else if (sourceFormat == .zip && fmt == .zip) || (sourceFormat == .patch3105 && fmt == .patch3105) {
+                                            sourceFormat = (fmt == .zip) ? .patch3105 : .zip
+                                            targetFormat = fmt
                                             inspectGeneration = UUID()
                                             selectedSourceURL = nil
                                             sourceMetadataSummary = nil
@@ -232,18 +248,7 @@ struct PatchConverterView: View {
                                         .background {
                                             if isSelected {
                                                 Capsule()
-                                                    .fill(
-                                                        fmt == .toto
-                                                            ? AnyShapeStyle(LinearGradient(
-                                                                colors: [
-                                                                    Color(red: 0.78, green: 0.54, blue: 0.10),
-                                                                    Color(red: 0.94, green: 0.72, blue: 0.22)
-                                                                ],
-                                                                startPoint: .topLeading,
-                                                                endPoint: .bottomTrailing
-                                                            ))
-                                                            : AnyShapeStyle(TotoroxTheme.mintAccent)
-                                                    )
+                                                    .fill(TotoroxTheme.mintAccent)
                                                     .matchedGeometryEffect(id: "converterTargetPill", in: targetPillNamespace)
                                             } else {
                                                 Capsule()
@@ -505,23 +510,10 @@ struct PatchConverterView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                             }
 
-                            if targetFormat == .toto {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "checkmark.seal.fill")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(TotoroxTheme.mintAccent)
-                                    Text("\(language.text("converter.label.toto_author")): Totorox")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(TotoroxTheme.textSecondary)
-                                }
-                            }
-
                             let outPwdPrompt = language.text(
                                 targetFormat == .patch3105
                                     ? "converter.placeholder.output_password_3105"
-                                    : (targetFormat == .toto
-                                        ? "converter.placeholder.output_password_toto"
-                                        : "converter.placeholder.output_password_zip")
+                                    : "converter.placeholder.output_password_zip"
                             )
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(language.text("converter.label.output_password"))
@@ -744,9 +736,6 @@ struct PatchConverterView: View {
                 if license.isFeatureUnlocked("toto_converter") && showTotoUnlockSheet {
                     showTotoUnlockSheet = false
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                        if targetFormat == .toto {
-                            targetFormat = .zip
-                        }
                         sourceFormat = .toto
                         inspectGeneration = UUID()
                         selectedSourceURL = nil
@@ -936,7 +925,7 @@ struct PatchConverterView: View {
         guard let source = selectedSourceURL else { return }
         let srcFormat = sourceFormat
         let dstFormat = targetFormat
-        guard srcFormat != dstFormat else { return }
+        guard srcFormat.rawValue != dstFormat.rawValue else { return }
         let trimmedSourcePwd = sourcePasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
         let sourcePassword = trimmedSourcePwd.isEmpty ? nil : trimmedSourcePwd
         guard isSourceValid || (isSourcePasswordProtected && sourcePassword != nil) else {
@@ -1018,32 +1007,12 @@ struct PatchConverterView: View {
                         customProjectName: outputStem,
                         progressHandler: onProgress
                     )
-                case (.zip, .toto):
-                    try await converter.convertZipToToto(
-                        zipURL: source,
-                        destinationTotoURL: outURL,
-                        sourcePassword: sourcePassword,
-                        outputPassword: outputPassword,
-                        customName: outputStem,
-                        customAuthor: "Totorox",
-                        progressHandler: onProgress
-                    )
                 case (.patch3105, .zip):
                     try await converter.convertPatchToZip(
                         patchURL: source,
                         destinationZipURL: outURL,
                         password: sourcePassword,
                         outputPassword: outputPassword,
-                        progressHandler: onProgress
-                    )
-                case (.patch3105, .toto):
-                    try await converter.convertPatchToToto(
-                        patchURL: source,
-                        destinationTotoURL: outURL,
-                        sourcePassword: sourcePassword,
-                        outputPassword: outputPassword,
-                        customName: outputStem,
-                        customAuthor: "Totorox",
                         progressHandler: onProgress
                     )
                 case (.toto, .zip):
@@ -1063,7 +1032,7 @@ struct PatchConverterView: View {
                         customProjectName: outputStem,
                         progressHandler: onProgress
                     )
-                case (.zip, .zip), (.patch3105, .patch3105), (.toto, .toto):
+                case (.zip, .zip), (.patch3105, .patch3105):
                     break
                 }
                 let attrs = try FileManager.default.attributesOfItem(atPath: outURL.path)

@@ -1013,61 +1013,6 @@ public final class PatchZipConverter {
         progressHandler?(destinationTotoURL.lastPathComponent, 1.0)
     }
 
-    public func convertPatchToToto(
-        patchURL: URL,
-        destinationTotoURL: URL,
-        sourcePassword: String? = nil,
-        outputPassword: String? = nil,
-        customName: String? = nil,
-        customAuthor: String? = nil,
-        progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
-    ) async throws {
-        try Task.checkCancellation()
-        let workDir = fileManager.temporaryDirectory
-            .appendingPathComponent("TotoroxPatch2Toto_\(UUID().uuidString)", isDirectory: true)
-        try fileManager.createDirectory(at: workDir, withIntermediateDirectories: true)
-        defer { try? fileManager.removeItem(at: workDir) }
-
-        let hasScope = patchURL.startAccessingSecurityScopedResource()
-        defer {
-            if hasScope { patchURL.stopAccessingSecurityScopedResource() }
-        }
-        let projectMeta = inspectProjectMetadataLocally(patchURL: patchURL, password: sourcePassword)
-
-        let tmpZipURL = workDir.appendingPathComponent("decoded_intermediate.zip")
-        try await convertPatchToZip(
-            patchURL: patchURL,
-            destinationZipURL: tmpZipURL,
-            password: sourcePassword,
-            outputPassword: nil
-        ) { stage, frac in
-            progressHandler?(stage, frac * 0.55)
-        }
-
-        let resolvedName = customName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-            ? customName
-            : (projectMeta?.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                ? projectMeta?.name
-                : patchURL.deletingPathExtension().lastPathComponent)
-        let resolvedAuthor = customAuthor?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-            ? customAuthor
-            : (projectMeta?.author.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                ? projectMeta?.author
-                : "Totorox")
-
-        try await convertZipToToto(
-            zipURL: tmpZipURL,
-            destinationTotoURL: destinationTotoURL,
-            sourcePassword: nil,
-            outputPassword: outputPassword,
-            customName: resolvedName,
-            customAuthor: "Totorox",
-            bundleIDs: projectMeta?.bundleIdentifiers
-        ) { stage, frac in
-            progressHandler?(stage, 0.55 + frac * 0.45)
-        }
-    }
-
     public func convertTotoToZip(
         totoURL: URL,
         destinationZipURL: URL,

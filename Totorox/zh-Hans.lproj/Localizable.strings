@@ -241,7 +241,7 @@
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
 "converter.header.title" = ".zip ⇄ .3105 ⇄ .toto 互转";
-"converter.header.subtitle" = "在设备上快速实现 .zip、.3105 与 .toto 格式互转并自定义输出。";
+"converter.header.subtitle" = "免费互转 .zip ⇄ .3105，解锁可将 .toto 导出为 .zip 或 .3105。";
 "converter.label.source_format" = "源文件";
 "converter.label.target_format" = "输出为";
 "converter.dir.zip_to_patch" = ".zip ➔ .3105";

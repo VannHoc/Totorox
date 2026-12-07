@@ -241,7 +241,7 @@
 
 /* --- Tab 3: Two-Way Patch Converter UI & Errors --- */
 "converter.header.title" = "Convert .zip ⇄ .3105 ⇄ .toto";
-"converter.header.subtitle" = "Convert seamlessly between .zip, .3105, and .toto directly on device.";
+"converter.header.subtitle" = "Convert freely between .zip ⇄ .3105, and unlock .toto ➔ .zip / .3105.";
 "converter.label.source_format" = "Source";
 "converter.label.target_format" = "Output";
 "converter.dir.zip_to_patch" = ".zip ➔ .3105";
