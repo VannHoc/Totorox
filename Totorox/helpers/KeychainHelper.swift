@@ -6,7 +6,7 @@ import Security
 /// Items are stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, so the HWID is never
 /// restored onto another device and never travels inside an encrypted backup.
 enum KeychainHelper {
-    private static let service = "com.apple.mobile.MobileHouseArrest.license"
+    private static let service = "com.vannhoc.totorox.license"
 
     static func string(for account: String) -> String? {
         var query = baseQuery(for: account)

@@ -171,7 +171,7 @@ enum WorseQuery {
         }
         let declared = declaredGroups
         if declared.isEmpty {
-            log("worse_query: signature declares NO app group — Tier 4 unavailable " +
+            log("worse_query: signature declares NO app group — worse_query unavailable " +
                 "(add com.apple.security.application-groups and re-sign)")
         } else {
             log("worse_query: declared groups \(declared) have no container " +
@@ -348,7 +348,7 @@ enum WorseQuery {
     // MARK: - Self-heal
 
     /// One-line diagnostics at launch. This is the first thing to read when a
-    /// device says "Tier 4 does nothing": it prints eligibility, API presence,
+    /// device says "worse_query does nothing": it prints eligibility, API presence,
     /// the groups declared in the signature and which one is usable.
     /// Log the app's own bundle ID and the entitlements from the embedded
     /// provisioning profile. Needed when comparing a working signature with a

@@ -143,8 +143,8 @@ class AppState: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async {
             // Repair a stale <AppGroup>/Library/Caches symlink left by a crash
-            // in the middle of a Tier 4 (worse_query) grant, then log what
-            // Tier 4 can actually do on this device.
+            // in the middle of a worse_query grant, then log what
+            // worse_query can actually do on this device.
             WorseQuery.logProbe()
             WorseQuery.recoverAllGroups()
             let hasAccess = KernelExploit.hasSandboxAccess()
@@ -156,7 +156,7 @@ class AppState: ObservableObject {
 
             // iOS 16–18 cần kernel exploit trước khi đọc được container khác.
             // Nếu exploit còn đang chạy, hoãn quét — completion của exploit sẽ
-            // gọi prewarm. iOS 26+ dùng Tier 4 nên quét ngay như cũ.
+            // gọi prewarm. iOS 26+ dùng worse_query nên quét ngay như cũ.
             let v = AppInfo.versionTuple
             let exploitApplicable = KernelExploit.isApplicable(
                 major: v.major, minor: v.minor, patch: v.patch, build: AppInfo.osBuild

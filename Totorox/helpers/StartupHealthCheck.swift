@@ -76,14 +76,14 @@ enum StartupHealthCheck {
         // WQFiles/worse_query chỉ áp dụng iOS 26+. Trên iOS 16–18 lấy danh sách
         // bằng DarkSword kernel exploit / MHA-C2; thiếu App Group ở đây KHÔNG
         // phải lỗi (và kernel exploit thực sự không hỗ trợ 18.7.2–18.7.10).
-        let tier4Expected = os.majorVersion >= 26
+        let worseQueryExpected = os.majorVersion >= 26
         var checks: [HealthCheck] = []
 
         // 1. App Group — chỉ đánh giá trên iOS 26+.
-        let groupState: HealthState = !tier4Expected ? .skipped
+        let groupState: HealthState = !worseQueryExpected ? .skipped
             : group == nil ? .failed : .ok
-        let groupDetail: String = !tier4Expected
-            ? "Tier 4 (worse_query) chỉ dùng iOS 26+; iOS \(osText) dùng kernel exploit/MHA-C2"
+        let groupDetail: String = !worseQueryExpected
+            ? "worse_query chỉ dùng iOS 26+; iOS \(osText) dùng kernel exploit/MHA-C2"
             : group ?? "thiếu: bản ký đã bỏ entitlement/provisioning group"
         checks.append(HealthCheck(key: "App Group", state: groupState, detail: groupDetail))
 
@@ -91,12 +91,12 @@ enum StartupHealthCheck {
         let allPaths = Array(ContainerStore.containerManagerPairs().values)
         let home = (NSHomeDirectory() as NSString).resolvingSymlinksInPath
         let sample = Self.sample(allPaths, home: home, count: 8)
-        let foldersState: HealthState = !tier4Expected ? .skipped
+        let foldersState: HealthState = !worseQueryExpected ? .skipped
             : group == nil ? .skipped
             : allPaths.isEmpty ? .failed
             : sample.isEmpty ? .failed
             : .ok
-        let foldersDetail = !tier4Expected
+        let foldersDetail = !worseQueryExpected
             ? "iOS \(osText): danh sách phụ thuộc kernel exploit (\(allPaths.count) container từ MCM)"
             : group == nil ? "cần App Group"
             : allPaths.isEmpty ? "không tìm thấy container nào trên thiết bị"
@@ -127,12 +127,12 @@ enum StartupHealthCheck {
         let namesLoaded = store != nil
         let knownName = store?.displayNameByBundleID["com.apple.mobilesafari"] != nil
         let labeled = sample.filter { store?.bundleIDByContainerPath[$0] != nil }.count
-        let names: HealthState = !tier4Expected ? .skipped
+        let names: HealthState = !worseQueryExpected ? .skipped
             : access == .failed || group == nil ? .skipped
             : Self.namesState(namesLoaded: namesLoaded, knownName: knownName,
                               labeled: labeled, sampled: sample.count)
         let namesDetail = names == .skipped
-            ? (!tier4Expected ? "csstore/WQFiles chỉ dùng iOS 26+" : "cần sandbox access")
+            ? (!worseQueryExpected ? "csstore/WQFiles chỉ dùng iOS 26+" : "cần sandbox access")
             : names == .ok ? "\(labeled)/\(sample.count) folder mẫu có tên"
             : "csstore chưa tải hoặc layout chưa nhận diện (\(labeled)/\(sample.count))"
         checks.append(HealthCheck(key: "App names", state: names, detail: namesDetail))

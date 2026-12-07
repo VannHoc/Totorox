@@ -382,7 +382,7 @@ enum ContainerStore {
 
     static func resolveAppContainerPathByMetadataScan(bundleID: String) -> String? {
         // iOS < 26: kernel R/W is enough, no need to require full sandbox escape.
-        // iOS 26+: either the kernel exploit or a Tier 4 (worse_query) App Group
+        // iOS 26+: either the kernel exploit or a worse_query App Group
         // extension can make the raw UUID containers readable.
         if KernelExploit.requiresSandboxEscape,
            !KernelExploit.hasSandboxAccess(),
