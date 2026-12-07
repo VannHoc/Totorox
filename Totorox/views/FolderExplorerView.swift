@@ -1765,9 +1765,9 @@ struct FolderExplorerView: View {
                 )
             }
 
-            var combinedSucceeded: [String] = []
-            var combinedSkipped: [String] = []
-            var combinedFailed: [FileIOItemFailure] = []
+            var combinedSucceeded: [URL] = []
+            var combinedSkipped: [URL] = []
+            var combinedFailed: [FileIOFailureRecord] = []
             var cancelled = false
             var doneOffset = 0
 
@@ -1798,12 +1798,12 @@ struct FolderExplorerView: View {
                     },
                     conflictResolver: resolver
                 )
-                combinedSucceeded.append(contentsOf: result.succeededPaths)
-                combinedSkipped.append(contentsOf: result.skippedPaths)
-                combinedFailed.append(contentsOf: result.failedItems)
-                if result.wasCancelled { cancelled = true }
+                combinedSucceeded.append(contentsOf: result.succeeded)
+                combinedSkipped.append(contentsOf: result.skipped)
+                combinedFailed.append(contentsOf: result.failed)
+                if result.isCancelled { cancelled = true }
 
-                if clip.isCut && !result.wasCancelled {
+                if clip.isCut && !result.isCancelled {
                     if FileIOEngine.shared.canDeleteCutSource(
                         sourceURL: source,
                         destinationURL: dest,
@@ -1829,11 +1829,11 @@ struct FolderExplorerView: View {
                 if cancelled { break }
             }
 
-            let mergedResult = FileIOOperationResult(
-                succeededPaths: combinedSucceeded,
-                failedItems: combinedFailed,
-                skippedPaths: combinedSkipped,
-                wasCancelled: cancelled
+            let mergedResult = FileIOResult(
+                succeeded: combinedSucceeded,
+                failed: combinedFailed,
+                skipped: combinedSkipped,
+                isCancelled: cancelled
             )
             ContainerMetadataCache.shared.invalidate(path: baseDir.path)
             await MainActor.run {
