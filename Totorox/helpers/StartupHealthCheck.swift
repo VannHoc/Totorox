@@ -56,11 +56,15 @@ enum StartupHealthCheck {
     /// Lấy tối đa `count` folder rải đều, bỏ folder của chính app.
     static func sample(_ containers: [String], home: String, count: Int = 8) -> [String] {
         guard count > 0 else { return [] }
-        let own = home.hasSuffix("/") ? String(home.dropLast()) : home
-        let others = containers.filter {
-            let path = $0.hasSuffix("/") ? String($0.dropLast()) : $0
-            return path != own
+        func normalize(_ raw: String) -> String {
+            var p = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+            if p.hasPrefix("/private/var/") {
+                p = String(p.dropFirst("/private".count))
+            }
+            return p
         }
+        let own = normalize(home)
+        let others = containers.filter { normalize($0) != own }
         guard others.count > count else { return others }
         return (0..<count).map { others[$0 * others.count / count] }
     }

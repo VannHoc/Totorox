@@ -307,6 +307,14 @@ final class WorseQueryTests: XCTestCase {
         let sampled = StartupHealthCheck.sample(paths, home: paths[3], count: 5)
         XCTAssertEqual(sampled.count, 5)
         XCTAssertFalse(sampled.contains(paths[3]))
+
+        let symlinkHome = "/var/mobile/Containers/Data/Application/3"
+        let sampledWithSymlinkHome = StartupHealthCheck.sample(
+            ["/private" + symlinkHome],
+            home: symlinkHome,
+            count: 5
+        )
+        XCTAssertTrue(sampledWithSymlinkHome.isEmpty)
     }
 
     // MARK: - Scan checkpoint / slot decisions (pure)

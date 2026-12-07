@@ -62,7 +62,7 @@ struct SettingsView: View {
     }
 
     private var appBundleIdentifier: String {
-        Bundle.main.bundleIdentifier ?? "com.vannhoc.totorox"
+        Bundle.main.bundleIdentifier ?? "com.apple.mobile.MobileHouseArrest"
     }
 
     var body: some View {

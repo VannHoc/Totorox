@@ -1,6 +1,6 @@
 name: Totorox
 options:
-  bundleIdPrefix: com.vannhoc
+  bundleIdPrefix: com.apple.mobile
   deploymentTarget:
     iOS: "16.0"
   xcodeVersion: "16.0"
@@ -23,7 +23,7 @@ targets:
         CFBundleDevelopmentRegion: en
         CFBundleDisplayName: Totorox
         CFBundleExecutable: $(EXECUTABLE_NAME)
-        CFBundleIdentifier: com.vannhoc.totorox
+        CFBundleIdentifier: com.apple.mobile.MobileHouseArrest
         CFBundleInfoDictionaryVersion: "6.0"
         CFBundleName: Totorox
         CFBundlePackageType: APPL
@@ -103,7 +103,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Totorox
-        PRODUCT_BUNDLE_IDENTIFIER: com.vannhoc.totorox
+        PRODUCT_BUNDLE_IDENTIFIER: com.apple.mobile.MobileHouseArrest
         MARKETING_VERSION: "4.0"
         CURRENT_PROJECT_VERSION: "7"
         ENABLE_TESTABILITY: YES
@@ -151,7 +151,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: TotoroxTests
-        PRODUCT_BUNDLE_IDENTIFIER: com.vannhoc.TotoroxTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.apple.mobile.TotoroxTests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Totorox.app/Totorox"
         BUNDLE_LOADER: "$(TEST_HOST)"
         HEADER_SEARCH_PATHS:
