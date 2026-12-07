@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import Totorox
 
@@ -340,19 +341,60 @@ final class TotoFlowTests: XCTestCase {
             XCTAssertEqual(err as? ModStoreCacheError, .invalidTotoArchive)
         }
 
-        // 2. Signed v1_full.toto signed with untrusted key list must be rejected.
+        // 2. Unsigned v1_plain.toto must be rejected (reader.trusted == false).
+        let plainURL = try testVectorURL("v1_plain.toto")
+        XCTAssertThrowsError(try cache.validateDownloadedFile(at: plainURL, for: item, trustedPublicKeys: [Self.vectorEdPub])) { err in
+            XCTAssertEqual(err as? ModStoreCacheError, .invalidTotoArchive)
+        }
+
+        // 3. Encrypted v1_full.toto must be rejected even when signed (unsupported in v1).
         let fullURL = try testVectorURL("v1_full.toto")
-        XCTAssertThrowsError(try cache.validateDownloadedFile(at: fullURL, for: item, trustedPublicKeys: [])) { err in
+        XCTAssertThrowsError(try cache.validateDownloadedFile(at: fullURL, for: item, trustedPublicKeys: [Self.vectorEdPub])) { err in
             XCTAssertEqual(err as? ModStoreCacheError, .invalidTotoArchive)
         }
 
-        // 3. Encrypted v1_encrypted.toto must be rejected even if opened cleanly.
-        let encURL = try testVectorURL("v1_encrypted.toto")
-        XCTAssertThrowsError(try cache.validateDownloadedFile(at: encURL, for: item, trustedPublicKeys: [Self.vectorEdPub])) { err in
+        // 4. Signed plain v1 .toto matches trustedPublicKeys and fails when untrusted.
+        let signingKey = Curve25519.Signing.PrivateKey()
+        let pubKeyData = signingKey.publicKey.rawRepresentation
+        let payload = Data("hello-toto-cache".utf8)
+        let payloadHex = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
+        let manifestData = Data(
+            """
+            {"format":"toto","meta":{"author":"Totorox","created_at":"2026-12-07T00:00:00Z","name":"ValidToto"},"security":{"cipher":"none"},"target":{"backup_before_write":true,"bundle_ids":["com.garena.game.kgvn"],"install_mode":"merge_overwrite","root_anchor":"Documents"},"version":1}
+            """.utf8
+        )
+        let tocData = Data(
+            """
+            {"entries":[{"compression":"none","offset":0,"op":"put","path":"Resources/1.64.1/test.txt","raw_size":\(payload.count),"sha256":"\(payloadHex)","stored_size":\(payload.count)}]}
+            """.utf8
+        )
+        func le16(_ v: UInt16) -> Data { var x = v.littleEndian; return Data(bytes: &x, count: 2) }
+        func le32(_ v: UInt32) -> Data { var x = v.littleEndian; return Data(bytes: &x, count: 4) }
+        func le64(_ v: UInt64) -> Data { var x = v.littleEndian; return Data(bytes: &x, count: 8) }
+
+        var headerBody = Data()
+        headerBody.append(TotoConstants.magic)
+        headerBody.append(le16(1))
+        headerBody.append(le16(1))
+        headerBody.append(le16(TotoConstants.flagSigned))
+        headerBody.append(le16(0))
+        headerBody.append(Data(repeating: 0x33, count: 16))
+        headerBody.append(le32(TotoConstants.minChunkSize))
+        headerBody.append(Data(repeating: 0, count: 4))
+        headerBody.append(le64(1))
+        headerBody.append(le32(UInt32(manifestData.count)))
+        headerBody.append(le32(UInt32(tocData.count)))
+        headerBody.append(le64(UInt64(payload.count)))
+        let header = headerBody + le64(TotoPrimitives.crc64WE(headerBody))
+        let signedBytes = header + manifestData + tocData
+        let signature = try signingKey.signature(for: signedBytes)
+
+        let signedURL = tmpDir.appendingPathComponent("valid_signed_plain.toto")
+        try (signedBytes + signature + payload).write(to: signedURL)
+
+        XCTAssertThrowsError(try cache.validateDownloadedFile(at: signedURL, for: item, trustedPublicKeys: [])) { err in
             XCTAssertEqual(err as? ModStoreCacheError, .invalidTotoArchive)
         }
-
-        // 4. Signed v1_full.toto matching trustedPublicKeys passes validation.
-        XCTAssertNoThrow(try cache.validateDownloadedFile(at: fullURL, for: item, trustedPublicKeys: [Self.vectorEdPub]))
+        XCTAssertNoThrow(try cache.validateDownloadedFile(at: signedURL, for: item, trustedPublicKeys: [pubKeyData]))
     }
 }
