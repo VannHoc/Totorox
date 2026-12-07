@@ -2929,34 +2929,6 @@ private struct AOVModCartSheet: View {
                 )
             }
         }
-        .totoroxCenteredOverlay(
-            isPresented: !showCartSheet && downloadedMod != nil,
-            maxWidth: 356,
-            onDismiss: { dismissDownloadResult(overwrite: false) }
-        ) {
-            if let resultItem = downloadedMod {
-                CatalogDownloadResultCard(
-                    item: resultItem,
-                    onOverwrite: {
-                        dismissDownloadResult(overwrite: true)
-                    },
-                    onShare: {
-                        if let fileURL = resultItem.url {
-                            activeShareItem = ModShareItem(url: fileURL)
-                        }
-                    },
-                    onRetry: {
-                        let retryItems = resultItem.retryItems
-                        let retryDest = resultItem.retryDestination
-                        dismissDownloadResult(overwrite: false)
-                        executeBatch(items: retryItems, destination: retryDest)
-                    },
-                    onClose: {
-                        dismissDownloadResult(overwrite: false)
-                    }
-                )
-            }
-        }
         .totoroxErrorPopup(
             message: $errorMessage,
             action: "mod_store_cart",
