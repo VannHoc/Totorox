@@ -392,7 +392,7 @@ struct MergeFileView: View {
 
     private var mergeActionCard: some View {
         let effectiveFormat: AovMergeOutputFormat = selectedMods.first?.sourceFormat ?? outputFormat
-        VStack(spacing: 12) {
+        return VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Text(language.text("merge.output_format.title"))
                     .font(.system(size: 12.5, weight: .semibold))

@@ -56,6 +56,7 @@ public enum TotoConstants {
 
     public static let signatureLength = 64
     public static let tagLength = 16
+    public static let noncePrefixLength = 4
 
     public static let maxManifestLength = 256 * 1024
     public static let maxTOCLength = 16 * 1024 * 1024
