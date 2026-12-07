@@ -6,6 +6,7 @@ struct ContentView: View {
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @ObservedObject private var totoCoordinator = TotoInstallCoordinator.shared
+    @ObservedObject private var gateManager = CatalogLinkGateManager.shared
     @State private var showSettings: Bool = false
     @State private var showCommunity: Bool = false
     @State private var showLogs: Bool = false
@@ -13,6 +14,7 @@ struct ContentView: View {
     @State private var showLogoutConfirm: Bool = false
     @State private var showDeviceVerifySheet: Bool = false
     @Environment(\.appLanguage) private var language
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
@@ -150,26 +152,28 @@ struct ContentView: View {
             RedeemCodeSheet()
                 .preferredColorScheme(themeManager.mode.colorScheme)
         }
-        .sheet(isPresented: $showDeviceVerifySheet) {
-            NavigationStack {
-                ScrollView {
-                    DeviceVerificationCard(compact: false)
-                        .padding(16)
+        .totoroxCenteredOverlay(
+            isPresented: showDeviceVerifySheet,
+            onDismiss: { showDeviceVerifySheet = false }
+        ) {
+            DeviceVerificationCard(compact: false, onDismiss: {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                    showDeviceVerifySheet = false
                 }
-                .background(TotoroxTheme.pageBackground)
-                .navigationTitle(language.text("udid.verify.title"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(language.text("common.close")) {
-                            showDeviceVerifySheet = false
-                        }
-                    }
-                }
+            })
+        }
+        .totoroxCenteredOverlay(
+            isPresented: gateManager.activePrompt != nil,
+            onDismiss: { gateManager.cancelActiveGate() }
+        ) {
+            if let prompt = gateManager.activePrompt {
+                CatalogLinkGateSheetView(prompt: prompt)
             }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .preferredColorScheme(themeManager.mode.colorScheme)
+        }
+        .onChange(of: gateManager.activePrompt == nil) { isDismissed in
+            if isDismissed {
+                gateManager.gateSheetDidDismiss()
+            }
         }
         .alert(language.text("account.logout_confirm_title"), isPresented: $showLogoutConfirm) {
             Button(language.text("account.logout_button"), role: .destructive) {

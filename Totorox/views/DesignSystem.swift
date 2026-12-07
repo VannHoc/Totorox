@@ -590,38 +590,60 @@ struct DeviceVerificationCard: View {
     @Environment(\.openURL) private var openURL
 
     var compact: Bool = false
+    var onDismiss: (() -> Void)? = nil
 
     var body: some View {
         let needsLocalResync = license.isServerUDIDVerifiedMissingLocalDevice
+        let isModal = (onDismiss != nil)
         VStack(alignment: .leading, spacing: compact ? 10 : 12) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: needsLocalResync ? "arrow.triangle.2.circlepath.circle.fill" : "exclamationmark.shield.fill")
-                    .font(.system(size: compact ? 18 : 20, weight: .semibold))
+                    .font(.system(size: compact ? 17 : 19, weight: .semibold))
                     .foregroundStyle(Color.orange)
-                    .frame(width: compact ? 34 : 38, height: compact ? 34 : 38)
+                    .frame(width: compact ? 32 : 34, height: compact ? 32 : 34)
                     .background(Color.orange.opacity(0.12))
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(language.text(needsLocalResync ? "udid.resync.title" : "udid.verify.title"))
-                        .font(.system(size: compact ? 13 : 14, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                    Text(language.text(needsLocalResync ? "udid.resync.subtitle" : "udid.verify.subtitle"))
-                        .font(.system(size: compact ? 11 : 12))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                Text(language.text(needsLocalResync ? "udid.resync.title" : "udid.verify.title"))
+                    .font(.system(size: compact ? 13.5 : 15.5, weight: .bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 4)
+
+                if let onDismiss {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        onDismiss()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.65))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(language.text("common.close"))
                 }
             }
 
+            Text(language.text(needsLocalResync ? "udid.resync.subtitle" : "udid.verify.subtitle"))
+                .font(.system(size: compact ? 11.5 : 13))
+                .lineSpacing(2)
+                .foregroundStyle(TotoroxTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
             if !compact {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 7) {
                     stepRow(number: "1", text: language.text("udid.verify.step1"))
                     stepRow(number: "2", text: language.text("udid.verify.step2"))
                     stepRow(number: "3", text: language.text("udid.verify.step3"))
                 }
-                .padding(10)
-                .background(TotoroxTheme.pageBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(TotoroxTheme.searchBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
             Button {
@@ -649,18 +671,23 @@ struct DeviceVerificationCard: View {
             .buttonStyle(.plain)
             .disabled(license.deviceProfileURL() == nil)
         }
-        .padding(compact ? 12 : 16)
+        .padding(compact ? 12 : (isModal ? 18 : 16))
         .background(TotoroxTheme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: isModal ? 20 : 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: isModal ? 20 : 16, style: .continuous)
+                .stroke(Color.orange.opacity(isModal ? 0.25 : 0.35), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.03), radius: 6, x: 0, y: 2)
+        .shadow(
+            color: Color.black.opacity(isModal ? 0.18 : 0.03),
+            radius: isModal ? 20 : 6,
+            x: 0,
+            y: isModal ? 8 : 2
+        )
     }
 
     private func stepRow(number: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             Text(number)
                 .font(.system(size: 11, weight: .bold, design: .rounded))
                 .foregroundStyle(Color.orange)
@@ -668,39 +695,40 @@ struct DeviceVerificationCard: View {
                 .background(Color.orange.opacity(0.14))
                 .clipShape(Circle())
             Text(text)
-                .font(.system(size: 12))
-                .foregroundStyle(TotoroxTheme.textSecondary)
+                .font(.system(size: 12.5))
+                .foregroundStyle(TotoroxTheme.textPrimary.opacity(0.86))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
 struct DeviceVerificationCompactStrip: View {
+    @ObservedObject private var license = LicenseManager.shared
     @Environment(\.appLanguage) private var language
     var onTap: () -> Void
 
     var body: some View {
+        let needsLocalResync = license.isServerUDIDVerifiedMissingLocalDevice
         Button {
             TotoroxHaptics.lightTap()
             onTap()
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.shield.fill")
+                Image(systemName: needsLocalResync ? "arrow.triangle.2.circlepath.circle.fill" : "exclamationmark.shield.fill")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Color.orange)
 
-                Text(language.text("udid.verify.not_verified_short"))
+                Text(language.text(needsLocalResync ? "udid.resync.not_verified_short" : "udid.verify.not_verified_short"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(TotoroxTheme.textPrimary)
                     .lineLimit(1)
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 6)
 
-                Text(language.text("udid.verify.button"))
-                    .font(.system(size: 11, weight: .bold))
+                Text(language.text(needsLocalResync ? "udid.resync.cta_short" : "udid.verify.cta_short"))
+                    .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(Color.orange)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .bold))
@@ -1429,6 +1457,71 @@ struct TotoroxErrorModalView: View {
                 onDismiss()
             }
         }
+    }
+}
+
+// MARK: - Centered Notification Modal Overlay
+
+private struct TotoroxCenteredOverlayModifier<ModalContent: View>: ViewModifier {
+    let isPresented: Bool
+    let maxWidth: CGFloat
+    let onDismiss: () -> Void
+    @ViewBuilder let modalContent: () -> ModalContent
+
+    @ObservedObject private var themeManager = ThemeManager.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if isPresented {
+                    ZStack {
+                        Color.black.opacity(themeManager.mode == .dark ? 0.62 : 0.45)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                                    onDismiss()
+                                }
+                            }
+
+                        ViewThatFits(in: .vertical) {
+                            modalContent()
+                                .fixedSize(horizontal: false, vertical: true)
+                            ScrollView(showsIndicators: false) {
+                                modalContent()
+                            }
+                        }
+                        .frame(maxWidth: maxWidth)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 24)
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .opacity.combined(with: .scale(scale: 0.96))
+                        )
+                    }
+                    .zIndex(999)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isPresented)
+    }
+}
+
+extension View {
+    func totoroxCenteredOverlay<ModalContent: View>(
+        isPresented: Bool,
+        maxWidth: CGFloat = 380,
+        onDismiss: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> ModalContent
+    ) -> some View {
+        modifier(
+            TotoroxCenteredOverlayModifier(
+                isPresented: isPresented,
+                maxWidth: maxWidth,
+                onDismiss: onDismiss,
+                modalContent: content
+            )
+        )
     }
 }
 

@@ -437,7 +437,6 @@ struct CatalogView: View {
     @ObservedObject private var navCoordinator = AppNavigationCoordinator.shared
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
-    @ObservedObject private var gateManager = CatalogLinkGateManager.shared
     @State private var selectedGenre: CatalogGenre = .all
 
     private let twoColumnPillGrid: [GridItem] = [
@@ -506,14 +505,6 @@ struct CatalogView: View {
                 navCoordinator.catalogRoute = .aovMerge
                 navCoordinator.selectedTab = .catalog
             }
-        }
-        .sheet(item: $gateManager.activePrompt, onDismiss: {
-            gateManager.gateSheetDidDismiss()
-        }) { prompt in
-            CatalogLinkGateSheetView(prompt: prompt)
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.hidden)
-                .preferredColorScheme(themeManager.mode.colorScheme)
         }
     }
 

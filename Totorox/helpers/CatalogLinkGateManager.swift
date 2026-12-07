@@ -752,18 +752,13 @@ struct CatalogLinkGateSheetView: View {
     @Environment(\.appLanguage) private var language
 
     var body: some View {
-        VStack(spacing: 18) {
-            Capsule()
-                .fill(TotoroxTheme.textSecondary.opacity(0.28))
-                .frame(width: 40, height: 5)
-                .padding(.top, 10)
-
+        VStack(spacing: 14) {
             ZStack {
                 Circle()
                     .fill(prompt.accentColor.opacity(0.16))
-                    .frame(width: 62, height: 62)
+                    .frame(width: 54, height: 54)
                 Image(systemName: "link.badge.plus")
-                    .font(.system(size: 27, weight: .bold))
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(prompt.accentColor)
             }
 
@@ -787,6 +782,7 @@ struct CatalogLinkGateSheetView: View {
                 .lineSpacing(3.5)
                 .foregroundStyle(TotoroxTheme.textSecondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 6)
 
             if let hint = manager.statusHint {
@@ -861,11 +857,29 @@ struct CatalogLinkGateSheetView: View {
                 .buttonStyle(.plain)
             }
 
-            Spacer(minLength: 8)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
-        .background(TotoroxTheme.cardBackground.ignoresSafeArea())
+        .padding(18)
+        .overlay(alignment: .topTrailing) {
+            Button {
+                manager.cancelActiveGate()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.65))
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(language.text("common.close"))
+            .padding(14)
+        }
+        .background(TotoroxTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(prompt.accentColor.opacity(0.25), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task {
                 await manager.checkVerificationNow(silentPending: true)
