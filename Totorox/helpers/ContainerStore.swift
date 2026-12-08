@@ -1716,7 +1716,7 @@ enum ContainerStore {
         // Lookup the active container path for `bundleID` (handles reinstall UUID changes).
         if !cleanBundleID.isEmpty {
             if ContainerMetadataCache.shared.cachedLSStore == nil {
-                _ = installedIdentifiersFromLaunchServices()
+                _ = launchServicesStoreIdentifiers()
             }
             let lsCandidate = launchServicesExistingContainerPath(for: cleanBundleID)
             let scannerCandidate = AppContainerScanner.shared.getCachedInfo(forBundleID: cleanBundleID)?.dataPath
