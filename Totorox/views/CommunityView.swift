@@ -42,49 +42,59 @@ private enum FrameFilterOption: Int, CaseIterable, Identifiable {
 }
 
 /// Hình bong bóng chat bo góc bất đối xứng theo đúng thiết kế Figma (tương thích iOS 16.0+).
-private struct AsymmetricBubbleShape: Shape {
+private struct AsymmetricBubbleShape: InsettableShape {
     var topLeading: CGFloat
     var topTrailing: CGFloat
     var bottomLeading: CGFloat
     var bottomTrailing: CGFloat
+    var insetAmount: CGFloat = 0
+
+    func inset(by amount: CGFloat) -> Self {
+        var shape = self
+        shape.insetAmount += amount
+        return shape
+    }
 
     func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        let tl = min(min(topLeading, w / 2), h / 2)
-        let tr = min(min(topTrailing, w / 2), h / 2)
-        let bl = min(min(bottomLeading, w / 2), h / 2)
-        let br = min(min(bottomTrailing, w / 2), h / 2)
+        let insetRect = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        guard insetRect.width > 0, insetRect.height > 0 else { return Path() }
+
+        let w = insetRect.width
+        let h = insetRect.height
+        let tl = max(0, min(min(topLeading - insetAmount, w / 2), h / 2))
+        let tr = max(0, min(min(topTrailing - insetAmount, w / 2), h / 2))
+        let bl = max(0, min(min(bottomLeading - insetAmount, w / 2), h / 2))
+        let br = max(0, min(min(bottomTrailing - insetAmount, w / 2), h / 2))
 
         var path = Path()
-        path.move(to: CGPoint(x: rect.minX + tl, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - tr, y: rect.minY))
+        path.move(to: CGPoint(x: insetRect.minX + tl, y: insetRect.minY))
+        path.addLine(to: CGPoint(x: insetRect.maxX - tr, y: insetRect.minY))
         path.addArc(
-            center: CGPoint(x: rect.maxX - tr, y: rect.minY + tr),
+            center: CGPoint(x: insetRect.maxX - tr, y: insetRect.minY + tr),
             radius: tr,
             startAngle: .degrees(-90),
             endAngle: .degrees(0),
             clockwise: false
         )
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - br))
+        path.addLine(to: CGPoint(x: insetRect.maxX, y: insetRect.maxY - br))
         path.addArc(
-            center: CGPoint(x: rect.maxX - br, y: rect.maxY - br),
+            center: CGPoint(x: insetRect.maxX - br, y: insetRect.maxY - br),
             radius: br,
             startAngle: .degrees(0),
             endAngle: .degrees(90),
             clockwise: false
         )
-        path.addLine(to: CGPoint(x: rect.minX + bl, y: rect.maxY))
+        path.addLine(to: CGPoint(x: insetRect.minX + bl, y: insetRect.maxY))
         path.addArc(
-            center: CGPoint(x: rect.minX + bl, y: rect.maxY - bl),
+            center: CGPoint(x: insetRect.minX + bl, y: insetRect.maxY - bl),
             radius: bl,
             startAngle: .degrees(90),
             endAngle: .degrees(180),
             clockwise: false
         )
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + tl))
+        path.addLine(to: CGPoint(x: insetRect.minX, y: insetRect.minY + tl))
         path.addArc(
-            center: CGPoint(x: rect.minX + tl, y: rect.minY + tl),
+            center: CGPoint(x: insetRect.minX + tl, y: insetRect.minY + tl),
             radius: tl,
             startAngle: .degrees(180),
             endAngle: .degrees(270),
