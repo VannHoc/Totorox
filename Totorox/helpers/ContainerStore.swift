@@ -1446,17 +1446,29 @@ enum ContainerStore {
             ("Containers/Data/Application/", false),
             ("Containers/Shared/AppGroup/", true)
         ]
+        var bestMatch: (index: String.Index, rootPath: String, idOrUUID: String, isAppGroup: Bool)?
         for entry in roots {
-            if let range = canonicalPath.range(of: entry.prefix) {
+            if let range = canonicalPath.range(of: entry.prefix, options: .backwards) {
                 let prefixPath = String(canonicalPath[..<range.upperBound])
                 let after = canonicalPath[range.upperBound...]
                 let idOrUUID = String(after.split(separator: "/").first ?? "")
                 if !idOrUUID.isEmpty {
-                    return (prefixPath + idOrUUID, idOrUUID, entry.isAppGroup)
+                    let rootPath = prefixPath + idOrUUID
+                    if bestMatch == nil || range.lowerBound > bestMatch!.index {
+                        bestMatch = (range.lowerBound, rootPath, idOrUUID, entry.isAppGroup)
+                    }
                 }
             }
         }
-        return nil
+        guard let match = bestMatch else { return nil }
+        // Paths inside our own temporaryDirectory (e.g. XCTest tempRoot on iOS Simulator / device)
+        // belong to local staging/tests rather than an external target container root.
+        if !cachedHomeCanonical.isEmpty,
+           match.rootPath == cachedHomeCanonical,
+           canonicalPath.hasPrefix(cachedHomeCanonical + "/tmp/") {
+            return nil
+        }
+        return (match.rootPath, match.idOrUUID, match.isAppGroup)
     }
 
     static func grantContainerAccess(_ containerPath: String, requireWrite: Bool = false) -> Int64 {
