@@ -560,16 +560,18 @@ public final class OverwriteBackupManager: ObservableObject {
         let fm = fileManager
 
         let outcome = await Task.detached(priority: .userInitiated) { () -> OverwriteRestoreResult in
-            // 1. Kích hoạt lại quyền sandbox vào container đích (nếu có bundleID)
+            // 1. Kích hoạt hoặc xác minh lại quyền sandbox vào container đích (MCM hoặc worse_query / LaunchServices trên iOS 26+)
             let resolvedDestRoot: URL
             let cacheInvalidationPath: String
             if !session.bundleID.isEmpty || !session.destinationRootPath.isEmpty {
-                var actError: NSString? = nil
-                let destUUID = (session.destinationRootPath as NSString).lastPathComponent
-                let activatedPath = (UUID(uuidString: destUUID) != nil ? MCMActivateContainerPath(2, destUUID, false, &actError) : nil)
-                    ?? (!session.bundleID.isEmpty ? MCMActivateContainerPath(2, session.bundleID, false, &actError) : nil)
-                let isContainerBacked = !session.bundleID.isEmpty || UUID(uuidString: destUUID) != nil
-                if let liveRoot = activatedPath, !liveRoot.isEmpty {
+                let canonicalSaved = ContainerDiscoveryMerger.canonicalPath(session.destinationRootPath)
+                let savedContainer = ContainerStore.containerRootComponent(in: canonicalSaved)
+                let isContainerBacked = !session.bundleID.isEmpty || savedContainer != nil
+                if let liveRoot = ContainerStore.resolveLiveContainerRoot(
+                    bundleID: session.bundleID,
+                    savedDestinationPath: session.destinationRootPath,
+                    targetSubfolder: session.targetSubfolder
+                ), !liveRoot.isEmpty {
                     _ = ContainerStore.ensureContainerAccess(for: liveRoot, requireWrite: true)
                     let baseURL = URL(fileURLWithPath: liveRoot).resolvingSymlinksInPath().standardizedFileURL
                     let sub = session.targetSubfolder.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -578,8 +580,8 @@ public final class OverwriteBackupManager: ObservableObject {
                         : baseURL.appendingPathComponent(sub, isDirectory: true).standardizedFileURL
                     cacheInvalidationPath = liveRoot
                 } else if isContainerBacked {
-                    // Session thuộc container thật nhưng không kích hoạt được (app bị cài lại/
-                    // đổi UUID). Không fallback vào path cũ để tránh ghi vào path mồ côi
+                    // Session thuộc container thật nhưng không kích hoạt/xác minh được (app bị gỡ hoặc
+                    // container không còn tồn tại). Không fallback vào path cũ để tránh ghi vào path mồ côi
                     // và báo thành công giả.
                     return OverwriteRestoreResult(
                         restoredOriginalCount: 0,

@@ -1441,7 +1441,7 @@ enum ContainerStore {
         )
     }
 
-    private static func containerRootComponent(in canonicalPath: String) -> (rootPath: String, idOrUUID: String, isAppGroup: Bool)? {
+    static func containerRootComponent(in canonicalPath: String) -> (rootPath: String, idOrUUID: String, isAppGroup: Bool)? {
         let roots: [(prefix: String, isAppGroup: Bool)] = [
             ("Containers/Data/Application/", false),
             ("Containers/Shared/AppGroup/", true)
@@ -1669,6 +1669,123 @@ enum ContainerStore {
         _ = grantContainerAccess(targetPath, requireWrite: requireWrite)
         return targetPath
         #endif
+    }
+
+    /// Resolves the live container root path for backup rollback across both
+    /// MCM-capable builds (iOS 16–18) and `worse_query` / LaunchServices builds (iOS 26+).
+    /// Returns `nil` when a container-backed session's target container no longer exists or
+    /// cannot be accessed, preventing orphaned writes to deleted UUID paths.
+    static func resolveLiveContainerRoot(
+        bundleID: String,
+        savedDestinationPath: String,
+        targetSubfolder: String = ""
+    ) -> String? {
+        let cleanBundleID = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canonicalSaved = ContainerDiscoveryMerger.canonicalPath(savedDestinationPath)
+        let savedContainer = containerRootComponent(in: canonicalSaved)
+        let cleanSub = targetSubfolder.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let actClass: UInt64 = {
+            guard let saved = savedContainer else { return 2 }
+            let known = MCMContainerClassForPath(saved.rootPath)
+            return known != 0 ? known : (saved.isAppGroup ? 7 : 2)
+        }()
+
+        // 1. Prefer MCM activation when available (iOS 16–18 / entitled builds).
+        if !cleanBundleID.isEmpty {
+            var actErr: NSString? = nil
+            if let activatedByBundle = MCMActivateContainerPath(2, cleanBundleID, false, &actErr),
+               !activatedByBundle.isEmpty {
+                _ = ensureContainerAccess(for: activatedByBundle, requireWrite: true)
+                return ContainerDiscoveryMerger.canonicalPath(activatedByBundle)
+            }
+        }
+        if let saved = savedContainer {
+            var actErr: NSString? = nil
+            if let activatedByUUID = MCMActivateContainerPath(actClass, saved.idOrUUID, saved.isAppGroup, &actErr),
+               !activatedByUUID.isEmpty {
+                let canonicalActivated = ContainerDiscoveryMerger.canonicalPath(activatedByUUID)
+                if cleanBundleID.isEmpty
+                    || !matchesDifferentBundle(containerPath: canonicalActivated, expectedBundleID: cleanBundleID) {
+                    _ = ensureContainerAccess(for: canonicalActivated, requireWrite: true)
+                    return canonicalActivated
+                }
+            }
+        }
+
+        // 2. iOS 26+ (`worse_query` / LaunchServices `.csstore` + AppContainerScanner):
+        // Lookup the active container path for `bundleID` (handles reinstall UUID changes).
+        if !cleanBundleID.isEmpty {
+            if ContainerMetadataCache.shared.cachedLSStore == nil {
+                _ = installedIdentifiersFromLaunchServices()
+            }
+            let lsCandidate = launchServicesExistingContainerPath(for: cleanBundleID)
+            let scannerCandidate = AppContainerScanner.shared.getCachedInfo(forBundleID: cleanBundleID)?.dataPath
+            let metaScanCandidate = (lsCandidate == nil && scannerCandidate == nil)
+                ? resolveAppContainerPathByMetadataScan(bundleID: cleanBundleID)
+                : nil
+
+            var seenCandidates = Set<String>()
+            for candidate in [lsCandidate, scannerCandidate, metaScanCandidate].compactMap({ $0 }) {
+                let canonical = ContainerDiscoveryMerger.canonicalPath(candidate)
+                guard !canonical.isEmpty, seenCandidates.insert(canonical).inserted else { continue }
+                guard !matchesDifferentBundle(containerPath: canonical, expectedBundleID: cleanBundleID) else { continue }
+
+                _ = ensureContainerAccess(for: canonical, requireWrite: true)
+                let subPath = cleanSub.isEmpty
+                    ? canonical
+                    : (canonical as NSString).appendingPathComponent(cleanSub)
+                if !cleanSub.isEmpty {
+                    _ = ensureContainerAccess(for: subPath, requireWrite: true)
+                }
+
+                let reachable = (containerNodeExists(canonical) && SandboxGrantRouter.verifyAccess(path: canonical, requireWrite: false) == 0)
+                    || (!cleanSub.isEmpty && containerNodeExists(subPath) && SandboxGrantRouter.verifyAccess(path: subPath, requireWrite: true) == 0)
+                if reachable {
+                    log("overwrite-backup: resolved live container via LaunchServices/scanner bundleID=\(cleanBundleID) path=\(canonical)")
+                    return canonical
+                }
+            }
+        }
+
+        // 3. Fallback: verify the saved container root via `worse_query` when LaunchServices
+        // cache has no entry for `bundleID` (or `bundleID` is empty).
+        if let saved = savedContainer {
+            _ = ensureContainerAccess(for: saved.rootPath, requireWrite: true)
+            let subPath = cleanSub.isEmpty
+                ? (!canonicalSaved.isEmpty ? canonicalSaved : saved.rootPath)
+                : (saved.rootPath as NSString).appendingPathComponent(cleanSub)
+            if subPath != saved.rootPath {
+                _ = ensureContainerAccess(for: subPath, requireWrite: true)
+            }
+            let reachable = (containerNodeExists(subPath) && SandboxGrantRouter.verifyAccess(path: subPath, requireWrite: true) == 0)
+                || (containerNodeExists(saved.rootPath) && SandboxGrantRouter.verifyAccess(path: saved.rootPath, requireWrite: false) == 0)
+            if reachable {
+                if !cleanBundleID.isEmpty,
+                   matchesDifferentBundle(containerPath: saved.rootPath, expectedBundleID: cleanBundleID) {
+                    log("overwrite-backup: rejected stale container \(saved.rootPath) for \(cleanBundleID)")
+                    return nil
+                }
+                log("overwrite-backup: verified saved container via worse_query/access path=\(saved.rootPath)")
+                return saved.rootPath
+            }
+        }
+
+        return nil
+    }
+
+    private static func containerNodeExists(_ path: String) -> Bool {
+        var st = stat()
+        return stat(path, &st) == 0 || FileManager.default.fileExists(atPath: path)
+    }
+
+    private static func matchesDifferentBundle(containerPath: String, expectedBundleID: String) -> Bool {
+        guard !expectedBundleID.isEmpty else { return false }
+        let meta = readContainerMetadata(containerPath: containerPath)
+            ?? readDirectMetadataIfAvailable(containerPath: containerPath)
+        guard let actual = meta?.bundleID, !actual.isEmpty else {
+            return false
+        }
+        return actual.caseInsensitiveCompare(expectedBundleID) != .orderedSame
     }
 
     static func containersFromFilesystem() -> [InstalledApp] {

@@ -147,4 +147,76 @@ final class OverwriteBackupManagerTests: XCTestCase {
         XCTAssertEqual(manager.sessions.map(\.patchName), ["Mod_3.zip", "Mod_2.zip"])
         XCTAssertFalse(fm.fileExists(atPath: backupRoot.appendingPathComponent(createdIDs[0].uuidString).path))
     }
+
+    @MainActor
+    func testRestoreContainerBackedSessionWorksWithoutMCMAndRejectsDeletedContainer() async throws {
+        let fm = FileManager.default
+        let backupRoot = tempRoot.appendingPathComponent("ContainerBackups", isDirectory: true)
+        let containerUUID = UUID().uuidString
+        let fakeContainerRoot = tempRoot
+            .appendingPathComponent("Containers/Data/Application/\(containerUUID)", isDirectory: true)
+        let docsRoot = fakeContainerRoot.appendingPathComponent("Documents", isDirectory: true)
+        let sourceRoot = tempRoot.appendingPathComponent("Source", isDirectory: true)
+        try fm.createDirectory(at: docsRoot, withIntermediateDirectories: true)
+        try fm.createDirectory(at: sourceRoot, withIntermediateDirectories: true)
+
+        let origData = Data("STOCK_FILE".utf8)
+        let modData = Data("MODDED_FILE".utf8)
+        try origData.write(to: docsRoot.appendingPathComponent("hero.bytes"))
+        try modData.write(to: sourceRoot.appendingPathComponent("hero.bytes"))
+
+        let manager = OverwriteBackupManager(rootDirectory: backupRoot, maxRetainedSessions: 5)
+        let recorder = manager.createRecorder(
+            patchName: "Fix h.zip",
+            bundleID: "com.garena.game.kgvn",
+            appName: "Liên Quân Mobile",
+            targetSubfolder: "Documents",
+            destinationRoot: docsRoot
+        )
+        let ioResult = await FileIOEngine.shared.applyMappedFiles(
+            [(source: "hero.bytes", destination: "hero.bytes")],
+            from: sourceRoot,
+            to: docsRoot,
+            beforeWriteFile: { destURL, existedBefore in
+                recorder.recordBeforeWrite(destinationURL: destURL, existedBefore: existedBefore)
+            },
+            conflictResolver: { _, _, _ in .replace }
+        )
+        let session = try XCTUnwrap(recorder.finalize(succeededURLs: ioResult.succeeded))
+        manager.saveSession(session)
+
+        // Should succeed even when MCMActivateContainerPath returns nil (iOS 26+ worse_query path).
+        let restoreOK = await manager.restoreSession(session)
+        XCTAssertFalse(restoreOK.hasFailures)
+        XCTAssertEqual(restoreOK.restoredOriginalCount, 1)
+        XCTAssertEqual(try Data(contentsOf: docsRoot.appendingPathComponent("hero.bytes")), origData)
+
+        // When the target container UUID no longer exists, restore must abort instead of recreating orphan paths.
+        try fm.removeItem(at: fakeContainerRoot)
+        let missingSession = OverwriteBackupSession(
+            patchName: "Stale.zip",
+            bundleID: "com.nonexistent.orphan.test",
+            appName: "Missing",
+            targetSubfolder: "Documents",
+            destinationRootPath: docsRoot.path,
+            entries: [
+                OverwriteBackupEntry(
+                    relativePath: "hero.bytes",
+                    destinationPath: docsRoot.appendingPathComponent("hero.bytes").path,
+                    backupRelativePath: nil,
+                    wasNewFile: true,
+                    originalSize: nil,
+                    writtenSize: 10
+                )
+            ],
+            totalBackupBytes: 0
+        )
+        let restoreMissing = await manager.restoreSession(missingSession)
+        XCTAssertTrue(restoreMissing.hasFailures)
+        XCTAssertEqual(
+            restoreMissing.failedItems.first?.reason,
+            AppLanguage.current.text("overwrite.backup.container_activation_failed")
+        )
+        XCTAssertFalse(fm.fileExists(atPath: fakeContainerRoot.path))
+    }
 }
