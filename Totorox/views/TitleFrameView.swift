@@ -290,6 +290,7 @@ struct TitleAvatarFrameView: View {
     var showAuraHalo: Bool = true
     var customImage: UIImage? = nil
     var avatarUrl: String? = nil
+    var isAnonymous: Bool = false
     var animate: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -353,8 +354,23 @@ struct TitleAvatarFrameView: View {
                     .frame(width: size + 16, height: size + 16)
             }
 
-            // Avatar tròn bên trong (ưu tiên ảnh cục bộ của chính bạn -> ảnh từ server -> chữ cái đầu)
-            if let customImage {
+            // Avatar tròn bên trong (ưu tiên ẩn danh -> ảnh cục bộ của chính bạn -> ảnh từ server -> chữ cái đầu)
+            if isAnonymous {
+                if let anonUIImage = UIImage(named: "AnonymousAvatar") {
+                    Image(uiImage: anonUIImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size, height: size)
+                        .clipShape(Circle())
+                } else {
+                    Image(systemName: "eye.slash.circle.fill")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: size, height: size)
+                        .foregroundStyle(Color.secondary)
+                        .clipShape(Circle())
+                }
+            } else if let customImage {
                 Image(uiImage: customImage)
                     .resizable()
                     .scaledToFill()

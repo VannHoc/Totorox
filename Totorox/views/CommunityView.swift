@@ -1341,14 +1341,15 @@ struct CommunityView: View {
                     username: me.username,
                     frame: me.frame,
                     size: 42,
-                    customImage: avatarStore.avatarImage(for: me.userId),
-                    avatarUrl: me.avatarUrl,
+                    customImage: me.isAnonymous ? nil : avatarStore.avatarImage(for: me.userId),
+                    avatarUrl: me.isAnonymous ? nil : me.avatarUrl,
+                    isAnonymous: me.isAnonymous,
                     animate: false
                 )
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(me.isAnonymous ? me.maskedPreview : me.username)
+                        Text(me.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : me.username)
                             .font(.system(size: 15, weight: .bold, design: .rounded))
                             .foregroundStyle(TotoroxTheme.textPrimary)
                             .lineLimit(1)
@@ -1380,14 +1381,9 @@ struct CommunityView: View {
                     Task { await vm.toggleAnonymous(newValue) }
                 }
             )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(language.text("community.leaderboard.hide_name_title"))
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                    Text(language.text("community.leaderboard.hide_name_preview", me.maskedPreview))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                }
+                Text(language.text("community.leaderboard.hide_name_title"))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
             }
             .tint(TotoroxTheme.mintAccent)
             .disabled(vm.isUpdatingPrivacy)
@@ -1454,13 +1450,14 @@ struct CommunityView: View {
                 username: entry.displayName,
                 frame: entry.frame,
                 size: isCenterChampion ? 46 : 36,
-                customImage: entry.isMe ? avatarStore.avatarImage(for: entry.userId) : nil,
-                avatarUrl: entry.avatarUrl,
+                customImage: (entry.isMe && !entry.isAnonymous) ? avatarStore.avatarImage(for: entry.userId) : nil,
+                avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
+                isAnonymous: entry.isAnonymous,
                 animate: false
             )
 
             VStack(spacing: 3) {
-                Text(entry.displayName)
+                Text(entry.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : entry.displayName)
                     .font(.system(size: isCenterChampion ? 13.5 : 12.5, weight: .bold, design: .rounded))
                     .foregroundStyle(TotoroxTheme.textPrimary)
                     .lineLimit(1)
@@ -1534,14 +1531,15 @@ struct CommunityView: View {
                 username: entry.displayName,
                 frame: entry.frame,
                 size: 34,
-                customImage: entry.isMe ? avatarStore.avatarImage(for: entry.userId) : nil,
-                avatarUrl: entry.avatarUrl,
+                customImage: (entry.isMe && !entry.isAnonymous) ? avatarStore.avatarImage(for: entry.userId) : nil,
+                avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
+                isAnonymous: entry.isAnonymous,
                 animate: false
             )
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(entry.displayName)
+                    Text(entry.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : entry.displayName)
                         .font(.system(size: rowTitleSize, weight: .semibold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .lineLimit(1)
