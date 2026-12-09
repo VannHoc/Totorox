@@ -119,47 +119,25 @@ struct MergeFileView: View {
     // MARK: - Card 1: Header Banner
 
     private var headerBannerCard: some View {
-        let lockedFormat = selectedMods.first?.sourceFormat
-        return VibrantHeroHeaderCard(
+        VibrantHeroHeaderCard(
             title: language.text("catalog.aov.hero.merge"),
             iconName: "square.stack.3d.up.fill",
             palette: .blazingGold
         ) {
-            if let lockedFormat {
-                HStack(spacing: 5) {
-                    Image(systemName: lockedFormat == .toto ? "checkmark.shield.fill" : "doc.zipper")
-                        .font(.system(size: 10.5, weight: .bold))
-                    Text(lockedFormat.badgeTitle)
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    Text("• \(language.text("merge.output_format.locked_by_input"))")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.white.opacity(0.24), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.36), lineWidth: 0.8))
-            } else {
-                HStack(spacing: 5) {
-                    bannerFormatPill(icon: "doc.zipper", text: ".ZIP")
-                    bannerFormatPill(icon: "checkmark.shield.fill", text: ".TOTO")
-                }
+            HStack(spacing: 4.5) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 10, weight: .bold))
+                Text("VannHoc")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .lineLimit(1)
             }
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.white.opacity(0.22), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.32), lineWidth: 0.8))
+            .fixedSize()
         }
-    }
-
-    private func bannerFormatPill(icon: String, text: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 10, weight: .bold))
-            Text(text)
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-        }
-        .foregroundStyle(Color.white)
-        .padding(.horizontal, 8.5)
-        .padding(.vertical, 5)
-        .background(Color.white.opacity(0.22), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.32), lineWidth: 0.8))
     }
 
     // MARK: - Card 2: Danh sách gói Mod (.zip)
@@ -443,7 +421,7 @@ struct MergeFileView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 10.5, weight: .bold))
-                        Text("\(language.text("merge.output_format.locked_by_input")) (.ZIP / .TOTO)")
+                        Text(language.text("merge.output_format.locked_by_input"))
                             .font(.system(size: 11, weight: .semibold, design: .rounded))
                     }
                     .foregroundStyle(mergeAccent)

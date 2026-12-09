@@ -43,7 +43,7 @@ struct UpdateModSkinView: View {
     @State private var progressValue: Double = 0.0
     @State private var activeTask: Task<Void, Never>? = nil
     @State private var updatedOutput: UpdatedModOutput? = nil
-    @State private var outputFormat: ModUpdaterOutputFormat = .zip
+    @State private var outputFormat: ModUpdaterOutputFormat = .toto
     @State private var inputIsToto: Bool = false
     @State private var outputPassword: String = ""
     @State private var showOutputPassword: Bool = false
@@ -458,39 +458,17 @@ struct UpdateModSkinView: View {
 
                 Spacer(minLength: 4)
 
-                if inputIsToto {
-                    HStack(spacing: 5) {
-                        Image(systemName: "lock.shield.fill")
-                            .font(.system(size: 11, weight: .bold))
-                        Text(ModUpdaterOutputFormat.toto.badgeTitle)
-                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                        Text("(\(language.text("merge.output_format.locked_by_input")))")
-                            .font(.system(size: 10.5, weight: .medium))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(updaterAccent)
-                    .clipShape(Capsule())
-                } else {
-                    ForEach([ModUpdaterOutputFormat.zip, ModUpdaterOutputFormat.patch3105]) { fmt in
-                        let isSelected = (outputFormat == fmt)
-                        Button {
-                            TotoroxHaptics.lightTap()
-                            outputFormat = fmt
-                        } label: {
-                            Text(fmt.badgeTitle)
-                                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(isSelected ? .white : TotoroxTheme.textPrimary)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 6)
-                                .background(isSelected ? updaterAccent : TotoroxTheme.searchBackground)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(isWorking || isPreparingResources || isImportingOldMod)
-                    }
+                HStack(spacing: 5) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 11, weight: .bold))
+                    Text(ModUpdaterOutputFormat.toto.badgeTitle)
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
                 }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(updaterAccent)
+                .clipShape(Capsule())
             }
 
             if outputFormat == .toto {
@@ -859,7 +837,7 @@ struct UpdateModSkinView: View {
                     self.requiresPasswordInput = is3105 || totoRequiresPwd
                     if !self.requiresPasswordInput { self.inputPassword = "" }
                     self.outputPassword = ""
-                    self.outputFormat = isToto ? .toto : (is3105 ? .patch3105 : .zip)
+                    self.outputFormat = .toto
                     self.inspectionPreview = nil
                     self.updatedOutput = nil
                     self.isImportingOldMod = false
@@ -918,7 +896,7 @@ struct UpdateModSkinView: View {
         let pw = inputPassword
         let outPw = outputPassword.trimmingCharacters(in: .whitespacesAndNewlines)
         let upg = upgradeMissingFeatures
-        let selectedOutFormat = inputIsToto ? .toto : (outputFormat == .toto ? .zip : outputFormat)
+        let selectedOutFormat: ModUpdaterOutputFormat = .toto
         let gateAccent = updaterAccent
         let gateTitle = language.text("catalog.sub.update_mod")
 

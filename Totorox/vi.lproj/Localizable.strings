@@ -360,9 +360,9 @@
 
 /* --- Tab 4: AoV Mod Merger UI & Engine --- */
 "merge.header.subtitle" = "Hợp nhất nhiều tệp mod (.zip/.toto), giữ trọn vẹn hiệu ứng gốc.";
-"merge.list.title" = "Danh sách tệp Mod (.zip / .toto)";
+"merge.list.title" = "Danh sách tệp Mod";
 "merge.list.file_count" = "%lld tệp";
-"merge.list.empty_hint" = "Chọn từ 2 tệp mod (.zip hoặc .toto) trở lên để bắt đầu gộp.";
+"merge.list.empty_hint" = "Chọn từ 2 tệp trở lên để gộp";
 "merge.button.add_first" = "Thêm tệp mod (.zip / .toto)";
 "merge.button.add_more" = "Thêm tệp mod";
 "merge.output_format.title" = "Định dạng xuất:";

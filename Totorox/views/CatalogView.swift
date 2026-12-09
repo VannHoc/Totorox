@@ -776,18 +776,18 @@ struct CatalogView: View {
         )
 
         return Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(
                             isMaintenance
                                 ? Color.orange.opacity(0.14)
                                 : item.accentColor.opacity(isHighlighted ? (isDark ? 0.28 : 0.18) : 0.14)
                         )
-                        .frame(width: 40, height: 40)
+                        .frame(width: 38, height: 38)
 
                     Image(systemName: isMaintenance ? "wrench.and.screwdriver.fill" : item.iconName)
-                        .font(.system(size: 16.5, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(isMaintenance ? Color.orange : item.accentColor)
                 }
 
@@ -800,24 +800,27 @@ struct CatalogView: View {
                                 : TotoroxTheme.textPrimary
                         )
                         .lineLimit(1)
+                        .minimumScaleFactor(0.82)
 
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3.5) {
                         Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 9.5, weight: .semibold))
                         Text(featureUpdatedSubtitle(for: fKey))
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(TotoroxTheme.textSecondary)
-                    .lineLimit(1)
                 }
+                .layoutPriority(1)
 
-                Spacer(minLength: 6)
+                Spacer(minLength: 4)
 
                 secondaryStatusBadgeView(badge)
                     .fixedSize()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 11.5, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(
                         isHighlighted
                             ? item.accentColor.opacity(0.85)
@@ -825,7 +828,7 @@ struct CatalogView: View {
                     )
                     .fixedSize()
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .padding(.vertical, 13)
             .frame(maxWidth: .infinity)
             .background {
@@ -860,54 +863,54 @@ struct CatalogView: View {
     private func secondaryStatusBadgeView(_ badge: CatalogTabStatusBadge) -> some View {
         switch badge {
         case .maintenance:
-            HStack(spacing: 4) {
+            HStack(spacing: 3.5) {
                 Image(systemName: "wrench.and.screwdriver.fill")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
                 Text(language.text("catalog.status.maintenance"))
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
             }
             .foregroundStyle(Color.orange)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4.5)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(Color.orange.opacity(0.14))
             .clipShape(Capsule())
 
         case .unlockedFree:
             HStack(spacing: 3.5) {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
                 Text(language.text("catalog.status.free"))
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
             }
             .foregroundStyle(TotoroxTheme.mintAccent)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4.5)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(TotoroxTheme.mintAccent.opacity(0.13))
             .clipShape(Capsule())
 
         case .unlockedPaid:
             HStack(spacing: 3.5) {
                 Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
                 Text(language.text("catalog.status.purchased"))
-                    .font(.system(size: 10.5, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
             }
             .foregroundStyle(TotoroxTheme.mintAccent)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4.5)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(TotoroxTheme.mintAccent.opacity(0.13))
             .clipShape(Capsule())
 
         case .locked(let priceVnd):
             HStack(spacing: 3.5) {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
                 Text(TotoroxCurrency.formatCompactK(priceVnd))
-                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
             }
             .foregroundStyle(Color.orange)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4.5)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(Color.orange.opacity(0.14))
             .clipShape(Capsule())
         }

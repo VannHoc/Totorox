@@ -360,9 +360,9 @@
 
 /* --- Tab 4: AoV Mod Merger UI & Engine --- */
 "merge.header.subtitle" = "Merge multiple .zip or .toto mod archives while preserving original effects.";
-"merge.list.title" = "Mod Archives (.zip / .toto)";
+"merge.list.title" = "Mod Archives";
 "merge.list.file_count" = "%lld files";
-"merge.list.empty_hint" = "Select 2 or more hero .zip or .toto mod packs to merge into one complete archive.";
+"merge.list.empty_hint" = "Select 2 or more files to merge";
 "merge.button.add_first" = "Select Mod Files (.zip / .toto)";
 "merge.button.add_more" = "Add More Mod Files";
 "merge.output_format.title" = "Output format:";

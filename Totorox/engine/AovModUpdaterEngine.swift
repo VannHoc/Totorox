@@ -39,7 +39,7 @@ public enum ModUpdaterOutputFormat: String, CaseIterable, Identifiable, Sendable
         switch self {
         case .zip: return ".ZIP"
         case .patch3105: return ".3105"
-        case .toto: return ".TOTO"
+        case .toto: return ".toto"
         }
     }
 }
@@ -917,7 +917,7 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         oldModURL: URL,
         inputPassword: String?,
         upgradeMissingFeatures: Bool,
-        outputFormat: ModUpdaterOutputFormat = .zip,
+        outputFormat: ModUpdaterOutputFormat = .toto,
         outputPassword: String? = nil,
         totoAuthor: String = "Totorox",
         gateID: String? = nil,
@@ -928,11 +928,6 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         let hwid = await LicenseManager.shared.deviceIdentifier
 
         let isTotoSource = detectOldModIsToto(oldModURL: oldModURL)
-        if isTotoSource != (outputFormat == .toto) {
-            throw AovModUpdaterError.invalidOldModArchive(
-                AppLanguage.current.text("merge.error.format_mismatch")
-            )
-        }
 
         let workDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("TotoroxUpdRun_\(UUID().uuidString)", isDirectory: true)
