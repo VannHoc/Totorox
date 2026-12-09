@@ -1034,13 +1034,22 @@ struct FolderExplorerView: View {
                 }
             }
         }
-        .sheet(item: $outcomeResult) { wrapper in
-            OverwriteOutcomeView(result: wrapper.result) {
+        .totoroxCenteredOverlay(
+            isPresented: outcomeResult != nil,
+            maxWidth: 360,
+            onDismiss: {
                 outcomeResult = nil
                 ContainerMetadataCache.shared.invalidate(path: currentURL.path)
                 loadCurrentDirectory(forceRefresh: true)
             }
-            .preferredColorScheme(themeManager.mode.colorScheme)
+        ) {
+            if let wrapper = outcomeResult {
+                OverwriteOutcomeView(result: wrapper.result) {
+                    outcomeResult = nil
+                    ContainerMetadataCache.shared.invalidate(path: currentURL.path)
+                    loadCurrentDirectory(forceRefresh: true)
+                }
+            }
         }
         .overlay {
             if let conflict = activeConflict {

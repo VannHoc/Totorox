@@ -685,6 +685,13 @@
 "catalog.sub.mod_map" = "Mod map";
 "catalog.sub.fix_lag" = "Fix lag";
 "catalog.sub.br_mod_skin" = "Mod Skin";
+"catalog.status.free" = "Miễn phí";
+"catalog.status.purchased" = "Đã mua";
+"catalog.status.maintenance" = "Bảo trì";
+"catalog.updated_at" = "Cập nhật: %@";
+"catalog.ready_hint" = "Sẵn sàng sử dụng";
+"catalog.maintenance.title" = "Chức năng đang bảo trì";
+"catalog.maintenance.message" = "Chức năng \"%@\" hiện đang được quản trị viên tạm tắt để bảo trì hoặc cập nhật. Vui lòng quay lại sau!";
 
 /* --- Update Mod Skin (Server-Side + Smart Snapshot Cache) --- */
 "modupdater.step1.title" = "Resources Gốc Mới Nhất";

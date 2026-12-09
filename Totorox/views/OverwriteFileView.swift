@@ -285,11 +285,18 @@ struct OverwriteFileView: View {
                 }
             )
         }
-        .sheet(item: $outcomeResult) { wrapper in
-            OverwriteOutcomeView(result: wrapper.result) {
+        .totoroxCenteredOverlay(
+            isPresented: outcomeResult != nil,
+            maxWidth: 360,
+            onDismiss: {
                 outcomeResult = nil
             }
-            .preferredColorScheme(themeManager.mode.colorScheme)
+        ) {
+            if let wrapper = outcomeResult {
+                OverwriteOutcomeView(result: wrapper.result) {
+                    outcomeResult = nil
+                }
+            }
         }
         .sheet(item: $selectedHistorySession) { session in
             OverwriteBackupDetailSheet(

@@ -267,10 +267,32 @@ private enum FieryHeroPalette {
     }
 }
 
+private struct MaintenanceFeatureAlert: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+}
+
+private enum CatalogDateFormatterCache {
+    static let dayFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "dd/MM/yyyy"
+        df.locale = Locale(identifier: "en_US_POSIX")
+        return df
+    }()
+}
+
+private enum CatalogTabStatusBadge {
+    case maintenance
+    case unlockedFree
+    case unlockedPaid
+    case locked(priceVnd: Int)
+}
+
 private struct FieryHeroCardButton: View {
     let title: String
     let icon: String
     let palette: FieryHeroPalette
+    var isMaintenance: Bool = false
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -369,7 +391,7 @@ private struct FieryHeroCardButton: View {
                                             .stroke(Color.white.opacity(0.34), lineWidth: 0.9)
                                     )
 
-                                Image(systemName: icon)
+                                Image(systemName: isMaintenance ? "wrench.and.screwdriver.fill" : icon)
                                     .font(.system(size: 16.5, weight: .bold))
                                     .foregroundStyle(.white)
                                     .shadow(color: Color.black.opacity(0.28), radius: 2, x: 0, y: 1)
@@ -398,6 +420,7 @@ private struct FieryHeroCardButton: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 98)
+                .opacity(isMaintenance ? 0.65 : 1.0)
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(
@@ -438,11 +461,7 @@ struct CatalogView: View {
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @State private var selectedGenre: CatalogGenre = .all
-
-    private let twoColumnPillGrid: [GridItem] = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10)
-    ]
+    @State private var maintenanceAlert: MaintenanceFeatureAlert? = nil
 
     private var filteredGames: [CatalogGameID] {
         guard selectedGenre != .all else { return CatalogGameID.allCases }
@@ -496,14 +515,30 @@ struct CatalogView: View {
                 navCoordinator.catalogRoute = .aovMerge
                 navCoordinator.selectedTab = .catalog
             }
-            if license.featuresCatalog.isEmpty {
-                Task { await license.refreshFeatures() }
-            }
+            Task { await license.refreshFeatures() }
         }
         .onChange(of: navCoordinator.selectedTab) { newTab in
             if newTab == .merge {
                 navCoordinator.catalogRoute = .aovMerge
                 navCoordinator.selectedTab = .catalog
+            }
+        }
+        .totoroxCenteredOverlay(
+            isPresented: maintenanceAlert != nil,
+            maxWidth: 360,
+            onDismiss: { maintenanceAlert = nil }
+        ) {
+            if let alert = maintenanceAlert {
+                TotoroxDialogCard(
+                    icon: "wrench.and.screwdriver.fill",
+                    tone: .warning,
+                    title: language.text("catalog.maintenance.title"),
+                    message: language.text("catalog.maintenance.message", alert.title),
+                    primaryAction: TotoroxDialogAction(title: language.text("common.close")) {
+                        maintenanceAlert = nil
+                    },
+                    onDismiss: { maintenanceAlert = nil }
+                )
             }
         }
     }
@@ -612,6 +647,44 @@ struct CatalogView: View {
 
     // MARK: - 2. Per-Game Hub
 
+    private func featureStatusBadge(for featureKey: String) -> CatalogTabStatusBadge {
+        if license.isFeatureUnderMaintenance(featureKey) {
+            return .maintenance
+        }
+        if license.isFeatureUnlocked(featureKey) {
+            let item = license.featurePricing(for: featureKey)
+            let isFree = item?.isFree ?? (featureKey == "aov_skin" || featureKey == "merge_plan")
+            return isFree ? .unlockedFree : .unlockedPaid
+        }
+        let lockedPrice = license.featurePricing(for: featureKey)?.priceVnd ?? 10000
+        return .locked(priceVnd: lockedPrice)
+    }
+
+    private func featureUpdatedSubtitle(for featureKey: String) -> String {
+        if let ts = license.featurePricing(for: featureKey)?.updatedAt, ts > 0 {
+            let dateStr = CatalogDateFormatterCache.dayFormatter.string(
+                from: Date(timeIntervalSince1970: TimeInterval(ts))
+            )
+            return language.text("catalog.updated_at", dateStr)
+        }
+        return language.text("catalog.ready_hint")
+    }
+
+    private func openFeatureOrMaintenance(
+        featureKey: String,
+        title: String,
+        onOpen: () -> Void
+    ) {
+        TotoroxHaptics.lightTap()
+        if license.isFeatureUnderMaintenance(featureKey) {
+            maintenanceAlert = MaintenanceFeatureAlert(title: title)
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            onOpen()
+        }
+    }
+
     private func gameDetailContent(for game: CatalogGameID) -> some View {
         VStack(spacing: 0) {
             compactSubheader(
@@ -624,43 +697,44 @@ struct CatalogView: View {
             }
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     if game == .aov {
+                        let modSkinTitle = language.text("catalog.aov.hero.mod_skin")
+                        let mergeTitle = language.text("catalog.aov.hero.merge")
                         HStack(spacing: 12) {
                             FieryHeroCardButton(
-                                title: language.text("catalog.aov.hero.mod_skin"),
+                                title: modSkinTitle,
                                 icon: "flame.fill",
-                                palette: .crimsonRed
+                                palette: .crimsonRed,
+                                isMaintenance: license.isFeatureUnderMaintenance("aov_skin")
                             ) {
-                                TotoroxHaptics.lightTap()
-                                withAnimation(.easeInOut(duration: 0.2)) {
+                                openFeatureOrMaintenance(featureKey: "aov_skin", title: modSkinTitle) {
                                     navCoordinator.catalogRoute = .aovModSkin
                                 }
                             }
 
                             FieryHeroCardButton(
-                                title: language.text("catalog.aov.hero.merge"),
+                                title: mergeTitle,
                                 icon: "square.stack.3d.up.fill",
-                                palette: .blazingGold
+                                palette: .blazingGold,
+                                isMaintenance: license.isFeatureUnderMaintenance("merge_plan")
                             ) {
-                                TotoroxHaptics.lightTap()
-                                withAnimation(.easeInOut(duration: 0.2)) {
+                                openFeatureOrMaintenance(featureKey: "merge_plan", title: mergeTitle) {
                                     navCoordinator.catalogRoute = .aovMerge
                                 }
                             }
                         }
                     }
 
-                    LazyVGrid(columns: twoColumnPillGrid, spacing: 10) {
-                        ForEach(CatalogSubFeatureID.pills(for: game)) { subItem in
-                            secondaryCapsulePill(for: subItem, game: game) {
-                                TotoroxHaptics.lightTap()
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    if game == .aov && subItem == .updateModSkin {
-                                        navCoordinator.catalogRoute = .aovUpdateModSkin
-                                    } else {
-                                        navCoordinator.catalogRoute = .subFeature(game: game, feature: subItem)
-                                    }
+                    ForEach(CatalogSubFeatureID.pills(for: game)) { subItem in
+                        let fKey = subItem.featureKey(for: game)
+                        let subTitle = subItem.title(for: language)
+                        secondaryTabRowCard(for: subItem, game: game) {
+                            openFeatureOrMaintenance(featureKey: fKey, title: subTitle) {
+                                if game == .aov && subItem == .updateModSkin {
+                                    navCoordinator.catalogRoute = .aovUpdateModSkin
+                                } else {
+                                    navCoordinator.catalogRoute = .subFeature(game: game, feature: subItem)
                                 }
                             }
                         }
@@ -673,7 +747,7 @@ struct CatalogView: View {
         }
     }
 
-    private func secondaryCapsulePill(
+    private func secondaryTabRowCard(
         for item: CatalogSubFeatureID,
         game: CatalogGameID,
         action: @escaping () -> Void
@@ -681,8 +755,11 @@ struct CatalogView: View {
         let isHighlighted = item.isSemiHighlighted
         let isDark = (themeManager.mode == .dark)
         let fKey = item.featureKey(for: game)
-        let isUnlocked = license.isFeatureUnlocked(fKey)
-        let lockedPrice = license.featurePricing(for: fKey)?.priceVnd ?? 10000
+        let badge = featureStatusBadge(for: fKey)
+        let isMaintenance: Bool = {
+            if case .maintenance = badge { return true }
+            return false
+        }()
 
         let royalFill = LinearGradient(
             colors: isDark
@@ -699,88 +776,141 @@ struct CatalogView: View {
         )
 
         return Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 12) {
                 ZStack {
-                    Circle()
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(
-                            isHighlighted
-                                ? item.accentColor.opacity(isDark ? 0.28 : 0.18)
-                                : item.accentColor.opacity(0.13)
+                            isMaintenance
+                                ? Color.orange.opacity(0.14)
+                                : item.accentColor.opacity(isHighlighted ? (isDark ? 0.28 : 0.18) : 0.14)
                         )
-                        .frame(width: 22, height: 22)
+                        .frame(width: 40, height: 40)
 
-                    Image(systemName: item.iconName)
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundStyle(item.accentColor)
+                    Image(systemName: isMaintenance ? "wrench.and.screwdriver.fill" : item.iconName)
+                        .font(.system(size: 16.5, weight: .bold))
+                        .foregroundStyle(isMaintenance ? Color.orange : item.accentColor)
                 }
 
-                Text(item.title(for: language))
-                    .font(.system(size: 12, weight: isHighlighted ? .bold : .semibold))
-                    .foregroundStyle(
-                        isHighlighted
-                            ? (isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68))
-                            : TotoroxTheme.textPrimary
-                    )
-                    .lineLimit(1)
-                    .allowsTightening(true)
-                    .minimumScaleFactor(0.72)
-                    .layoutPriority(1)
-
-                Spacer(minLength: 2)
-
-                if !isUnlocked {
-                    HStack(spacing: 2.5) {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 8.5, weight: .bold))
-                        Text(TotoroxCurrency.formatCompactK(lockedPrice))
-                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    }
-                    .foregroundStyle(Color.orange)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2.5)
-                    .background(Color.orange.opacity(0.14))
-                    .clipShape(Capsule())
-                    .fixedSize()
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9.5, weight: .bold))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.title(for: language))
+                        .font(.system(size: 15, weight: isHighlighted ? .bold : .semibold))
                         .foregroundStyle(
                             isHighlighted
-                                ? item.accentColor.opacity(0.85)
-                                : TotoroxTheme.textSecondary.opacity(0.45)
+                                ? (isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68))
+                                : TotoroxTheme.textPrimary
                         )
-                        .fixedSize()
+                        .lineLimit(1)
+
+                    HStack(spacing: 4) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(featureUpdatedSubtitle(for: fKey))
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .lineLimit(1)
                 }
+
+                Spacer(minLength: 6)
+
+                secondaryStatusBadgeView(badge)
+                    .fixedSize()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(
+                        isHighlighted
+                            ? item.accentColor.opacity(0.85)
+                            : TotoroxTheme.textSecondary.opacity(0.45)
+                    )
+                    .fixedSize()
             }
-            .padding(.leading, 7)
-            .padding(.trailing, 8)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
             .frame(maxWidth: .infinity)
-            .frame(height: 42)
             .background {
                 if isHighlighted {
-                    Capsule().fill(royalFill)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(royalFill)
                 } else {
-                    Capsule().fill(TotoroxTheme.activeCardBackground)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(TotoroxTheme.activeCardBackground)
                 }
             }
             .overlay(
-                Capsule()
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
                         isHighlighted
-                            ? item.accentColor.opacity(isDark ? 0.68 : 0.58)
+                            ? item.accentColor.opacity(isDark ? 0.65 : 0.52)
                             : TotoroxTheme.cardBorderColor,
-                        lineWidth: isHighlighted ? 1.3 : 0.8
+                        lineWidth: isHighlighted ? 1.25 : 0.8
                     )
             )
             .shadow(
-                color: isHighlighted ? item.accentColor.opacity(0.16) : TotoroxTheme.shadowColor,
+                color: isHighlighted ? item.accentColor.opacity(0.14) : TotoroxTheme.shadowColor,
                 radius: isHighlighted ? 6 : 4,
                 x: 0,
                 y: 2
             )
-            .contentShape(Capsule())
+            .opacity(isMaintenance ? 0.84 : 1.0)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(CatalogScalePressStyle())
+    }
+
+    @ViewBuilder
+    private func secondaryStatusBadgeView(_ badge: CatalogTabStatusBadge) -> some View {
+        switch badge {
+        case .maintenance:
+            HStack(spacing: 4) {
+                Image(systemName: "wrench.and.screwdriver.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(language.text("catalog.status.maintenance"))
+                    .font(.system(size: 10.5, weight: .bold))
+            }
+            .foregroundStyle(Color.orange)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(Color.orange.opacity(0.14))
+            .clipShape(Capsule())
+
+        case .unlockedFree:
+            HStack(spacing: 3.5) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(language.text("catalog.status.free"))
+                    .font(.system(size: 10.5, weight: .bold))
+            }
+            .foregroundStyle(TotoroxTheme.mintAccent)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(TotoroxTheme.mintAccent.opacity(0.13))
+            .clipShape(Capsule())
+
+        case .unlockedPaid:
+            HStack(spacing: 3.5) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(language.text("catalog.status.purchased"))
+                    .font(.system(size: 10.5, weight: .bold))
+            }
+            .foregroundStyle(TotoroxTheme.mintAccent)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(TotoroxTheme.mintAccent.opacity(0.13))
+            .clipShape(Capsule())
+
+        case .locked(let priceVnd):
+            HStack(spacing: 3.5) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 9.5, weight: .bold))
+                Text(TotoroxCurrency.formatCompactK(priceVnd))
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+            }
+            .foregroundStyle(Color.orange)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(Color.orange.opacity(0.14))
+            .clipShape(Capsule())
+        }
     }
 
     // MARK: - 3. Embedded Feature Screens

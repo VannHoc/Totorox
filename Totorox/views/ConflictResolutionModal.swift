@@ -242,7 +242,7 @@ struct WindowsConflictDialog: View {
     }
 }
 
-// MARK: - Overwrite Outcome Report Sheet
+// MARK: - Overwrite Outcome Report Card
 
 struct OverwriteOutcomeView: View {
     @Environment(\.appLanguage) private var language
@@ -250,66 +250,68 @@ struct OverwriteOutcomeView: View {
     var onDismiss: () -> Void
 
     var body: some View {
-        NavigationStack {
-            VStack {
-                Spacer()
-
-                VStack(spacing: 16) {
-                    ZStack {
-                        Circle()
-                            .fill(result.failed.isEmpty ? TotoroxTheme.mintAccent.opacity(0.15) : Color.orange.opacity(0.15))
-                            .frame(width: 68, height: 68)
-                        Image(systemName: result.failed.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .font(.system(size: 36))
-                            .foregroundStyle(result.failed.isEmpty ? TotoroxTheme.mintAccent : Color.orange)
-                    }
-
-                    VStack(spacing: 6) {
-                        Text(
-                            result.isCancelled
-                                ? language.text("overwrite.outcome.cancelled")
-                                : (result.failed.isEmpty
-                                    ? language.text("overwrite.outcome.success")
-                                    : language.text("overwrite.outcome.partial"))
-                        )
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                        .multilineTextAlignment(.center)
-
-                        Text(language.text("overwrite.outcome.summary", result.succeeded.count, result.failed.count, result.skipped.count))
-                            .font(.system(size: 14))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-                            .multilineTextAlignment(.center)
-                    }
-
-                    Button(action: onDismiss) {
-                        Text(language.text("overwrite.outcome.done"))
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(result.failed.isEmpty ? TotoroxTheme.mintAccent : Color.orange)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .padding(.top, 4)
-                }
-                .padding(24)
-                .totoroxCard()
-                .padding(.horizontal, 24)
-
-                Spacer()
+        VStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .fill(result.failed.isEmpty ? TotoroxTheme.mintAccent.opacity(0.15) : Color.orange.opacity(0.15))
+                    .frame(width: 68, height: 68)
+                Image(systemName: result.failed.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 36))
+                    .foregroundStyle(result.failed.isEmpty ? TotoroxTheme.mintAccent : Color.orange)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(TotoroxTheme.pageBackground)
-            .navigationTitle(language.text("overwrite.outcome.nav_title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(language.text("overwrite.outcome.done"), action: onDismiss)
-                        .fontWeight(.semibold)
-                        .foregroundColor(TotoroxTheme.mintAccent)
-                }
+
+            VStack(spacing: 6) {
+                Text(
+                    result.isCancelled
+                        ? language.text("overwrite.outcome.cancelled")
+                        : (result.failed.isEmpty
+                            ? language.text("overwrite.outcome.success")
+                            : language.text("overwrite.outcome.partial"))
+                )
+                .font(.system(size: 19, weight: .bold))
+                .foregroundStyle(TotoroxTheme.textPrimary)
+                .multilineTextAlignment(.center)
+
+                Text(language.text("overwrite.outcome.summary", result.succeeded.count, result.failed.count, result.skipped.count))
+                    .font(.system(size: 14))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .multilineTextAlignment(.center)
             }
+
+            if !result.failed.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(result.failed.prefix(5), id: \.url) { record in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(record.url.lastPathComponent)
+                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(Color.red)
+                                .lineLimit(1)
+                            Text(record.reason)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(TotoroxTheme.searchBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            Button(action: onDismiss) {
+                Text(language.text("overwrite.outcome.done"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(result.failed.isEmpty ? TotoroxTheme.mintAccent : Color.orange)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
         }
+        .padding(24)
+        .totoroxCard(cornerRadius: 22, padding: 0)
     }
 }

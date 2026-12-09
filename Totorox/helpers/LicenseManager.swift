@@ -244,6 +244,12 @@ final class LicenseManager: ObservableObject {
         return featuresCatalog.first(where: { $0.featureKey == clean })
     }
 
+    func isFeatureUnderMaintenance(_ key: String) -> Bool {
+        let clean = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let item = featurePricing(for: clean) else { return false }
+        return !item.isActive
+    }
+
     func isFeatureUnlocked(_ key: String) -> Bool {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let item = featurePricing(for: clean) {

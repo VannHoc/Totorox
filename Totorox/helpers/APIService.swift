@@ -2209,6 +2209,7 @@ struct UserProfile: Codable, Equatable, Sendable {
     let unlockedFeatures: [String]?
     let leaderboardAnonymous: Bool?
     let equippedFrameId: Int?
+    let avatarUrl: String?
     let membershipTier: MembershipTierSummary?
     let telegramLinked: Bool?
     let telegramUsername: String?
@@ -2237,6 +2238,7 @@ struct UserProfile: Codable, Equatable, Sendable {
         unlockedFeatures: [String]? = nil,
         leaderboardAnonymous: Bool? = nil,
         equippedFrameId: Int? = nil,
+        avatarUrl: String? = nil,
         membershipTier: MembershipTierSummary? = nil,
         telegramLinked: Bool? = nil,
         telegramUsername: String? = nil,
@@ -2264,6 +2266,7 @@ struct UserProfile: Codable, Equatable, Sendable {
         self.unlockedFeatures = unlockedFeatures
         self.leaderboardAnonymous = leaderboardAnonymous
         self.equippedFrameId = equippedFrameId
+        self.avatarUrl = avatarUrl
         self.membershipTier = membershipTier
         self.telegramLinked = telegramLinked
         self.telegramUsername = telegramUsername
@@ -2290,6 +2293,7 @@ struct UserProfile: Codable, Equatable, Sendable {
         case unlockedFeatures = "unlocked_features"
         case leaderboardAnonymous = "leaderboard_anonymous"
         case equippedFrameId = "equipped_frame_id"
+        case avatarUrl = "avatar_url"
         case membershipTier = "membership_tier"
         case telegramLinked = "telegram_linked"
         case telegramUsername = "telegram_username"
@@ -2351,6 +2355,7 @@ struct UserProfile: Codable, Equatable, Sendable {
             unlockedFeatures: unlockedFeatures,
             leaderboardAnonymous: leaderboardAnonymous,
             equippedFrameId: equippedFrameId,
+            avatarUrl: avatarUrl,
             membershipTier: membershipTier
         )
     }
@@ -2367,6 +2372,7 @@ struct FeaturePricingItem: Decodable, Identifiable, Equatable, Sendable {
     let isUnlocked: Bool
     let unlockedAt: Int?
     let sortOrder: Int
+    let updatedAt: Int?
 
     enum CodingKeys: String, CodingKey {
         case name, description
@@ -2377,6 +2383,7 @@ struct FeaturePricingItem: Decodable, Identifiable, Equatable, Sendable {
         case isUnlocked = "is_unlocked"
         case unlockedAt = "unlocked_at"
         case sortOrder = "sort_order"
+        case updatedAt = "updated_at"
     }
 }
 
@@ -3512,6 +3519,7 @@ struct ChatMessageItem: Codable, Equatable, Identifiable, Sendable {
     let username: String
     let content: String
     let replyToId: Int?
+    let avatarUrl: String?
     let frame: TitleFrameInfo?
     let createdAt: Int
     let createdAtVn: String
@@ -3520,6 +3528,7 @@ struct ChatMessageItem: Codable, Equatable, Identifiable, Sendable {
         case id, username, content, frame
         case userId = "user_id"
         case replyToId = "reply_to_id"
+        case avatarUrl = "avatar_url"
         case createdAt = "created_at"
         case createdAtVn = "created_at_vn"
     }
@@ -3543,6 +3552,7 @@ struct LeaderboardEntry: Codable, Equatable, Identifiable, Sendable {
     let isAnonymous: Bool
     let isMe: Bool
     let totalTopupVnd: Int
+    let avatarUrl: String?
     let frame: TitleFrameInfo?
 
     private enum CodingKeys: String, CodingKey {
@@ -3552,6 +3562,7 @@ struct LeaderboardEntry: Codable, Equatable, Identifiable, Sendable {
         case isAnonymous = "is_anonymous"
         case isMe = "is_me"
         case totalTopupVnd = "total_topup_vnd"
+        case avatarUrl = "avatar_url"
     }
 }
 
@@ -3562,6 +3573,7 @@ struct LeaderboardMeInfo: Codable, Equatable, Sendable {
     let maskedPreview: String
     let isAnonymous: Bool
     let totalTopupVnd: Int
+    let avatarUrl: String?
     let frame: TitleFrameInfo?
 
     private enum CodingKeys: String, CodingKey {
@@ -3570,6 +3582,7 @@ struct LeaderboardMeInfo: Codable, Equatable, Sendable {
         case maskedPreview = "masked_preview"
         case isAnonymous = "is_anonymous"
         case totalTopupVnd = "total_topup_vnd"
+        case avatarUrl = "avatar_url"
     }
 }
 
@@ -3614,6 +3627,12 @@ struct EquipFrameResponse: Decodable, Equatable, Sendable {
     }
 }
 
+struct UserAvatarResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+    let user: UserProfile
+}
+
 extension APIService {
     func titleFrameImageURL(relativePath: String?) -> URL? {
         guard let raw = relativePath?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
@@ -3624,6 +3643,73 @@ extension APIService {
         }
         let cleaned = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
         return baseURL.appendingPathComponent(cleaned)
+    }
+
+    func userAvatarURL(relativePath: String?) -> URL? {
+        guard let raw = relativePath?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            return URL(string: raw)
+        }
+        let cleaned = raw.hasPrefix("/") ? String(raw.dropFirst()) : raw
+        guard let base = URLComponents(url: baseURL.appendingPathComponent(cleaned.components(separatedBy: "?").first ?? cleaned), resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        var components = base
+        if let qIdx = cleaned.firstIndex(of: "?") {
+            let queryStr = String(cleaned[cleaned.index(after: qIdx)...])
+            components.percentEncodedQuery = queryStr
+        }
+        return components.url
+    }
+
+    func uploadCommunityAvatar(
+        jpegData: Data,
+        token: String,
+        hwid: String
+    ) async -> Result<UserAvatarResponse, APIServiceError> {
+        struct AvatarUploadBody: Encodable {
+            let imageBase64: String
+            private enum CodingKeys: String, CodingKey { case imageBase64 = "image_base64" }
+        }
+        let b64 = jpegData.base64EncodedString()
+        let res: Result<UserAvatarResponse, APIServiceError> = await postJSON(
+            "api/v1/community/avatar",
+            body: AvatarUploadBody(imageBase64: b64),
+            token: token,
+            hwid: hwid
+        )
+        if case .success(let resp) = res {
+            notifyUserProfileUpdated(resp.user)
+        }
+        return res
+    }
+
+    func deleteCommunityAvatar(
+        token: String,
+        hwid: String
+    ) async -> Result<UserAvatarResponse, APIServiceError> {
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/community/avatar"))
+        request.httpMethod = "DELETE"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeaders(to: &request, token: token, hwid: hwid)
+        signRequest(&request)
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return .failure(.invalidResponse) }
+            guard (200..<300).contains(http.statusCode) else {
+                let msg = Self.errorMessage(from: data)
+                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                return .failure(.serverRejected(status: http.statusCode, message: msg))
+            }
+            let parsed = try parseJSON(UserAvatarResponse.self, from: data)
+            notifyUserProfileUpdated(parsed.user)
+            return .success(parsed)
+        } catch {
+            return .failure(Self.failure(from: error))
+        }
     }
 
     func fetchCommunityMessages(

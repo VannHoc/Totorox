@@ -502,9 +502,17 @@ struct CommunityView: View {
         }
         .onChange(of: selectedAvatarPhoto) { newItem in
             guard let newItem else { return }
+            let uid = license.currentUser?.id
+            let token = license.authToken
+            let hwid = license.deviceIdentifier
             Task {
                 if let data = try? await newItem.loadTransferable(type: Data.self) {
-                    avatarStore.saveAvatar(data: data)
+                    let ok = await avatarStore.uploadAvatar(data: data, userId: uid, token: token, hwid: hwid)
+                    if ok {
+                        TotoroxHaptics.success()
+                        await vm.loadMessages(search: "")
+                        await vm.loadLeaderboard()
+                    }
                 }
                 await MainActor.run {
                     selectedAvatarPhoto = nil
@@ -657,9 +665,13 @@ struct CommunityView: View {
                         selectedTab = tab
                     }
                     if tab == .leaderboard {
-                        Task { await vm.loadLeaderboard() }
+                        if vm.leaderboardEntries.isEmpty {
+                            Task { await vm.loadLeaderboard() }
+                        }
                     } else if tab == .frames {
-                        Task { await vm.loadFrames() }
+                        if vm.framesStatus == nil {
+                            Task { await vm.loadFrames() }
+                        }
                     }
                 } label: {
                     HStack(spacing: 5) {
@@ -1023,7 +1035,7 @@ struct CommunityView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                     if let frame = msg.frame {
-                        TitleBadgePillView(frame: frame, compact: true)
+                        TitleBadgePillView(frame: frame, compact: true, animate: false)
                     }
                 }
                 .padding(.leading, 56 + 4)
@@ -1031,7 +1043,13 @@ struct CommunityView: View {
 
             HStack(alignment: .bottom, spacing: 10) {
                 if row.isGroupEnd {
-                    TitleAvatarFrameView(username: msg.username, frame: msg.frame, size: 36, animate: false)
+                    TitleAvatarFrameView(
+                        username: msg.username,
+                        frame: msg.frame,
+                        size: 36,
+                        avatarUrl: msg.avatarUrl,
+                        animate: false
+                    )
                 } else {
                     Color.clear
                         .frame(width: 46, height: 1)
@@ -1141,6 +1159,7 @@ struct CommunityView: View {
     private var composerBar: some View {
         let canSend = !draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !vm.isSending
         let displayUser = license.username.isEmpty ? "T" : license.username
+        let myUserId = license.currentUser?.id
 
         return HStack(spacing: 8) {
             Button {
@@ -1153,7 +1172,8 @@ struct CommunityView: View {
                         frame: vm.framesStatus?.equippedFrame,
                         size: 32,
                         showAuraHalo: false,
-                        customImage: avatarStore.avatarImage,
+                        customImage: avatarStore.avatarImage(for: myUserId),
+                        avatarUrl: license.currentUser?.avatarUrl,
                         animate: false
                     )
 
@@ -1321,7 +1341,9 @@ struct CommunityView: View {
                     username: me.username,
                     frame: me.frame,
                     size: 42,
-                    customImage: avatarStore.avatarImage
+                    customImage: avatarStore.avatarImage(for: me.userId),
+                    avatarUrl: me.avatarUrl,
+                    animate: false
                 )
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -1331,7 +1353,7 @@ struct CommunityView: View {
                             .foregroundStyle(TotoroxTheme.textPrimary)
                             .lineLimit(1)
                         if let frame = me.frame {
-                            TitleBadgePillView(frame: frame, compact: true)
+                            TitleBadgePillView(frame: frame, compact: true, animate: false)
                         }
                     }
 
@@ -1431,7 +1453,10 @@ struct CommunityView: View {
             TitleAvatarFrameView(
                 username: entry.displayName,
                 frame: entry.frame,
-                size: isCenterChampion ? 46 : 36
+                size: isCenterChampion ? 46 : 36,
+                customImage: entry.isMe ? avatarStore.avatarImage(for: entry.userId) : nil,
+                avatarUrl: entry.avatarUrl,
+                animate: false
             )
 
             VStack(spacing: 3) {
@@ -1505,7 +1530,14 @@ struct CommunityView: View {
                 .foregroundStyle(entry.isMe ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
                 .frame(minWidth: 32, alignment: .leading)
 
-            TitleAvatarFrameView(username: entry.displayName, frame: entry.frame, size: 34, animate: false)
+            TitleAvatarFrameView(
+                username: entry.displayName,
+                frame: entry.frame,
+                size: 34,
+                customImage: entry.isMe ? avatarStore.avatarImage(for: entry.userId) : nil,
+                avatarUrl: entry.avatarUrl,
+                animate: false
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
@@ -1514,7 +1546,7 @@ struct CommunityView: View {
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .lineLimit(1)
                     if let frame = entry.frame {
-                        TitleBadgePillView(frame: frame, compact: true)
+                        TitleBadgePillView(frame: frame, compact: true, animate: false)
                     }
                 }
                 if entry.isMe {
@@ -1767,7 +1799,7 @@ struct CommunityView: View {
                     frame: frame,
                     isUnlocked: unlocked,
                     height: 56,
-                    animate: equipped
+                    animate: true
                 )
             }
             .buttonStyle(.plain)
@@ -1879,12 +1911,6 @@ struct CommunityView: View {
                         ),
                     lineWidth: equipped ? 1.4 : 0.9
                 )
-        )
-        .shadow(
-            color: equipped ? frameAccent.opacity(isDark ? 0.22 : 0.14) : TotoroxTheme.shadowColor,
-            radius: equipped ? 10 : 6,
-            x: 0,
-            y: 3
         )
     }
 
@@ -2007,7 +2033,8 @@ struct CommunityView: View {
                     username: displayUser,
                     frame: frame,
                     size: 64,
-                    customImage: avatarStore.avatarImage
+                    customImage: avatarStore.avatarImage(for: license.currentUser?.id),
+                    avatarUrl: license.currentUser?.avatarUrl
                 )
 
                 TitleNameEffectPlateView(frame: frame, isUnlocked: true, height: 50)
@@ -2041,7 +2068,8 @@ struct CommunityView: View {
                             username: displayUser,
                             frame: frame,
                             size: 34,
-                            customImage: avatarStore.avatarImage
+                            customImage: avatarStore.avatarImage(for: license.currentUser?.id),
+                            avatarUrl: license.currentUser?.avatarUrl
                         )
 
                         Text(
@@ -2136,6 +2164,9 @@ struct CommunityView: View {
     private var customAvatarSheet: some View {
         let displayUser = license.username.isEmpty ? "T" : license.username
         let equippedFrame = vm.framesStatus?.equippedFrame
+        let myUserId = license.currentUser?.id
+        let myLocalAvatar = avatarStore.avatarImage(for: myUserId)
+        let hasAvatar = myLocalAvatar != nil || !(license.currentUser?.avatarUrl ?? "").isEmpty
 
         return VStack(spacing: 18) {
             VStack(spacing: 4) {
@@ -2145,8 +2176,8 @@ struct CommunityView: View {
 
                 Text(
                     isVietnamese
-                        ? "Hiển thị cùng khung danh hiệu đang trang bị của bạn"
-                        : "Displayed with your currently equipped title frame"
+                        ? "Đồng bộ theo tài khoản — hiển thị ở Phòng Chat & BXH"
+                        : "Synced to your account — shown in Chat & Leaderboard"
                 )
                 .font(.system(size: 12.5))
                 .foregroundStyle(TotoroxTheme.textSecondary)
@@ -2160,7 +2191,8 @@ struct CommunityView: View {
                     frame: equippedFrame,
                     size: 80,
                     showAuraHalo: true,
-                    customImage: avatarStore.avatarImage,
+                    customImage: myLocalAvatar,
+                    avatarUrl: license.currentUser?.avatarUrl,
                     animate: true
                 )
 
@@ -2171,16 +2203,33 @@ struct CommunityView: View {
                 if let equippedFrame {
                     TitleBadgePillView(frame: equippedFrame, compact: false, animate: true)
                 }
+
+                if let err = avatarStore.errorMessage, !err.isEmpty {
+                    Text(err)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                }
             }
             .padding(.vertical, 6)
 
             VStack(spacing: 10) {
                 PhotosPicker(selection: $selectedAvatarPhoto, matching: .images) {
                     HStack(spacing: 8) {
-                        Image(systemName: "photo.on.rectangle.angled")
-                            .font(.system(size: 15, weight: .semibold))
-                        Text(isVietnamese ? "Chọn ảnh từ thư viện" : "Choose Photo from Library")
-                            .font(.system(size: 15, weight: .semibold))
+                        if avatarStore.isSyncing {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                .scaleEffect(0.85)
+                        } else {
+                            Image(systemName: "photo.on.rectangle.angled")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        Text(
+                            avatarStore.isSyncing
+                                ? (isVietnamese ? "Đang tải lên..." : "Uploading...")
+                                : (isVietnamese ? "Chọn ảnh từ thư viện" : "Choose Photo from Library")
+                        )
+                        .font(.system(size: 15, weight: .semibold))
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -2188,13 +2237,24 @@ struct CommunityView: View {
                     .background(XianxiaPalette.auroraGradient)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .disabled(avatarStore.isSyncing)
                 .buttonStyle(.plain)
 
                 HStack(spacing: 10) {
-                    if avatarStore.avatarImage != nil {
+                    if hasAvatar {
                         Button {
                             TotoroxHaptics.lightTap()
-                            avatarStore.clearAvatar()
+                            Task {
+                                let ok = await avatarStore.resetAvatar(
+                                    userId: myUserId,
+                                    token: license.authToken,
+                                    hwid: license.deviceIdentifier
+                                )
+                                if ok {
+                                    await vm.loadMessages(search: "")
+                                    await vm.loadLeaderboard()
+                                }
+                            }
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "arrow.counterclockwise")
@@ -2208,6 +2268,7 @@ struct CommunityView: View {
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
+                        .disabled(avatarStore.isSyncing)
                         .buttonStyle(.plain)
                     }
 

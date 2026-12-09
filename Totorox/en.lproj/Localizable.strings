@@ -685,6 +685,13 @@
 "catalog.sub.mod_map" = "Custom Map";
 "catalog.sub.fix_lag" = "Lag Fix";
 "catalog.sub.br_mod_skin" = "Mod Skin";
+"catalog.status.free" = "Free";
+"catalog.status.purchased" = "Unlocked";
+"catalog.status.maintenance" = "Maintenance";
+"catalog.updated_at" = "Updated: %@";
+"catalog.ready_hint" = "Ready to use";
+"catalog.maintenance.title" = "Feature Under Maintenance";
+"catalog.maintenance.message" = "\"%@\" is currently disabled by the administrator for maintenance or updates. Please check back later!";
 
 /* --- Update Mod Skin (Server-Side + Smart Snapshot Cache) --- */
 "modupdater.step1.title" = "Latest Base Resources";

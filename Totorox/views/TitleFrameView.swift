@@ -1,49 +1,168 @@
 import SwiftUI
 import UIKit
 
-/// Lưu trữ ảnh đại diện tùy chỉnh của người dùng cục bộ (nén 256x256 JPEG trong Documents).
+/// Cache ảnh đại diện từ server trong bộ nhớ (`NSCache`) để cuộn Chat / BXH mượt mà không giật nhấp nháy.
+final class RemoteAvatarCache {
+    static let shared = RemoteAvatarCache()
+    private let cache = NSCache<NSString, UIImage>()
+
+    private init() {
+        cache.countLimit = 120
+    }
+
+    func image(for urlString: String) -> UIImage? {
+        cache.object(forKey: urlString as NSString)
+    }
+
+    func store(_ image: UIImage, for urlString: String) {
+        cache.setObject(image, forKey: urlString as NSString)
+    }
+}
+
+private struct CachedRemoteAvatarImage: View {
+    let url: URL
+    let size: CGFloat
+    let fallback: () -> AnyView
+
+    @State private var loadedImage: UIImage? = nil
+
+    init<Fallback: View>(url: URL, size: CGFloat, @ViewBuilder fallback: @escaping () -> Fallback) {
+        self.url = url
+        self.size = size
+        self.fallback = { AnyView(fallback()) }
+    }
+
+    var body: some View {
+        Group {
+            if let img = loadedImage ?? RemoteAvatarCache.shared.image(for: url.absoluteString) {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+            } else {
+                fallback()
+            }
+        }
+        .task(id: url.absoluteString) {
+            let key = url.absoluteString
+            if let cached = RemoteAvatarCache.shared.image(for: key) {
+                loadedImage = cached
+                return
+            }
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      let uiImage = UIImage(data: data) else {
+                    return
+                }
+                RemoteAvatarCache.shared.store(uiImage, for: key)
+                await MainActor.run {
+                    loadedImage = uiImage
+                }
+            } catch {
+                // Giữ nguyên avatar chữ cái mặc định nếu mạng lỗi
+            }
+        }
+    }
+}
+
+/// Quản lý ảnh đại diện tùy chỉnh theo từng tài khoản (`user_id`) & đồng bộ lên server.
+@MainActor
 final class CustomAvatarStore: ObservableObject {
     static let shared = CustomAvatarStore()
 
-    @Published private(set) var avatarImage: UIImage?
+    @Published private(set) var cachedAvatars: [Int: UIImage] = [:]
+    @Published var isSyncing: Bool = false
+    @Published var errorMessage: String? = nil
 
-    private let fileURL: URL
+    private let docsDir: URL
 
     private init() {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        self.docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        self.fileURL = docs.appendingPathComponent("totorox_custom_avatar.jpg")
-        loadFromDisk()
+        // Xóa file cục bộ cũ không gắn user_id (tránh rò avatar giữa các tài khoản)
+        let legacyURL = docsDir.appendingPathComponent("totorox_custom_avatar.jpg")
+        if FileManager.default.fileExists(atPath: legacyURL.path) {
+            try? FileManager.default.removeItem(at: legacyURL)
+        }
     }
 
-    private func loadFromDisk() {
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let data = try? Data(contentsOf: fileURL),
+    private func fileURL(for userId: Int) -> URL {
+        docsDir.appendingPathComponent("totorox_custom_avatar_\(userId).jpg")
+    }
+
+    func avatarImage(for userId: Int?) -> UIImage? {
+        guard let userId, userId > 0 else { return nil }
+        if let inMem = cachedAvatars[userId] {
+            return inMem
+        }
+        let url = fileURL(for: userId)
+        guard FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url),
               let image = UIImage(data: data) else {
-            avatarImage = nil
-            return
+            return nil
         }
-        avatarImage = image
+        cachedAvatars[userId] = image
+        return image
     }
 
-    func saveAvatar(data: Data) {
-        guard let rawImage = UIImage(data: data) else { return }
+    func clearLocalCache(for userId: Int?) {
+        guard let userId, userId > 0 else { return }
+        cachedAvatars.removeValue(forKey: userId)
+        try? FileManager.default.removeItem(at: fileURL(for: userId))
+    }
+
+    func uploadAvatar(data: Data, userId: Int?, token: String, hwid: String) async -> Bool {
+        guard let userId, userId > 0, !token.isEmpty else { return false }
+        guard let rawImage = UIImage(data: data) else {
+            errorMessage = "Không đọc được tệp ảnh."
+            return false
+        }
         let processed = Self.cropAndResizeSquare(rawImage, targetSide: 256)
-        guard let jpeg = processed.jpegData(compressionQuality: 0.85) else { return }
-        do {
-            try jpeg.write(to: fileURL, options: .atomic)
-            DispatchQueue.main.async {
-                self.avatarImage = processed
+        guard let jpeg = processed.jpegData(compressionQuality: 0.85) else {
+            errorMessage = "Không nén được ảnh đại diện."
+            return false
+        }
+
+        isSyncing = true
+        errorMessage = nil
+        let res = await APIService.shared.uploadCommunityAvatar(
+            jpegData: jpeg,
+            token: token,
+            hwid: hwid
+        )
+        isSyncing = false
+
+        switch res {
+        case .success(let resp):
+            try? jpeg.write(to: fileURL(for: userId), options: .atomic)
+            cachedAvatars[userId] = processed
+            if let urlStr = APIService.shared.userAvatarURL(relativePath: resp.user.avatarUrl)?.absoluteString {
+                RemoteAvatarCache.shared.store(processed, for: urlStr)
             }
-        } catch {
-            // Bỏ qua lỗi ghi đĩa nếu hết dung lượng
+            return true
+        case .failure(let err):
+            errorMessage = err.localizedDescription
+            return false
         }
     }
 
-    func clearAvatar() {
-        try? FileManager.default.removeItem(at: fileURL)
-        DispatchQueue.main.async {
-            self.avatarImage = nil
+    func resetAvatar(userId: Int?, token: String, hwid: String) async -> Bool {
+        guard let userId, userId > 0, !token.isEmpty else { return false }
+        isSyncing = true
+        errorMessage = nil
+        let res = await APIService.shared.deleteCommunityAvatar(token: token, hwid: hwid)
+        isSyncing = false
+
+        switch res {
+        case .success:
+            clearLocalCache(for: userId)
+            return true
+        case .failure(let err):
+            errorMessage = err.localizedDescription
+            return false
         }
     }
 
@@ -170,6 +289,7 @@ struct TitleAvatarFrameView: View {
     var size: CGFloat = 48
     var showAuraHalo: Bool = true
     var customImage: UIImage? = nil
+    var avatarUrl: String? = nil
     var animate: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -233,33 +353,19 @@ struct TitleAvatarFrameView: View {
                     .frame(width: size + 16, height: size + 16)
             }
 
-            // Avatar tròn bên trong (ảnh tùy chỉnh hoặc nền chữ cái đầu)
+            // Avatar tròn bên trong (ưu tiên ảnh cục bộ của chính bạn -> ảnh từ server -> chữ cái đầu)
             if let customImage {
                 Image(uiImage: customImage)
                     .resizable()
                     .scaledToFill()
                     .frame(width: size, height: size)
                     .clipShape(Circle())
+            } else if let remoteURL = APIService.shared.userAvatarURL(relativePath: avatarUrl) {
+                CachedRemoteAvatarImage(url: remoteURL, size: size) {
+                    defaultInitialAvatar
+                }
             } else {
-                Circle()
-                    .fill(avatarGradient)
-                    .frame(width: size, height: size)
-                    .overlay {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.24), .clear],
-                                    startPoint: .topLeading,
-                                    endPoint: .center
-                                )
-                            )
-                    }
-                    .overlay {
-                        Text(initialText)
-                            .font(.system(size: size * 0.41, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .shadow(color: Color.black.opacity(0.22), radius: 1.5, x: 0, y: 1)
-                    }
+                defaultInitialAvatar
             }
 
             if let frame {
@@ -290,6 +396,28 @@ struct TitleAvatarFrameView: View {
                 pulseActive = false
             }
         }
+    }
+
+    private var defaultInitialAvatar: some View {
+        Circle()
+            .fill(avatarGradient)
+            .frame(width: size, height: size)
+            .overlay {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.24), .clear],
+                            startPoint: .topLeading,
+                            endPoint: .center
+                        )
+                    )
+            }
+            .overlay {
+                Text(initialText)
+                    .font(.system(size: size * 0.41, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .shadow(color: Color.black.opacity(0.22), radius: 1.5, x: 0, y: 1)
+            }
     }
 
     @ViewBuilder
@@ -573,7 +701,7 @@ enum TitlePlateEffectKind {
 }
 
 /// Bảng hiển thị Tên Danh Hiệu 1 dòng full-width (không avatar, không Tier).
-/// Tách 3 lớp: Nền trong khung -> Chữ 1 dòng -> Lớp Canvas VFX TRÀN VIỀN (unclipped).
+/// Tối ưu GPU/CPU: lớp nền+viền+chữ rasterize bằng `.drawingGroup()`, không `.repeatForever` @State, không `.blur()` offscreen.
 struct TitleNameEffectPlateView: View {
     let frame: TitleFrameInfo
     var isUnlocked: Bool = true
@@ -581,11 +709,9 @@ struct TitleNameEffectPlateView: View {
     var animate: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shimmerPhase: CGFloat = -0.7
-    @State private var pulsePhase: Bool = false
     @State private var isVisible: Bool = false
 
-    private var shouldAnimate: Bool {
+    private var shouldAnimateVFX: Bool {
         animate && isVisible && !reduceMotion && frame.isAnimated
     }
 
@@ -607,17 +733,18 @@ struct TitleNameEffectPlateView: View {
 
     var body: some View {
         ZStack {
-            // LỚP 1: Nền sân khấu tối + hào quang bên trong khung
-            plateBackgroundLayer
-                .clipShape(plateShape)
+            // LỚP 1 + 2: Nền sân khấu tối + viền + 4 góc cổ phong + Tên danh hiệu (gộp 1 texture GPU qua drawingGroup)
+            ZStack {
+                plateBackgroundLayer
+                    .clipShape(plateShape)
+                plateBorderAndTitleLayer
+            }
+            .drawingGroup()
 
-            // LỚP 2: Viền tinh tế + 4 góc cổ phong + Tên danh hiệu đúng 1 dòng
-            plateBorderAndTitleLayer
-
-            // LỚP 3: Lớp VFX TRÀN VIỀN (mở rộng khung Canvas vượt mép 16pt ngang, 20pt dọc)
+            // LỚP 3: Lớp VFX TRÀN VIỀN (Canvas nhẹ GPU, tự tạm dừng khi cuộn khỏi màn hình)
             if effectKind.hasOverflowEffect {
                 overflowEffectHost
-                    .opacity(isUnlocked ? 1.0 : 0.42)
+                    .opacity(isUnlocked ? 1.0 : 0.68)
                     .allowsHitTesting(false)
             }
         }
@@ -625,22 +752,9 @@ struct TitleNameEffectPlateView: View {
         .frame(height: height)
         .onAppear {
             isVisible = true
-            guard animate, !reduceMotion, frame.isAnimated else { return }
-            withAnimation(.linear(duration: 3.0).repeatForever(autoreverses: false)) {
-                shimmerPhase = 1.4
-            }
-            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-                pulsePhase = true
-            }
         }
         .onDisappear {
             isVisible = false
-            var tx = Transaction()
-            tx.disablesAnimations = true
-            withTransaction(tx) {
-                shimmerPhase = -0.7
-                pulsePhase = false
-            }
         }
     }
 
@@ -659,8 +773,8 @@ struct TitleNameEffectPlateView: View {
 
             RadialGradient(
                 colors: [
-                    primaryColor.opacity(isUnlocked ? (pulsePhase ? 0.46 : 0.28) : 0.16),
-                    secondaryColor.opacity(isUnlocked ? 0.18 : 0.06),
+                    primaryColor.opacity(isUnlocked ? 0.36 : 0.16),
+                    secondaryColor.opacity(isUnlocked ? 0.16 : 0.06),
                     .clear
                 ],
                 center: .center,
@@ -668,17 +782,17 @@ struct TitleNameEffectPlateView: View {
                 endRadius: 170
             )
 
-            if shouldAnimate {
+            if frame.isAnimated {
                 LinearGradient(
                     colors: [
                         .clear,
-                        secondaryColor.opacity(0.22),
-                        Color.white.opacity(0.32),
                         secondaryColor.opacity(0.18),
+                        Color.white.opacity(0.22),
+                        secondaryColor.opacity(0.14),
                         .clear
                     ],
-                    startPoint: UnitPoint(x: shimmerPhase, y: 0.0),
-                    endPoint: UnitPoint(x: shimmerPhase + 0.42, y: 1.0)
+                    startPoint: UnitPoint(x: 0.25, y: 0.0),
+                    endPoint: UnitPoint(x: 0.72, y: 1.0)
                 )
             }
 
@@ -733,7 +847,6 @@ struct TitleNameEffectPlateView: View {
                                 endPoint: .bottom
                             )
                         )
-                        .shadow(color: primaryColor.opacity(0.9), radius: 5, x: 0, y: 0)
                 }
 
                 Text(frame.name)
@@ -748,8 +861,6 @@ struct TitleNameEffectPlateView: View {
                     )
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
-                    .shadow(color: primaryColor.opacity(isUnlocked ? 0.92 : 0.35), radius: 7, x: 0, y: 0)
-                    .shadow(color: Color.black.opacity(0.6), radius: 1.5, x: 0, y: 1)
 
                 if !frame.badgeIcon.isEmpty {
                     Image(systemName: "sparkle")
@@ -767,7 +878,7 @@ struct TitleNameEffectPlateView: View {
     private var overflowEffectHost: some View {
         let bleedX: CGFloat = 16
         let bleedY: CGFloat = 20
-        let animateVFX = shouldAnimate
+        let animateVFX = shouldAnimateVFX
 
         return Color.clear.overlay {
             GeometryReader { geo in
@@ -811,14 +922,12 @@ struct TitleNameEffectPlateView: View {
                         plateShape
                             .stroke(
                                 LinearGradient(
-                                    colors: [primaryColor.opacity(0.75), secondaryColor.opacity(0.75)],
+                                    colors: [primaryColor.opacity(0.65), secondaryColor.opacity(0.65)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
-                                lineWidth: 2.0
+                                lineWidth: 1.8
                             )
-                            .blur(radius: 4)
-                            .opacity(pulsePhase ? 0.95 : 0.55)
                             .padding(.horizontal, bleedX)
                             .padding(.vertical, bleedY)
                     case .rainbow:
@@ -829,10 +938,8 @@ struct TitleNameEffectPlateView: View {
                                     startPoint: .leading,
                                     endPoint: .trailing
                                 ),
-                                lineWidth: 2.2
+                                lineWidth: 2.0
                             )
-                            .blur(radius: 4.5)
-                            .opacity(pulsePhase ? 0.95 : 0.55)
                             .padding(.horizontal, bleedX)
                             .padding(.vertical, bleedY)
                     case .gradient, .solid:
@@ -849,11 +956,9 @@ struct TitleNameEffectPlateView: View {
         VStack {
             Capsule()
                 .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-                .frame(height: 5)
-                .blur(radius: 4)
-                .opacity(pulsePhase ? 0.95 : 0.55)
+                .frame(height: 3.5)
                 .padding(.horizontal, 24)
-                .padding(.top, bleedY - 2)
+                .padding(.top, bleedY - 1.5)
             Spacer()
         }
     }
@@ -893,8 +998,11 @@ private struct FlameOverflowVFX: View {
     let bleedY: CGFloat
     let animate: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !animate)) { timeline in
+        let blend: GraphicsContext.BlendMode = colorScheme == .dark ? .plusLighter : .normal
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !animate)) { timeline in
             let t = animate
                 ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
                 : 1.25
@@ -909,7 +1017,7 @@ private struct FlameOverflowVFX: View {
 
                 // Pass 1: Hào quang lửa ngoài mềm + 2 cánh lửa ôm góc trên (không dùng offscreen blur để tránh đốt GPU)
                 context.drawLayer { ctx in
-                    ctx.blendMode = .plusLighter
+                    ctx.blendMode = blend
 
                     // Cánh lửa trái & phải ôm sát mép chữ
                     drawFireWing(in: &ctx, plate: plate, isLeft: true, t: t, outer: true)
@@ -946,7 +1054,7 @@ private struct FlameOverflowVFX: View {
 
                 // Pass 2: Lõi lửa trắng-vàng sắc nét bên trong
                 context.drawLayer { ctx in
-                    ctx.blendMode = .plusLighter
+                    ctx.blendMode = blend
 
                     drawFireWing(in: &ctx, plate: plate, isLeft: true, t: t, outer: false)
                     drawFireWing(in: &ctx, plate: plate, isLeft: false, t: t, outer: false)
@@ -977,7 +1085,7 @@ private struct FlameOverflowVFX: View {
 
                 // Pass 3: Tàn lửa bay bốc lên vượt biên trên
                 context.drawLayer { ctx in
-                    ctx.blendMode = .plusLighter
+                    ctx.blendMode = blend
                     for i in 0..<12 {
                         let seed = Double(i) * 0.731
                         let speed = 0.45 + Double(i % 4) * 0.14
@@ -1060,7 +1168,10 @@ private struct ThunderOverflowVFX: View {
     let bleedY: CGFloat
     let animate: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
+        let blend: GraphicsContext.BlendMode = colorScheme == .dark ? .plusLighter : .normal
         TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !animate)) { timeline in
             let t = animate
                 ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
@@ -1106,27 +1217,27 @@ private struct ThunderOverflowVFX: View {
 
                 // Pass 1: Vầng điện quang tỏa rộng (layered stroke nhẹ GPU)
                 context.drawLayer { ctx in
-                    ctx.blendMode = .plusLighter
+                    ctx.blendMode = blend
 
-                    let glowStyle = StrokeStyle(lineWidth: 6.0, lineCap: .round, lineJoin: .round)
-                    ctx.stroke(topBolt, with: .color(primary.opacity(0.32 * surge)), style: glowStyle)
-                    ctx.stroke(leftBranch, with: .color(secondary.opacity(0.30 * surge)), style: glowStyle)
-                    ctx.stroke(bottomBolt, with: .color(primary.opacity(0.28 * surge)), style: glowStyle)
+                    let glowStyle = StrokeStyle(lineWidth: 6.5, lineCap: .round, lineJoin: .round)
+                    ctx.stroke(topBolt, with: .color(primary.opacity(0.45 * surge)), style: glowStyle)
+                    ctx.stroke(leftBranch, with: .color(secondary.opacity(0.42 * surge)), style: glowStyle)
+                    ctx.stroke(bottomBolt, with: .color(primary.opacity(0.40 * surge)), style: glowStyle)
                 }
 
                 // Pass 2: Tia điện trung gian
                 context.drawLayer { ctx in
-                    ctx.blendMode = .plusLighter
+                    ctx.blendMode = blend
 
-                    let midStyle = StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round)
-                    ctx.stroke(topBolt, with: .color(secondary.opacity(0.75)), style: midStyle)
-                    ctx.stroke(leftBranch, with: .color(secondary.opacity(0.72)), style: midStyle)
-                    ctx.stroke(bottomBolt, with: .color(secondary.opacity(0.70)), style: midStyle)
+                    let midStyle = StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round)
+                    ctx.stroke(topBolt, with: .color(secondary.opacity(0.88)), style: midStyle)
+                    ctx.stroke(leftBranch, with: .color(secondary.opacity(0.85)), style: midStyle)
+                    ctx.stroke(bottomBolt, with: .color(secondary.opacity(0.82)), style: midStyle)
                 }
 
                 // Pass 3: Lõi sét trắng chói + tia sao điện
                 context.drawLayer { ctx in
-                    ctx.blendMode = .plusLighter
+                    ctx.blendMode = blend
                     let coreStyle = StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round)
                     ctx.stroke(topBolt, with: .color(Color.white.opacity(0.96)), style: coreStyle)
                     ctx.stroke(leftBranch, with: .color(Color.white.opacity(0.92)), style: coreStyle)
@@ -1207,8 +1318,11 @@ private struct SwordQiOverflowVFX: View {
     let bleedY: CGFloat
     let animate: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !animate)) { timeline in
+        let blend: GraphicsContext.BlendMode = colorScheme == .dark ? .plusLighter : .normal
+        TimelineView(.animation(minimumInterval: 1.0 / 15.0, paused: !animate)) { timeline in
             let t = animate
                 ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
                 : 0.45
@@ -1253,20 +1367,20 @@ private struct SwordQiOverflowVFX: View {
 
                 // Pass 1: Hào quang kiếm khí mềm (không dùng offscreen blur)
                 context.drawLayer { ctx in
-                    ctx.blendMode = .plusLighter
+                    ctx.blendMode = blend
 
-                    ctx.fill(slash1Path, with: .color(primary.opacity(0.36 * slash1Alpha)))
-                    ctx.fill(slash2Path, with: .color(secondary.opacity(0.32 * slash2Alpha)))
+                    ctx.fill(slash1Path, with: .color(primary.opacity(0.50 * slash1Alpha)))
+                    ctx.fill(slash2Path, with: .color(secondary.opacity(0.45 * slash2Alpha)))
                 }
 
                 // Pass 2: Lưỡi kiếm khí trắng bén + 3 mũi phi kiếm xoay quỹ đạo quanh danh hiệu
                 context.drawLayer { ctx in
-                    ctx.blendMode = .plusLighter
+                    ctx.blendMode = blend
 
                     ctx.fill(
                         slash1Path,
                         with: .linearGradient(
-                            Gradient(colors: [.clear, secondary.opacity(0.9 * slash1Alpha), Color.white.opacity(0.95 * slash1Alpha), .clear]),
+                            Gradient(colors: [.clear, secondary.opacity(0.95 * slash1Alpha), Color.white.opacity(0.95 * slash1Alpha), .clear]),
                             startPoint: CGPoint(x: slash1Center.x - 42, y: slash1Center.y),
                             endPoint: CGPoint(x: slash1Center.x + 42, y: slash1Center.y)
                         )
@@ -1275,7 +1389,7 @@ private struct SwordQiOverflowVFX: View {
                     ctx.fill(
                         slash2Path,
                         with: .linearGradient(
-                            Gradient(colors: [.clear, Color.white.opacity(0.9 * slash2Alpha), primary.opacity(0.85 * slash2Alpha), .clear]),
+                            Gradient(colors: [.clear, Color.white.opacity(0.95 * slash2Alpha), primary.opacity(0.90 * slash2Alpha), .clear]),
                             startPoint: CGPoint(x: slash2Center.x - 36, y: slash2Center.y),
                             endPoint: CGPoint(x: slash2Center.x + 36, y: slash2Center.y)
                         )
@@ -1295,7 +1409,7 @@ private struct SwordQiOverflowVFX: View {
 
                         let blade = spiritSwordNeedlePath(center: CGPoint(x: px, y: py), length: 18, width: 4.2, angle: heading)
                         ctx.fill(blade, with: .color(Color.white.opacity(0.95)))
-                        ctx.stroke(blade, with: .color(secondary.opacity(0.85)), lineWidth: 1.2)
+                        ctx.stroke(blade, with: .color(primary.opacity(0.92)), lineWidth: 1.4)
                     }
                 }
             }
