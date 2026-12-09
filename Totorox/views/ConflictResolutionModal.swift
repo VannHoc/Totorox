@@ -251,110 +251,55 @@ struct OverwriteOutcomeView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Header Banner
-                    HStack(spacing: 14) {
-                        ZStack {
-                            Circle()
-                                .fill(result.failed.isEmpty ? TotoroxTheme.mintAccent.opacity(0.15) : Color.orange.opacity(0.15))
-                                .frame(width: 50, height: 50)
-                            Image(systemName: result.failed.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .font(.system(size: 26))
-                                .foregroundStyle(result.failed.isEmpty ? TotoroxTheme.mintAccent : Color.orange)
-                        }
+            VStack {
+                Spacer()
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(
-                                result.isCancelled
-                                    ? language.text("overwrite.outcome.cancelled")
-                                    : (result.failed.isEmpty
-                                        ? language.text("overwrite.outcome.success")
-                                        : language.text("overwrite.outcome.partial"))
-                            )
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
-
-                            Text(language.text("overwrite.outcome.summary", result.succeeded.count, result.failed.count, result.skipped.count))
-                                .font(.system(size: 13))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-                        }
-                        Spacer()
-                    }
-                    .totoroxCard()
-
-                    // Succeeded items
-                    if !result.succeeded.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(language.text("overwrite.outcome.succeeded_section", result.succeeded.count))
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
-
-                            ForEach(result.succeeded, id: \.self) { url in
-                                HStack {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(TotoroxTheme.mintAccent)
-                                    Text(url.lastPathComponent)
-                                        .font(.system(size: 13, design: .monospaced))
-                                        .foregroundStyle(TotoroxTheme.textPrimary)
-                                    Spacer()
-                                }
-                                .padding(.vertical, 4)
-                            }
-                        }
-                        .totoroxCard()
+                VStack(spacing: 16) {
+                    ZStack {
+                        Circle()
+                            .fill(result.failed.isEmpty ? TotoroxTheme.mintAccent.opacity(0.15) : Color.orange.opacity(0.15))
+                            .frame(width: 68, height: 68)
+                        Image(systemName: result.failed.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .font(.system(size: 36))
+                            .foregroundStyle(result.failed.isEmpty ? TotoroxTheme.mintAccent : Color.orange)
                     }
 
-                    // Failed items
-                    if !result.failed.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(language.text("overwrite.outcome.failed_section", result.failed.count))
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(Color.red)
+                    VStack(spacing: 6) {
+                        Text(
+                            result.isCancelled
+                                ? language.text("overwrite.outcome.cancelled")
+                                : (result.failed.isEmpty
+                                    ? language.text("overwrite.outcome.success")
+                                    : language.text("overwrite.outcome.partial"))
+                        )
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .multilineTextAlignment(.center)
 
-                            ForEach(result.failed, id: \.url) { record in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .foregroundStyle(Color.red)
-                                        Text(record.url.lastPathComponent)
-                                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                            .foregroundStyle(TotoroxTheme.textPrimary)
-                                    }
-                                    Text(record.reason)
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(TotoroxTheme.textSecondary)
-                                }
-                                .padding(.vertical, 4)
-                            }
-                        }
-                        .totoroxCard()
+                        Text(language.text("overwrite.outcome.summary", result.succeeded.count, result.failed.count, result.skipped.count))
+                            .font(.system(size: 14))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .multilineTextAlignment(.center)
                     }
 
-                    // Skipped items
-                    if !result.skipped.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(language.text("overwrite.outcome.skipped_section", result.skipped.count))
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-
-                            ForEach(result.skipped, id: \.self) { url in
-                                HStack {
-                                    Image(systemName: "arrowshape.turn.up.right.fill")
-                                        .foregroundStyle(TotoroxTheme.textSecondary)
-                                    Text(url.lastPathComponent)
-                                        .font(.system(size: 13, design: .monospaced))
-                                        .foregroundStyle(TotoroxTheme.textPrimary)
-                                    Spacer()
-                                }
-                                .padding(.vertical, 4)
-                            }
-                        }
-                        .totoroxCard()
+                    Button(action: onDismiss) {
+                        Text(language.text("overwrite.outcome.done"))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(result.failed.isEmpty ? TotoroxTheme.mintAccent : Color.orange)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
+                    .padding(.top, 4)
                 }
-                .padding(16)
+                .padding(24)
+                .totoroxCard()
+                .padding(.horizontal, 24)
+
+                Spacer()
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(TotoroxTheme.pageBackground)
             .navigationTitle(language.text("overwrite.outcome.nav_title"))
             .navigationBarTitleDisplayMode(.inline)
