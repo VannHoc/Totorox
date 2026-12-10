@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 import UIKit
 import PhotosUI
 
@@ -152,7 +152,7 @@ private final class CommunityViewModel: ObservableObject {
         let res = await APIService.shared.fetchCommunityMessages(
             token: token,
             hwid: hwid,
-            limit: 80,
+            limit: 20,
             query: search
         )
         isLoadingMessages = false
@@ -241,6 +241,10 @@ private final class CommunityViewModel: ObservableObject {
     private func appendMessageIfNeeded(_ item: ChatMessageItem) {
         if !messages.contains(where: { $0.id == item.id }) {
             messages.append(item)
+            // Giới hạn bộ nhớ: chỉ giữ 20 tin mới nhất trên máy.
+            if messages.count > 20 {
+                messages.removeFirst(messages.count - 20)
+            }
         }
     }
 
@@ -968,7 +972,7 @@ struct CommunityView: View {
                 if row.isGroupStart {
                     HStack(spacing: 6) {
                         if let frame = msg.frame {
-                            TitleBadgePillView(frame: frame, compact: true, animate: false)
+                            TitleBadgePillView(frame: frame, compact: true, animate: true)
                         }
                         Text(msg.username)
                             .font(.system(size: 11.5, weight: .semibold))
@@ -1035,7 +1039,7 @@ struct CommunityView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                     if let frame = msg.frame {
-                        TitleBadgePillView(frame: frame, compact: true, animate: false)
+                        TitleBadgePillView(frame: frame, compact: true, animate: true)
                     }
                 }
                 .padding(.leading, 56 + 4)
@@ -1048,7 +1052,7 @@ struct CommunityView: View {
                         frame: msg.frame,
                         size: 36,
                         avatarUrl: msg.avatarUrl,
-                        animate: false
+                        animate: true
                     )
                 } else {
                     Color.clear
@@ -1174,7 +1178,7 @@ struct CommunityView: View {
                         showAuraHalo: false,
                         customImage: avatarStore.avatarImage(for: myUserId),
                         avatarUrl: license.currentUser?.avatarUrl,
-                        animate: false
+                        animate: true
                     )
 
                     Circle()
@@ -1344,7 +1348,7 @@ struct CommunityView: View {
                     customImage: me.isAnonymous ? nil : avatarStore.avatarImage(for: me.userId),
                     avatarUrl: me.isAnonymous ? nil : me.avatarUrl,
                     isAnonymous: me.isAnonymous,
-                    animate: false
+                    animate: true
                 )
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -1354,7 +1358,7 @@ struct CommunityView: View {
                             .foregroundStyle(TotoroxTheme.textPrimary)
                             .lineLimit(1)
                         if let frame = me.frame {
-                            TitleBadgePillView(frame: frame, compact: true, animate: false)
+                            TitleBadgePillView(frame: frame, compact: true, animate: true)
                         }
                     }
 
@@ -1453,7 +1457,7 @@ struct CommunityView: View {
                 customImage: (entry.isMe && !entry.isAnonymous) ? avatarStore.avatarImage(for: entry.userId) : nil,
                 avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
                 isAnonymous: entry.isAnonymous,
-                animate: false
+                animate: true
             )
 
             VStack(spacing: 3) {
@@ -1534,7 +1538,7 @@ struct CommunityView: View {
                 customImage: (entry.isMe && !entry.isAnonymous) ? avatarStore.avatarImage(for: entry.userId) : nil,
                 avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
                 isAnonymous: entry.isAnonymous,
-                animate: false
+                animate: true
             )
 
             VStack(alignment: .leading, spacing: 3) {
@@ -1544,7 +1548,7 @@ struct CommunityView: View {
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .lineLimit(1)
                     if let frame = entry.frame {
-                        TitleBadgePillView(frame: frame, compact: true, animate: false)
+                        TitleBadgePillView(frame: frame, compact: true, animate: true)
                     }
                 }
                 if entry.isMe {
