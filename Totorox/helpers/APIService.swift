@@ -1804,13 +1804,6 @@ private enum ObfuscatedStrings {
         )
     }
 
-    static var communityMessages: String {
-        decode(
-            [0x7a, 0xf8, 0x38, 0x0b, 0x04, 0x7e, 0xea, 0x75, 0x3d, 0xff, 0x1d, 0x88, 0xd0, 0x4d, 0x89, 0xe4, 0x05, 0x9b, 0x01, 0x88, 0xda, 0xde, 0x10, 0xa4, 0xf0],
-            [0x1b, 0x88, 0x51, 0x24, 0x72, 0x4f, 0xc5, 0x16, 0x52, 0x92, 0x70, 0xfd, 0xbe, 0x24, 0xfd, 0x9d, 0x2a, 0xf6, 0x64, 0xfb, 0xa9, 0xbf, 0x77, 0xc1, 0x83]
-        )
-    }
-
     static var communityLeaderboard: String {
         decode(
             [0x4c, 0x52, 0xf2, 0xf5, 0x95, 0x05, 0xc2, 0xeb, 0xb0, 0x43, 0xb0, 0x2a, 0x4a, 0x25, 0x7c, 0xaa, 0x21, 0xe4, 0xce, 0xa4, 0xac, 0xf3, 0x27, 0x2a, 0xa5, 0xb6, 0x9e, 0xb0],
@@ -1836,13 +1829,6 @@ private enum ObfuscatedStrings {
         decode(
             [0x24, 0xf2, 0x2e, 0x11, 0xd6, 0x1e, 0xc3, 0x74, 0x93, 0x8d, 0xe0, 0x27, 0x48, 0xa8, 0x35, 0x79, 0xa1, 0x8a, 0x80, 0xee, 0x55, 0xe3, 0x03, 0xbe, 0xaf, 0xd0, 0xf3, 0x7d, 0x23],
             [0x45, 0x82, 0x47, 0x3e, 0xa0, 0x2f, 0xec, 0x17, 0xfc, 0xe0, 0x8d, 0x52, 0x26, 0xc1, 0x41, 0x00, 0x8e, 0xec, 0xf2, 0x8f, 0x38, 0x86, 0x70, 0x91, 0xca, 0xa1, 0x86, 0x14, 0x53]
-        )
-    }
-
-    static var communityWS: String {
-        decode(
-            [0xcf, 0x52, 0x7b, 0x88, 0xe7, 0x84, 0x47, 0x86, 0xe4, 0x97, 0xfc, 0xd1, 0x94, 0x35, 0x66, 0x86, 0xb2, 0xb8, 0xe9],
-            [0xae, 0x22, 0x12, 0xa7, 0x91, 0xb5, 0x68, 0xe5, 0x8b, 0xfa, 0x91, 0xa4, 0xfa, 0x5c, 0x12, 0xff, 0x9d, 0xcf, 0x9a]
         )
     }
 
@@ -3563,37 +3549,6 @@ struct TitleFrameInfo: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-struct ChatMessageItem: Codable, Equatable, Identifiable, Sendable {
-    let id: Int
-    let userId: Int
-    let username: String
-    let content: String
-    let replyToId: Int?
-    let avatarUrl: String?
-    let frame: TitleFrameInfo?
-    let createdAt: Int
-    let createdAtVn: String
-
-    private enum CodingKeys: String, CodingKey {
-        case id, username, content, frame
-        case userId = "user_id"
-        case replyToId = "reply_to_id"
-        case avatarUrl = "avatar_url"
-        case createdAt = "created_at"
-        case createdAtVn = "created_at_vn"
-    }
-}
-
-struct ChatMessagesResponse: Decodable, Equatable, Sendable {
-    let ok: Bool
-    let messages: [ChatMessageItem]
-}
-
-struct PostChatMessageResponse: Decodable, Equatable, Sendable {
-    let ok: Bool
-    let message: ChatMessageItem
-}
-
 // MARK: - Diễn đàn (Forum)
 
 struct ForumPostImage: Codable, Equatable, Identifiable, Sendable {
@@ -3918,94 +3873,6 @@ extension APIService {
         } catch {
             return .failure(Self.failure(from: error))
         }
-    }
-
-    func fetchCommunityMessages(
-        token: String,
-        hwid: String,
-        limit: Int = 60,
-        afterId: Int? = nil,
-        query: String = ""
-    ) async -> Result<ChatMessagesResponse, APIServiceError> {
-        guard var components = URLComponents(
-            url: baseURL.appendingPathComponent(ObfuscatedStrings.communityMessages),
-            resolvingAgainstBaseURL: false
-        ) else {
-            return .failure(.invalidConfiguration)
-        }
-        var items = [URLQueryItem(name: "limit", value: String(limit))]
-        if let afterId, afterId > 0 {
-            items.append(URLQueryItem(name: "after_id", value: String(afterId)))
-        }
-        let cleanQ = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !cleanQ.isEmpty {
-            items.append(URLQueryItem(name: "q", value: cleanQ))
-        }
-        components.queryItems = items
-        guard let url = components.url else { return .failure(.invalidConfiguration) }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        applyAuthHeaders(to: &request, token: token, hwid: hwid)
-        signRequest(&request)
-
-        do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return .failure(.invalidResponse) }
-            guard (200..<300).contains(http.statusCode) else {
-                let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
-                return .failure(.serverRejected(status: http.statusCode, message: msg))
-            }
-            return .success(try parseJSON(ChatMessagesResponse.self, from: data))
-        } catch {
-            return .failure(Self.failure(from: error))
-        }
-    }
-
-    func sendCommunityMessage(
-        content: String,
-        replyToId: Int? = nil,
-        token: String,
-        hwid: String
-    ) async -> Result<PostChatMessageResponse, APIServiceError> {
-        struct SendBody: Encodable {
-            let content: String
-            let replyToId: Int?
-            private enum CodingKeys: String, CodingKey {
-                case content
-                case replyToId = "reply_to_id"
-            }
-        }
-        return await postJSON(
-            ObfuscatedStrings.communityMessages,
-            body: SendBody(content: content, replyToId: replyToId),
-            token: token,
-            hwid: hwid
-        )
-    }
-
-    func makeCommunityWebSocketTask(token: String, hwid: String) -> URLSessionWebSocketTask? {
-        guard var components = URLComponents(
-            url: baseURL.appendingPathComponent(ObfuscatedStrings.communityWS),
-            resolvingAgainstBaseURL: false
-        ) else {
-            return nil
-        }
-        if components.scheme == "https" {
-            components.scheme = "wss"
-        } else if components.scheme == "http" {
-            components.scheme = "ws"
-        }
-        components.queryItems = [URLQueryItem(name: "token", value: token)]
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        if !hwid.isEmpty {
-            request.setValue(hwid, forHTTPHeaderField: "X-HWID")
-        }
-        return session.webSocketTask(with: request)
     }
 
     func fetchTopupLeaderboard(

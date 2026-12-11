@@ -758,9 +758,6 @@
 "common.save" = "Save";
 "community.tab.leaderboard" = "Top-Up Rank";
 "community.tab.frames" = "Title Frames";
-"community.chat.search_placeholder" = "Search messages or username...";
-"community.chat.empty" = "No messages yet. Start the conversation!";
-"community.chat.input_placeholder" = "Write a comment";
 "community.leaderboard.my_rank_fmt" = "Rank #%lld · Total %@";
 "community.leaderboard.unranked_fmt" = "Unranked · Total %@";
 "community.leaderboard.hide_name_title" = "Hide my name on leaderboard";
