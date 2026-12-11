@@ -3,7 +3,7 @@ import UIKit
 import PhotosUI
 
 private enum CommunitySubTab: Int, CaseIterable, Identifiable {
-    case chat = 0
+    case forum = 0
     case leaderboard = 1
     case frames = 2
 
@@ -11,7 +11,7 @@ private enum CommunitySubTab: Int, CaseIterable, Identifiable {
 
     var iconName: String {
         switch self {
-        case .chat: return "bubble.left.and.bubble.right.fill"
+        case .forum: return "text.bubble.fill"
         case .leaderboard: return "trophy.fill"
         case .frames: return "crown.fill"
         }
@@ -19,7 +19,7 @@ private enum CommunitySubTab: Int, CaseIterable, Identifiable {
 
     func title(for language: AppLanguage) -> String {
         switch self {
-        case .chat: return language.text("community.tab.chat")
+        case .forum: return language.text("community.tab.forum")
         case .leaderboard: return language.text("community.tab.leaderboard")
         case .frames: return language.text("community.tab.frames")
         }
@@ -42,77 +42,8 @@ private enum FrameFilterOption: Int, CaseIterable, Identifiable {
     }
 }
 
-/// Hình bong bóng chat bo góc bất đối xứng theo đúng thiết kế Figma (tương thích iOS 16.0+).
-private struct AsymmetricBubbleShape: InsettableShape {
-    var topLeading: CGFloat
-    var topTrailing: CGFloat
-    var bottomLeading: CGFloat
-    var bottomTrailing: CGFloat
-    var insetAmount: CGFloat = 0
-
-    func inset(by amount: CGFloat) -> Self {
-        var shape = self
-        shape.insetAmount += amount
-        return shape
-    }
-
-    func path(in rect: CGRect) -> Path {
-        let insetRect = rect.insetBy(dx: insetAmount, dy: insetAmount)
-        guard insetRect.width > 0, insetRect.height > 0 else { return Path() }
-
-        let w = insetRect.width
-        let h = insetRect.height
-        let tl = max(0, min(min(topLeading - insetAmount, w / 2), h / 2))
-        let tr = max(0, min(min(topTrailing - insetAmount, w / 2), h / 2))
-        let bl = max(0, min(min(bottomLeading - insetAmount, w / 2), h / 2))
-        let br = max(0, min(min(bottomTrailing - insetAmount, w / 2), h / 2))
-
-        var path = Path()
-        path.move(to: CGPoint(x: insetRect.minX + tl, y: insetRect.minY))
-        path.addLine(to: CGPoint(x: insetRect.maxX - tr, y: insetRect.minY))
-        path.addArc(
-            center: CGPoint(x: insetRect.maxX - tr, y: insetRect.minY + tr),
-            radius: tr,
-            startAngle: .degrees(-90),
-            endAngle: .degrees(0),
-            clockwise: false
-        )
-        path.addLine(to: CGPoint(x: insetRect.maxX, y: insetRect.maxY - br))
-        path.addArc(
-            center: CGPoint(x: insetRect.maxX - br, y: insetRect.maxY - br),
-            radius: br,
-            startAngle: .degrees(0),
-            endAngle: .degrees(90),
-            clockwise: false
-        )
-        path.addLine(to: CGPoint(x: insetRect.minX + bl, y: insetRect.maxY))
-        path.addArc(
-            center: CGPoint(x: insetRect.minX + bl, y: insetRect.maxY - bl),
-            radius: bl,
-            startAngle: .degrees(90),
-            endAngle: .degrees(180),
-            clockwise: false
-        )
-        path.addLine(to: CGPoint(x: insetRect.minX, y: insetRect.minY + tl))
-        path.addArc(
-            center: CGPoint(x: insetRect.minX + tl, y: insetRect.minY + tl),
-            radius: tl,
-            startAngle: .degrees(180),
-            endAngle: .degrees(270),
-            clockwise: false
-        )
-        path.closeSubpath()
-        return path
-    }
-}
-
 @MainActor
 private final class CommunityViewModel: ObservableObject {
-    @Published var messages: [ChatMessageItem] = []
-    @Published var isLoadingMessages: Bool = false
-    @Published var isSending: Bool = false
-    @Published var chatError: String? = nil
-
     @Published var leaderboardEntries: [LeaderboardEntry] = []
     @Published var leaderboardMe: LeaderboardMeInfo? = nil
     @Published var isLoadingLeaderboard: Bool = false
@@ -122,70 +53,8 @@ private final class CommunityViewModel: ObservableObject {
     @Published var isLoadingFrames: Bool = false
     @Published var isEquippingFrameId: Int? = nil
 
-    private var wsTask: URLSessionWebSocketTask? = nil
-    private var wsReceiveTask: Task<Void, Never>? = nil
-    private var pollTask: Task<Void, Never>? = nil
-    var isChatTabActive: Bool = true
-
     private var token: String { LicenseManager.shared.authToken }
     private var hwid: String { LicenseManager.shared.deviceIdentifier }
-
-    func startRealtime() {
-        Task {
-            await loadMessages(search: "")
-        }
-        connectWebSocket()
-        startFallbackPolling()
-    }
-
-    func stopRealtime() {
-        wsReceiveTask?.cancel()
-        wsReceiveTask = nil
-        wsTask?.cancel(with: .goingAway, reason: nil)
-        wsTask = nil
-        pollTask?.cancel()
-        pollTask = nil
-    }
-
-    func loadMessages(search: String) async {
-        guard !token.isEmpty else { return }
-        if messages.isEmpty { isLoadingMessages = true }
-        let res = await APIService.shared.fetchCommunityMessages(
-            token: token,
-            hwid: hwid,
-            limit: 20,
-            query: search
-        )
-        isLoadingMessages = false
-        switch res {
-        case .success(let resp):
-            messages = resp.messages
-            chatError = nil
-        case .failure(let err):
-            chatError = err.localizedDescription
-        }
-    }
-
-    func sendMessage(text: String) async -> Bool {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, !token.isEmpty else { return false }
-        isSending = true
-        chatError = nil
-        let res = await APIService.shared.sendCommunityMessage(
-            content: clean,
-            token: token,
-            hwid: hwid
-        )
-        isSending = false
-        switch res {
-        case .success(let resp):
-            appendMessageIfNeeded(resp.message)
-            return true
-        case .failure(let err):
-            chatError = err.localizedDescription
-            return false
-        }
-    }
 
     func loadLeaderboard() async {
         guard !token.isEmpty else { return }
@@ -234,100 +103,10 @@ private final class CommunityViewModel: ObservableObject {
         if case .success = res {
             TotoroxHaptics.success()
             await loadFrames()
-            await loadMessages(search: "")
             await loadLeaderboard()
         }
     }
 
-    private func appendMessageIfNeeded(_ item: ChatMessageItem) {
-        if !messages.contains(where: { $0.id == item.id }) {
-            messages.append(item)
-            // Giới hạn bộ nhớ: chỉ giữ 20 tin mới nhất trên máy.
-            if messages.count > 20 {
-                messages.removeFirst(messages.count - 20)
-            }
-        }
-    }
-
-    private func connectWebSocket() {
-        wsReceiveTask?.cancel()
-        wsTask?.cancel(with: .goingAway, reason: nil)
-        guard !token.isEmpty,
-              let task = APIService.shared.makeCommunityWebSocketTask(token: token, hwid: hwid) else {
-            return
-        }
-        wsTask = task
-        task.resume()
-        wsReceiveTask = Task { [weak self] in
-            await self?.listenWebSocket(task: task)
-        }
-    }
-
-    private func listenWebSocket(task: URLSessionWebSocketTask) async {
-        let decoder = JSONDecoder()
-        while !Task.isCancelled {
-            do {
-                let wsMsg = try await task.receive()
-                let rawData: Data?
-                switch wsMsg {
-                case .string(let text): rawData = text.data(using: .utf8)
-                case .data(let data): rawData = data
-                @unknown default: rawData = nil
-                }
-                guard let rawData else { continue }
-                struct Envelope: Decodable {
-                    let type: String
-                    let message: ChatMessageItem?
-                    let messageId: Int?
-                    private enum CodingKeys: String, CodingKey {
-                        case type, message
-                        case messageId = "message_id"
-                    }
-                }
-                if let ev = try? decoder.decode(Envelope.self, from: rawData) {
-                    if ev.type == "message", let item = ev.message {
-                        appendMessageIfNeeded(item)
-                    } else if ev.type == "delete", let mid = ev.messageId {
-                        messages.removeAll { $0.id == mid }
-                    }
-                }
-            } catch {
-                break
-            }
-        }
-    }
-
-    private func startFallbackPolling() {
-        pollTask?.cancel()
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
-                guard !Task.isCancelled, let self else { break }
-                guard self.isChatTabActive else { continue }
-                let afterId = self.messages.last?.id
-                let res = await APIService.shared.fetchCommunityMessages(
-                    token: self.token,
-                    hwid: self.hwid,
-                    limit: 50,
-                    afterId: afterId
-                )
-                if case .success(let resp) = res, !resp.messages.isEmpty {
-                    for item in resp.messages {
-                        self.appendMessageIfNeeded(item)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private struct ChatDisplayRow: Identifiable {
-    let message: ChatMessageItem
-    let isGroupStart: Bool
-    let isGroupEnd: Bool
-    let showDaySeparator: Bool
-
-    var id: Int { message.id }
 }
 
 private enum CommunityFormatters {
@@ -429,18 +208,13 @@ struct CommunityView: View {
 
     @Namespace private var tabNamespace
 
-    @State private var selectedTab: CommunitySubTab = .chat
-    @State private var showSearchBar: Bool = false
-    @State private var searchQuery: String = ""
-    @State private var draftMessage: String = ""
-    @State private var showQuickStickers: Bool = false
+    @State private var selectedTab: CommunitySubTab = .forum
+    @State private var forumComposeRequested: Bool = false
     @State private var frameFilter: FrameFilterOption = .all
     @State private var showAvatarSheet: Bool = false
     @State private var selectedAvatarPhoto: PhotosPickerItem? = nil
 
     @ScaledMetric(relativeTo: .headline) private var headerTitleSize: CGFloat = 19.5
-    @ScaledMetric(relativeTo: .subheadline) private var chatBodySize: CGFloat = 14.5
-    @ScaledMetric(relativeTo: .caption2) private var chatTimestampSize: CGFloat = 11
     @ScaledMetric(relativeTo: .subheadline) private var rowTitleSize: CGFloat = 14
 
     private var isDark: Bool { colorScheme == .dark }
@@ -451,14 +225,6 @@ struct CommunityView: View {
 
     private var motionAnimation: Animation? {
         reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82)
-    }
-
-    private var quickPhrases: [String] {
-        if isVietnamese {
-            return ["Bái kiến tiền bối 🙏", "Đa tạ đạo hữu ✨", "Độ kiếp thành công! 🔥", "Linh khí tràn đầy 🌿"]
-        } else {
-            return ["Greetings, senior 🙏", "Many thanks! ✨", "Breakthrough achieved! 🔥", "Pure jade aura 🌿"]
-        }
     }
 
     var body: some View {
@@ -472,14 +238,10 @@ struct CommunityView: View {
                 communityHeader
                 subTabBar
 
-                if showSearchBar && selectedTab == .chat {
-                    chatSearchBar
-                }
-
                 Group {
                     switch selectedTab {
-                    case .chat:
-                        chatBody
+                    case .forum:
+                        ForumBoardView(composeRequested: $forumComposeRequested)
                     case .leaderboard:
                         leaderboardBody
                     case .frames:
@@ -495,9 +257,6 @@ struct CommunityView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
-        .onChange(of: selectedTab) { newTab in
-            vm.isChatTabActive = (newTab == .chat)
-        }
         .onChange(of: selectedAvatarPhoto) { newItem in
             guard let newItem else { return }
             let uid = license.currentUser?.id
@@ -508,7 +267,6 @@ struct CommunityView: View {
                     let ok = await avatarStore.uploadAvatar(data: data, userId: uid, token: token, hwid: hwid)
                     if ok {
                         TotoroxHaptics.success()
-                        await vm.loadMessages(search: "")
                         await vm.loadLeaderboard()
                     }
                 }
@@ -518,14 +276,10 @@ struct CommunityView: View {
             }
         }
         .onAppear {
-            vm.startRealtime()
             Task {
                 await vm.loadLeaderboard()
                 await vm.loadFrames()
             }
-        }
-        .onDisappear {
-            vm.stopRealtime()
         }
     }
 
@@ -600,14 +354,8 @@ struct CommunityView: View {
 
             Button {
                 TotoroxHaptics.lightTap()
-                if selectedTab == .chat {
-                    withAnimation(motionAnimation) {
-                        showSearchBar.toggle()
-                        if !showSearchBar && !searchQuery.isEmpty {
-                            searchQuery = ""
-                            Task { await vm.loadMessages(search: "") }
-                        }
-                    }
+                if selectedTab == .forum {
+                    forumComposeRequested = true
                 } else if selectedTab == .leaderboard {
                     Task { await vm.loadLeaderboard() }
                 } else {
@@ -615,11 +363,12 @@ struct CommunityView: View {
                 }
             } label: {
                 headerCircleIcon(
-                    selectedTab == .chat ? "magnifyingglass" : "arrow.clockwise",
-                    isHighlighted: selectedTab == .chat && showSearchBar
+                    selectedTab == .forum ? "square.and.pencil" : "arrow.clockwise",
+                    isHighlighted: false
                 )
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(language.text("forum.new_post"))
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -712,125 +461,6 @@ struct CommunityView: View {
         .padding(.bottom, 10)
     }
 
-    private var chatSearchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(TotoroxTheme.mintAccent)
-
-            TextField(
-                "",
-                text: $searchQuery,
-                prompt: Text(language.text("community.chat.search_placeholder"))
-                    .foregroundColor(TotoroxTheme.textSecondary)
-            )
-            .font(.system(size: 14))
-            .foregroundStyle(TotoroxTheme.textPrimary)
-            .tint(TotoroxTheme.mintAccent)
-            .submitLabel(.search)
-            .onSubmit {
-                Task { await vm.loadMessages(search: searchQuery) }
-            }
-
-            if !searchQuery.isEmpty {
-                Button {
-                    searchQuery = ""
-                    Task { await vm.loadMessages(search: "") }
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 15))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(TotoroxTheme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(TotoroxTheme.mintAccent.opacity(0.28), lineWidth: 0.9)
-        )
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-    }
-
-    // MARK: - Tab 1: Phòng Chat (Đạo Đàn)
-
-    private var chatBody: some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView(.vertical, showsIndicators: false) {
-                    let rows = buildChatRows(from: vm.messages)
-
-                    LazyVStack(spacing: 0) {
-                        if vm.isLoadingMessages && rows.isEmpty {
-                            centeredStatusState(
-                                icon: nil,
-                                message: nil,
-                                isLoading: true
-                            )
-                            .padding(.top, 52)
-                        } else if rows.isEmpty {
-                            centeredStatusState(
-                                icon: "bubble.left.and.bubble.right",
-                                message: language.text("community.chat.empty"),
-                                isLoading: false
-                            )
-                            .padding(.top, 60)
-                        } else {
-                            ForEach(rows) { row in
-                                chatRow(for: row)
-                                    .id(row.id)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 16)
-                }
-                .onChange(of: vm.messages.count) { _ in
-                    if let last = vm.messages.last {
-                        if reduceMotion {
-                            proxy.scrollTo(last.id, anchor: .bottom)
-                        } else {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                proxy.scrollTo(last.id, anchor: .bottom)
-                            }
-                        }
-                    }
-                }
-                .onAppear {
-                    if let last = vm.messages.last {
-                        proxy.scrollTo(last.id, anchor: .bottom)
-                    }
-                }
-            }
-
-            if let err = vm.chatError {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                    Text(err)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-            }
-
-            if showQuickStickers {
-                quickStickerStrip
-            }
-
-            composerBar
-        }
-    }
-
     @ViewBuilder
     private func centeredStatusState(icon: String?, message: String?, isLoading: Bool) -> some View {
         VStack(spacing: 10) {
@@ -856,430 +486,6 @@ struct CommunityView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
-    }
-
-    private func buildChatRows(from messages: [ChatMessageItem]) -> [ChatDisplayRow] {
-        guard !messages.isEmpty else { return [] }
-        let calendar = Calendar.current
-
-        return messages.indices.map { i in
-            let current = messages[i]
-            let prev = i > 0 ? messages[i - 1] : nil
-            let next = i + 1 < messages.count ? messages[i + 1] : nil
-
-            let showDaySeparator: Bool = {
-                guard let prev, prev.createdAt > 0, current.createdAt > 0 else { return false }
-                let prevDate = Date(timeIntervalSince1970: TimeInterval(prev.createdAt))
-                let currDate = Date(timeIntervalSince1970: TimeInterval(current.createdAt))
-                return !calendar.isDate(prevDate, inSameDayAs: currDate)
-            }()
-
-            let groupedWithPrev = prev.map { canGroupMessages($0, current, calendar: calendar) } ?? false
-            let groupedWithNext = next.map { canGroupMessages(current, $0, calendar: calendar) } ?? false
-
-            return ChatDisplayRow(
-                message: current,
-                isGroupStart: !groupedWithPrev,
-                isGroupEnd: !groupedWithNext,
-                showDaySeparator: showDaySeparator
-            )
-        }
-    }
-
-    private func canGroupMessages(
-        _ first: ChatMessageItem,
-        _ second: ChatMessageItem,
-        calendar: Calendar
-    ) -> Bool {
-        guard first.userId == second.userId else { return false }
-        guard first.createdAt > 0, second.createdAt > 0 else { return false }
-        guard abs(second.createdAt - first.createdAt) <= 300 else { return false }
-        let d1 = Date(timeIntervalSince1970: TimeInterval(first.createdAt))
-        let d2 = Date(timeIntervalSince1970: TimeInterval(second.createdAt))
-        return calendar.isDate(d1, inSameDayAs: d2)
-    }
-
-    private func hasHighTierAura(_ frame: TitleFrameInfo?) -> Bool {
-        guard let frame else { return false }
-        return frame.tier >= 3 || frame.isAnimated
-    }
-
-    @ViewBuilder
-    private func chatRow(for row: ChatDisplayRow) -> some View {
-        let msg = row.message
-        let isMe = (msg.userId == license.currentUser?.id)
-        let topSpacing: CGFloat = row.showDaySeparator ? 14 : (row.isGroupStart ? 12 : 3)
-
-        VStack(spacing: 10) {
-            if row.showDaySeparator && msg.createdAt > 0 {
-                HStack(spacing: 10) {
-                    Rectangle()
-                        .fill(TotoroxTheme.dividerColor)
-                        .frame(height: 0.8)
-
-                    Text(CommunityFormatters.chatDay(from: msg.createdAt, language: language))
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                        .background(TotoroxTheme.cardBackground)
-                        .clipShape(Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(TotoroxTheme.mintAccent.opacity(0.22), lineWidth: 0.8)
-                        )
-                        .fixedSize()
-
-                    Rectangle()
-                        .fill(TotoroxTheme.dividerColor)
-                        .frame(height: 0.8)
-                }
-                .frame(maxWidth: .infinity)
-            }
-
-            if isMe {
-                myChatBubbleRow(row: row)
-            } else {
-                otherChatBubbleRow(row: row)
-            }
-        }
-        .padding(.top, topSpacing)
-    }
-
-    private func myChatBubbleRow(row: ChatDisplayRow) -> some View {
-        let msg = row.message
-        let hasAura = hasHighTierAura(msg.frame)
-        let auraColor = XianxiaPalette.primaryColor(for: msg.frame)
-        let bubbleShape = AsymmetricBubbleShape(
-            topLeading: 19,
-            topTrailing: 19,
-            bottomLeading: 19,
-            bottomTrailing: row.isGroupEnd ? 4 : 10
-        )
-
-        return HStack {
-            Spacer(minLength: 52)
-            VStack(alignment: .trailing, spacing: 4) {
-                if row.isGroupStart {
-                    HStack(spacing: 6) {
-                        if let frame = msg.frame {
-                            TitleBadgePillView(frame: frame, compact: true, animate: true)
-                        }
-                        Text(msg.username)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-                    }
-                    .padding(.trailing, 4)
-                }
-
-                Text(msg.content)
-                    .font(.system(size: chatBodySize))
-                    .lineSpacing(3)
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(
-                        LinearGradient(
-                            colors: [
-                                (hasAura ? auraColor : TotoroxTheme.mintAccent).opacity(isDark ? 0.24 : 0.16),
-                                TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(bubbleShape)
-                    .overlay(
-                        bubbleShape.strokeBorder(
-                            (hasAura ? auraColor : TotoroxTheme.mintAccent).opacity(hasAura ? 0.55 : 0.26),
-                            lineWidth: hasAura ? 1.1 : 0.8
-                        )
-                    )
-                    .shadow(
-                        color: hasAura ? auraColor.opacity(isDark ? 0.22 : 0.14) : .clear,
-                        radius: 6,
-                        x: 0,
-                        y: 2
-                    )
-
-                if row.isGroupEnd {
-                    Text(formatChatTime(msg.createdAt, fallback: msg.createdAtVn))
-                        .font(.system(size: chatTimestampSize))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .padding(.trailing, 6)
-                }
-            }
-        }
-    }
-
-    private func otherChatBubbleRow(row: ChatDisplayRow) -> some View {
-        let msg = row.message
-        let hasAura = hasHighTierAura(msg.frame)
-        let auraColor = XianxiaPalette.primaryColor(for: msg.frame)
-        let bubbleShape = AsymmetricBubbleShape(
-            topLeading: 19,
-            topTrailing: 19,
-            bottomLeading: row.isGroupEnd ? 4 : 10,
-            bottomTrailing: 19
-        )
-
-        return VStack(alignment: .leading, spacing: 4) {
-            if row.isGroupStart {
-                HStack(spacing: 6) {
-                    Text(msg.username)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                    if let frame = msg.frame {
-                        TitleBadgePillView(frame: frame, compact: true, animate: true)
-                    }
-                }
-                .padding(.leading, 56 + 4)
-            }
-
-            HStack(alignment: .bottom, spacing: 10) {
-                if row.isGroupEnd {
-                    TitleAvatarFrameView(
-                        username: msg.username,
-                        frame: msg.frame,
-                        size: 36,
-                        avatarUrl: msg.avatarUrl,
-                        animate: true
-                    )
-                } else {
-                    Color.clear
-                        .frame(width: 46, height: 1)
-                }
-
-                Text(msg.content)
-                    .font(.system(size: chatBodySize))
-                    .lineSpacing(3)
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background {
-                        ZStack {
-                            TotoroxTheme.cardBackground
-                            if hasAura {
-                                LinearGradient(
-                                    colors: [auraColor.opacity(isDark ? 0.12 : 0.06), .clear],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            }
-                        }
-                    }
-                    .clipShape(bubbleShape)
-                    .overlay(
-                        bubbleShape.strokeBorder(
-                            hasAura ? auraColor.opacity(isDark ? 0.55 : 0.42) : TotoroxTheme.cardBorderColor,
-                            lineWidth: hasAura ? 1.1 : 0.8
-                        )
-                    )
-                    .shadow(
-                        color: hasAura ? auraColor.opacity(isDark ? 0.20 : 0.12) : TotoroxTheme.shadowColor,
-                        radius: hasAura ? 6 : 3,
-                        x: 0,
-                        y: 2
-                    )
-
-                Spacer(minLength: 36)
-            }
-
-            if row.isGroupEnd {
-                Text(formatChatTime(msg.createdAt, fallback: msg.createdAtVn))
-                    .font(.system(size: chatTimestampSize))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
-                    .padding(.leading, 56 + 6)
-            }
-        }
-    }
-
-    private var quickStickerStrip: some View {
-        VStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(quickPhrases, id: \.self) { phrase in
-                        Button {
-                            TotoroxHaptics.lightTap()
-                            if draftMessage.isEmpty {
-                                draftMessage = phrase
-                            } else {
-                                draftMessage += " " + phrase
-                            }
-                        } label: {
-                            Text(phrase)
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 6)
-                                .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.11))
-                                .clipShape(Capsule())
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(TotoroxTheme.mintAccent.opacity(0.32), lineWidth: 0.8)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 9) {
-                    ForEach(["👋", "🔥", "⚡", "🌿", "✨", "🏆", "💎", "🙏", "😂", "❤️"], id: \.self) { emoji in
-                        Button {
-                            TotoroxHaptics.lightTap()
-                            draftMessage += emoji
-                        } label: {
-                            Text(emoji)
-                                .font(.system(size: 19))
-                                .padding(6)
-                                .background(TotoroxTheme.searchBackground)
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-        }
-        .padding(.vertical, 9)
-        .background(TotoroxTheme.cardBackground)
-        .overlay(alignment: .top) {
-            Divider().overlay(TotoroxTheme.dividerColor)
-        }
-    }
-
-    private var composerBar: some View {
-        let canSend = !draftMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !vm.isSending
-        let displayUser = license.username.isEmpty ? "T" : license.username
-        let myUserId = license.currentUser?.id
-
-        return HStack(spacing: 8) {
-            Button {
-                TotoroxHaptics.lightTap()
-                showAvatarSheet = true
-            } label: {
-                ZStack(alignment: .bottomTrailing) {
-                    TitleAvatarFrameView(
-                        username: displayUser,
-                        frame: vm.framesStatus?.equippedFrame,
-                        size: 32,
-                        showAuraHalo: false,
-                        customImage: avatarStore.avatarImage(for: myUserId),
-                        avatarUrl: license.currentUser?.avatarUrl,
-                        animate: true
-                    )
-
-                    Circle()
-                        .fill(TotoroxTheme.mintAccent)
-                        .frame(width: 14, height: 14)
-                        .overlay(
-                            Image(systemName: "camera.fill")
-                                .font(.system(size: 7.5, weight: .bold))
-                                .foregroundStyle(.white)
-                        )
-                        .overlay(
-                            Circle()
-                                .strokeBorder(TotoroxTheme.cardBackground, lineWidth: 1.3)
-                        )
-                        .offset(x: 1, y: 1)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isVietnamese ? "Tùy chỉnh ảnh đại diện" : "Customize Avatar")
-
-            HStack(spacing: 8) {
-                TextField(
-                    "",
-                    text: $draftMessage,
-                    prompt: Text(language.text("community.chat.input_placeholder"))
-                        .foregroundColor(TotoroxTheme.textSecondary)
-                )
-                .font(.system(size: 14.5))
-                .foregroundStyle(TotoroxTheme.textPrimary)
-                .tint(TotoroxTheme.mintAccent)
-                .submitLabel(.send)
-                .onSubmit {
-                    submitChatMessage()
-                }
-
-                Button {
-                    TotoroxHaptics.lightTap()
-                    withAnimation(motionAnimation) {
-                        showQuickStickers.toggle()
-                    }
-                } label: {
-                    Image(systemName: showQuickStickers ? "sparkles" : "face.smiling")
-                        .font(.system(size: 18))
-                        .foregroundStyle(
-                            showQuickStickers ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary
-                        )
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 40)
-            .background(TotoroxTheme.searchBackground)
-            .clipShape(Capsule())
-            .overlay(
-                Capsule()
-                    .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
-            )
-
-            Button {
-                submitChatMessage()
-            } label: {
-                ZStack {
-                    if canSend || vm.isSending {
-                        Circle()
-                            .fill(XianxiaPalette.auroraGradient)
-                            .frame(width: 38, height: 38)
-                            .shadow(color: XianxiaPalette.emeraldMid.opacity(0.35), radius: 5, x: 0, y: 2)
-                    } else {
-                        Circle()
-                            .fill(TotoroxTheme.disabledBackground)
-                            .frame(width: 38, height: 38)
-                    }
-
-                    if vm.isSending {
-                        ProgressView()
-                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                            .scaleEffect(0.75)
-                    } else {
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(canSend ? .white : TotoroxTheme.disabledText)
-                    }
-                }
-            }
-            .disabled(!canSend)
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            TotoroxTheme.cardBackground
-                .ignoresSafeArea(edges: .bottom)
-        )
-        .overlay(alignment: .top) {
-            Divider().overlay(TotoroxTheme.dividerColor)
-        }
-    }
-
-    private func submitChatMessage() {
-        let content = draftMessage
-        guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !vm.isSending else { return }
-        TotoroxHaptics.lightTap()
-        draftMessage = ""
-        showQuickStickers = false
-        Task {
-            let sent = await vm.sendMessage(text: content)
-            if !sent && draftMessage.isEmpty {
-                draftMessage = content
-            }
-        }
     }
 
     // MARK: - Tab 2: BXH Nạp Tiền (Tiên Bảng)
@@ -2008,7 +1214,6 @@ struct CommunityView: View {
                                     hwid: license.deviceIdentifier
                                 )
                                 if ok {
-                                    await vm.loadMessages(search: "")
                                     await vm.loadLeaderboard()
                                 }
                             }
