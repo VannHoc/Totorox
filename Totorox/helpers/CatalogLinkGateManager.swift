@@ -537,6 +537,16 @@ struct ModStoreSectionConfig: Equatable, Sendable {
         targetBundleID: "com.garena.game.kgvn"
     )
 
+    static let menuCheat = ModStoreSectionConfig(
+        titleKey: "catalog.sub.menu_cheat",
+        iconName: "gamecontroller.fill",
+        serverCategoryQuery: "menu_cheat",
+        showCategoryFilterPills: false,
+        isAOVSkinCatalog: false,
+        palette: .royalViolet,
+        targetBundleID: "com.garena.game.kgvn"
+    )
+
     static func battleRoyale(game: CatalogGameID, feature: CatalogSubFeatureID) -> ModStoreSectionConfig {
         let isPUBG = (game == .pubg)
         let cat: String

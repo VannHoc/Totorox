@@ -684,6 +684,7 @@
 "catalog.sub.cam_xa" = "Drone View";
 "catalog.sub.mod_map" = "Custom Map";
 "catalog.sub.fix_lag" = "Lag Fix";
+"catalog.sub.menu_cheat" = "Cheat Menu";
 "catalog.sub.br_mod_skin" = "Mod Skin";
 "catalog.status.free" = "Free";
 "catalog.status.purchased" = "Unlocked";
