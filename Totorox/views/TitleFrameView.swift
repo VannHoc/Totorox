@@ -625,6 +625,10 @@ struct TitleAvatarFrameView: View {
                     .frame(width: ringSize, height: ringSize)
                     .opacity(pulseActive ? 1.0 : 0.68)
                     .scaleEffect(pulseActive ? 1.03 : 0.98)
+            } else if let fx = TitleFX(rawValue: style) {
+                TitleFXRing(fx: fx, primary: primaryColor, secondary: secondaryColor,
+                            size: ringSize, active: isAnimationActive)
+                    .id(isAnimationActive)
             } else {
                 // aurora_green / golden_shimmer / flame_orbit / cyber_frost / thunder_strike / sword_qi
                 // Gradient tĩnh, xoay bằng rotationEffect trên GPU (không redraw gradient, không shadow)
@@ -730,7 +734,9 @@ struct TitleBadgePillView: View {
                 )
 
                 // Dải sáng trượt ngang nhẹ bằng GPU offset transform cho khung động
-                if isAnimationActive {
+                if isAnimationActive, let fx = TitleFX(rawValue: frame.effectStyle.lowercased()) {
+                    TitleFXPill(fx: fx, compact: compact)
+                } else if isAnimationActive {
                     LinearGradient(
                         colors: [.clear, Color.white.opacity(0.45), .clear],
                         startPoint: .leading,
@@ -789,6 +795,204 @@ struct TitleBadgePillView: View {
         tx.disablesAnimations = true
         withTransaction(tx) {
             shimmerActive = false
+        }
+    }
+}
+
+// MARK: - 10 hiệu ứng mới (chỉ animate rotation / offset / opacity / scale)
+
+enum TitleFX: String {
+    case comet, twinOrbit = "twin_orbit", runeCircle = "rune_circle", doubleRing = "double_ring"
+    case ripple, heartbeat, starlight, lightningFlash = "lightning_flash"
+    case petalOrbit = "petal_orbit", yinYang = "yin_yang"
+}
+
+private func fxLoop(_ active: Bool, _ duration: Double, reverses: Bool = false) -> Animation? {
+    guard active else { return nil }
+    let base: Animation = reverses ? .easeInOut(duration: duration) : .linear(duration: duration)
+    return base.repeatForever(autoreverses: reverses)
+}
+
+struct TitleFXRing: View {
+    let fx: TitleFX
+    let primary: Color
+    let secondary: Color
+    let size: CGFloat
+    let active: Bool
+    @State private var on = false
+
+    var body: some View {
+        content
+            .frame(width: size, height: size)
+            .onAppear { if active { on = true } }
+    }
+
+    private func ring(_ color: Color, _ width: CGFloat = 2.6) -> some View {
+        Circle().strokeBorder(color, lineWidth: width)
+    }
+
+    private func arc(_ from: CGFloat, _ to: CGFloat, _ color: Color) -> some View {
+        Circle().trim(from: from, to: to)
+            .stroke(color, style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
+    }
+
+    private func spin<V: View>(_ view: V, _ duration: Double, clockwise: Bool = true) -> some View {
+        view
+            .rotationEffect(.degrees(on ? (clockwise ? 360 : -360) : 0))
+            .animation(fxLoop(active, duration), value: on)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch fx {
+        case .comet:
+            ZStack {
+                ring(primary.opacity(0.35))
+                spin(Circle().trim(from: 0, to: 0.4)
+                    .stroke(AngularGradient(colors: [.clear, secondary, .white], center: .center,
+                                            startAngle: .degrees(0), endAngle: .degrees(144)),
+                            style: StrokeStyle(lineWidth: 3.2, lineCap: .round)), 2.0)
+            }
+        case .twinOrbit:
+            ZStack {
+                ring(primary)
+                spin(ZStack {
+                    dot(.white).offset(y: -size / 2)
+                    dot(secondary).offset(y: size / 2)
+                }, 3.0)
+            }
+        case .runeCircle:
+            ZStack {
+                ring(primary.opacity(0.45), 1.4)
+                spin(Circle().stroke(secondary, style: StrokeStyle(lineWidth: 3, dash: [3, 5])), 9.0)
+            }
+        case .doubleRing:
+            ZStack {
+                spin(arc(0, 0.65, primary), 3.5)
+                spin(arc(0.2, 0.7, secondary).padding(-3.5), 2.5, clockwise: false)
+            }
+        case .ripple:
+            ZStack {
+                ring(primary)
+                ring(secondary, 1.6)
+                    .scaleEffect(on ? 1.22 : 1)
+                    .opacity(on ? 0 : 0.9)
+                    .animation(fxLoop(active, 1.6), value: on)
+            }
+        case .heartbeat:
+            ring(primary, 3)
+                .scaleEffect(on ? 1.08 : 0.98)
+                .animation(fxLoop(active, 0.55, reverses: true), value: on)
+        case .starlight:
+            ZStack {
+                ring(primary)
+                ForEach(0..<4, id: \.self) { i in
+                    Image(systemName: "sparkle")
+                        .font(.system(size: max(6, size * 0.17), weight: .bold))
+                        .foregroundStyle(i % 2 == 0 ? Color.white : secondary)
+                        .opacity((i % 2 == 0) == on ? 1 : 0.2)
+                        .offset(y: -size / 2)
+                        .rotationEffect(.degrees(Double(i) * 90 + 45))
+                }
+                .animation(fxLoop(active, 0.9, reverses: true), value: on)
+            }
+        case .lightningFlash:
+            ZStack {
+                ring(primary)
+                ZStack {
+                    arc(0.05, 0.18, .white)
+                    arc(0.52, 0.68, secondary)
+                }
+                .opacity(on ? 1 : 0.1)
+                .animation(fxLoop(active, 0.35, reverses: true), value: on)
+            }
+        case .petalOrbit:
+            ZStack {
+                ring(primary.opacity(0.7), 1.8)
+                spin(ZStack {
+                    ForEach(0..<5, id: \.self) { i in
+                        Image(systemName: "leaf.fill")
+                            .font(.system(size: max(6, size * 0.14)))
+                            .foregroundStyle(secondary)
+                            .offset(y: -size / 2)
+                            .rotationEffect(.degrees(Double(i) * 72))
+                    }
+                }, 7.0)
+            }
+        case .yinYang:
+            spin(ZStack {
+                arc(0.02, 0.48, primary)
+                arc(0.52, 0.98, secondary)
+                dot(secondary).offset(y: -size / 2)
+                dot(primary).offset(y: size / 2)
+            }, 4.0)
+        }
+    }
+
+    private func dot(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: max(4, size * 0.1), height: max(4, size * 0.1))
+    }
+}
+
+/// Hiệu ứng trên khung tên nhỏ. Chỉ được tạo khi đang hiển thị và được phép chuyển động.
+struct TitleFXPill: View {
+    let fx: TitleFX
+    let compact: Bool
+    @State private var on = false
+
+    var body: some View {
+        content
+            .allowsHitTesting(false)
+            .onAppear { on = true }
+    }
+
+    private func band(_ width: CGFloat, _ color: Color) -> some View {
+        LinearGradient(colors: [.clear, color, .clear], startPoint: .leading, endPoint: .trailing)
+            .frame(width: width)
+    }
+
+    private func sweep(_ width: CGFloat, _ duration: Double, reverses: Bool = false) -> some View {
+        band(width, .white.opacity(0.5))
+            .offset(x: on ? 100 : -100)
+            .animation(fxLoop(true, duration, reverses: reverses), value: on)
+    }
+
+    private func breathe(_ duration: Double, _ peak: Double) -> some View {
+        Color.white
+            .opacity(on ? peak : 0)
+            .animation(fxLoop(true, duration, reverses: true), value: on)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch fx {
+        case .comet: sweep(60, 1.5)
+        case .twinOrbit: sweep(24, 1.4, reverses: true)
+        case .runeCircle:
+            HStack(spacing: 14) { band(10, .white.opacity(0.4)); band(10, .white.opacity(0.4)) }
+                .offset(x: on ? 100 : -100)
+                .animation(fxLoop(true, 3.5), value: on)
+        case .doubleRing:
+            ZStack {
+                sweep(22, 2.4)
+                sweep(22, 2.4).scaleEffect(x: -1)
+            }
+        case .ripple:
+            Capsule().stroke(Color.white, lineWidth: 1.5)
+                .scaleEffect(on ? 1.1 : 0.2)
+                .opacity(on ? 0 : 0.8)
+                .animation(fxLoop(true, 1.6), value: on)
+        case .heartbeat: breathe(0.55, 0.28)
+        case .lightningFlash: breathe(0.18, 0.35)
+        case .starlight, .petalOrbit:
+            HStack {
+                Image(systemName: fx == .starlight ? "sparkle" : "leaf.fill").opacity(on ? 0.9 : 0.1)
+                Spacer()
+                Image(systemName: fx == .starlight ? "sparkle" : "leaf.fill").opacity(on ? 0.1 : 0.9)
+            }
+            .font(.system(size: compact ? 6 : 8))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 1)
+            .animation(fxLoop(true, 0.9, reverses: true), value: on)
+        case .yinYang: sweep(70, 2.2, reverses: true)
         }
     }
 }
