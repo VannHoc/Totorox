@@ -667,7 +667,7 @@ struct TitleAvatarFrameView: View {
 }
 
 /// Khung danh hiệu cỡ nhỏ dùng chung duy nhất cho mọi nơi (Tab Danh hiệu, Chat/Diễn đàn, BXH Nạp, Avatar Sheet).
-/// Hiệu ứng động nhẹ chạy bằng `.offset(x:)` (GPU transform), không blur, không shadow động,
+/// Dải sáng chéo rộng quét chậm trên mặt danh hiệu (giữ như bản cũ), không blur, không shadow động,
 /// tự dừng khi khuất khỏi màn hình, chuyển tab hoặc app vào nền.
 struct TitleBadgePillView: View {
     let frame: TitleFrameInfo
@@ -677,7 +677,7 @@ struct TitleBadgePillView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible: Bool = false
-    @State private var shimmerActive: Bool = false
+    @State private var shimmerPhase: CGFloat = -0.6
 
     private var isAnimationActive: Bool {
         animate && isVisible && scenePhase == .active && frame.isAnimated && !reduceMotion
@@ -733,18 +733,15 @@ struct TitleBadgePillView: View {
                     endPoint: .center
                 )
 
-                // Dải sáng trượt ngang nhẹ bằng GPU offset transform cho khung động
+                // Dải sáng chéo rộng quét chậm cho danh hiệu động (như bản cũ)
                 if isAnimationActive, let fx = TitleFX(rawValue: frame.effectStyle.lowercased()) {
                     TitleFXPill(fx: fx, compact: compact)
                 } else if isAnimationActive {
                     LinearGradient(
-                        colors: [.clear, Color.white.opacity(0.45), .clear],
-                        startPoint: .leading,
-                        endPoint: .trailing
+                        colors: [.clear, Color.white.opacity(0.48), .clear],
+                        startPoint: UnitPoint(x: shimmerPhase, y: 0),
+                        endPoint: UnitPoint(x: shimmerPhase + 0.42, y: 1)
                     )
-                    .frame(width: compact ? 34 : 46)
-                    .rotationEffect(.degrees(-18))
-                    .offset(x: shimmerActive ? 110 : -110)
                     .allowsHitTesting(false)
                 }
             }
@@ -785,8 +782,13 @@ struct TitleBadgePillView: View {
             stopShimmer()
             return
         }
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            shimmerPhase = -0.6
+        }
         withAnimation(.linear(duration: 2.6).repeatForever(autoreverses: false)) {
-            shimmerActive = true
+            shimmerPhase = 1.35
         }
     }
 
@@ -794,7 +796,7 @@ struct TitleBadgePillView: View {
         var tx = Transaction()
         tx.disablesAnimations = true
         withTransaction(tx) {
-            shimmerActive = false
+            shimmerPhase = -0.6
         }
     }
 }
