@@ -3753,6 +3753,7 @@ struct LeaderboardResponse: Decodable, Equatable, Sendable {
     let ok: Bool
     let entries: [LeaderboardEntry]
     let me: LeaderboardMeInfo?
+    let online: Int?
 }
 
 struct LeaderboardPrivacyResponse: Decodable, Equatable, Sendable {

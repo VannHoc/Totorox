@@ -122,6 +122,10 @@ struct ForumBoardView: View {
     @State private var showCompose: Bool = false
 
     private var isDark: Bool { colorScheme == .dark }
+
+    private var likeHeartColor: Color {
+        Color(red: 0.95, green: 0.24, blue: 0.35)
+    }
     private var isVietnamese: Bool {
         language.locale.identifier.lowercased().hasPrefix("vi")
     }
@@ -248,16 +252,55 @@ struct ForumBoardView: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 10) {
-                    Label("\(post.likeCount)", systemImage: post.isLiked ? "heart.fill" : "heart")
-                        .foregroundStyle(post.isLiked ? TotoroxTheme.badgeText : TotoroxTheme.textSecondary)
-                    Label("\(post.commentCount)", systemImage: "bubble.left")
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                Divider()
+                    .overlay(TotoroxTheme.dividerColor)
+                    .padding(.top, 2)
+
+                HStack(spacing: 8) {
+                    HStack(spacing: 4) {
+                        Image(systemName: post.isLiked ? "heart.fill" : "heart")
+                            .font(.system(size: 11.5, weight: .bold))
+                        Text("\(post.likeCount)")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                    }
+                    .foregroundStyle(post.isLiked ? likeHeartColor : TotoroxTheme.textSecondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        post.isLiked
+                            ? likeHeartColor.opacity(isDark ? 0.20 : 0.11)
+                            : TotoroxTheme.searchBackground
+                    )
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                post.isLiked ? likeHeartColor.opacity(0.35) : Color.clear,
+                                lineWidth: 0.8
+                            )
+                    )
+
+                    HStack(spacing: 4) {
+                        Image(systemName: "text.bubble.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(
+                                post.commentCount > 0 ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary
+                            )
+                        Text("\(post.commentCount)")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(TotoroxTheme.searchBackground)
+                    .clipShape(Capsule())
+
                     Spacer(minLength: 0)
+
                     Text(post.createdAtVn)
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                 }
-                .font(.system(size: 10.5, weight: .medium))
             }
         }
         .padding(.horizontal, 12)
@@ -336,6 +379,10 @@ struct ForumPostDetailView: View {
     @State private var deletingComment: ForumComment? = nil
 
     private var isDark: Bool { colorScheme == .dark }
+
+    private var likeHeartColor: Color {
+        Color(red: 0.95, green: 0.24, blue: 0.35)
+    }
     private var isVietnamese: Bool {
         language.locale.identifier.lowercased().hasPrefix("vi")
     }
@@ -574,20 +621,42 @@ struct ForumPostDetailView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: post.isLiked ? "heart.fill" : "heart")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 13.5, weight: .bold))
                             Text("\(post.likeCount)")
                                 .font(.system(size: 13, weight: .bold, design: .rounded))
                         }
-                        .foregroundStyle(post.isLiked ? TotoroxTheme.badgeText : TotoroxTheme.textSecondary)
+                        .foregroundStyle(post.isLiked ? likeHeartColor : TotoroxTheme.textSecondary)
                         .padding(.horizontal, 13)
                         .padding(.vertical, 8)
                         .background(
-                            (post.isLiked ? TotoroxTheme.badgeBackground : TotoroxTheme.searchBackground)
+                            post.isLiked
+                                ? likeHeartColor.opacity(isDark ? 0.22 : 0.12)
+                                : TotoroxTheme.searchBackground
                         )
                         .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    post.isLiked ? likeHeartColor.opacity(0.40) : Color.clear,
+                                    lineWidth: 0.9
+                                )
+                        )
                     }
                     .buttonStyle(.plain)
                     .disabled(likeBusy)
+
+                    HStack(spacing: 5) {
+                        Image(systemName: "text.bubble.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                        Text("\(post.commentCount)")
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                    }
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 8)
+                    .background(TotoroxTheme.searchBackground)
+                    .clipShape(Capsule())
 
                     Button {
                         TotoroxHaptics.lightTap()

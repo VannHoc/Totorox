@@ -739,6 +739,7 @@
 /* --- Community, Top-Up Leaderboard & Title Frames --- */
 "community.button_title" = "Community";
 "community.title" = "Community";
+"community.online_fmt" = "%d online";
 "community.tab.chat" = "Chat";
 "community.tab.forum" = "Forum";
 "forum.detail_title" = "Post";
