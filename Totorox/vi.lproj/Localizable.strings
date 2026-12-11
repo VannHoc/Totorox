@@ -758,9 +758,6 @@
 "common.save" = "Lưu";
 "community.tab.leaderboard" = "BXH Nạp";
 "community.tab.frames" = "Danh hiệu";
-"community.chat.search_placeholder" = "Tìm tin nhắn hoặc tên...";
-"community.chat.empty" = "Chưa có tin nhắn nào. Hãy bắt đầu trò chuyện!";
-"community.chat.input_placeholder" = "Nhập tin nhắn...";
 "community.leaderboard.my_rank_fmt" = "Hạng #%lld · Tổng nạp %@";
 "community.leaderboard.unranked_fmt" = "Chưa lên hạng · Tổng nạp %@";
 "community.leaderboard.hide_name_title" = "Ẩn tên trên Bảng xếp hạng";
