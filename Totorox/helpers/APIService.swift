@@ -3563,6 +3563,7 @@ struct ForumPostSummary: Codable, Equatable, Identifiable, Sendable {
     let avatarUrl: String?
     let frame: TitleFrameInfo?
     let title: String
+    let content: String?
     let isPinned: Bool
     let isLiked: Bool
     let likeCount: Int
@@ -3576,6 +3577,7 @@ struct ForumPostSummary: Codable, Equatable, Identifiable, Sendable {
         case id, username, frame, title
         case userId = "user_id"
         case avatarUrl = "avatar_url"
+        case content = "content_preview"
         case isPinned = "is_pinned"
         case isLiked = "is_liked"
         case likeCount = "like_count"
@@ -3654,6 +3656,7 @@ struct ForumPostDetail: Codable, Equatable, Identifiable, Sendable {
             avatarUrl: avatarUrl,
             frame: frame,
             title: title,
+            content: String(content.prefix(280)),
             isPinned: isPinned,
             isLiked: isLiked,
             likeCount: likeCount,
