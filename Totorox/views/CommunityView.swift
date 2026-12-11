@@ -214,6 +214,8 @@ struct CommunityView: View {
     @State private var forumComposeRequested: Bool = false
     @State private var frameFilter: FrameFilterOption = .all
     @State private var showAvatarSheet: Bool = false
+    @State private var previewingFrame: TitleFrameInfo? = nil
+    @State private var previewGlowActive: Bool = false
     @State private var selectedAvatarPhoto: PhotosPickerItem? = nil
 
     @ScaledMetric(relativeTo: .headline) private var headerTitleSize: CGFloat = 19.5
@@ -257,6 +259,11 @@ struct CommunityView: View {
         .sheet(isPresented: $showAvatarSheet) {
             customAvatarSheet
                 .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $previewingFrame) { frame in
+            framePreviewSheet(for: frame)
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .onChange(of: selectedAvatarPhoto) { newItem in
@@ -984,45 +991,85 @@ struct CommunityView: View {
     private func frameCompactRow(for frame: TitleFrameInfo) -> some View {
         let unlocked = frame.isUnlocked ?? false
         let equipped = frame.isEquipped ?? false
-        let cardShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        let thresholdText = formattedThresholdBadge(for: frame)
+        let cardShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let adminDescription = resolvedAdminDescription(for: frame)
         let kindText = frame.isAnimated
             ? (isVietnamese ? "Khung động" : "Animated")
             : (isVietnamese ? "Khung thường" : "Static")
 
-        return HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 5) {
-                TitleBadgePillView(frame: frame, compact: true, animate: unlocked)
-                    .opacity(unlocked ? 1 : 0.55)
+        return HStack(alignment: .center, spacing: 10) {
+            // Vùng danh hiệu: nhấn vào để xem trước hiệu ứng Avatar & Khung Chat
+            Button {
+                TotoroxHaptics.lightTap()
+                previewingFrame = frame
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        TitleBadgePillView(frame: frame, compact: true, animate: unlocked)
+                            .opacity(unlocked ? 1 : 0.65)
 
-                HStack(spacing: 5) {
-                    Image(systemName: unlocked ? "checkmark.seal.fill" : "lock.fill")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(unlocked ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                        Text(kindText)
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundStyle(
+                                frame.isAnimated
+                                    ? XianxiaPalette.primaryColor(for: frame)
+                                    : TotoroxTheme.textSecondary
+                            )
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(
+                                frame.isAnimated
+                                    ? XianxiaPalette.primaryColor(for: frame).opacity(isDark ? 0.16 : 0.10)
+                                    : TotoroxTheme.searchBackground
+                            )
+                            .clipShape(Capsule())
+                    }
 
-                    Text(thresholdText)
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                    // Hiển thị đúng mô tả & điều kiện kích hoạt do Admin thiết đặt
+                    HStack(alignment: .top, spacing: 5) {
+                        Image(systemName: unlocked ? "checkmark.seal.fill" : "lock.fill")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(unlocked ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                            .padding(.top, 2)
 
-                    Text("·")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
-
-                    Text(kindText)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .lineLimit(1)
+                        Text(adminDescription)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
-            Spacer(minLength: 4)
+            // Nút con mắt xem trước + nút Trang bị / Đã trang bị / Chưa mở
+            HStack(spacing: 7) {
+                Button {
+                    TotoroxHaptics.lightTap()
+                    previewingFrame = frame
+                } label: {
+                    Image(systemName: "eye.fill")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .frame(width: 32, height: 32)
+                        .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10))
+                        .clipShape(Circle())
+                        .overlay(
+                            Circle()
+                                .strokeBorder(TotoroxTheme.mintAccent.opacity(0.30), lineWidth: 0.8)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isVietnamese ? "Xem trước danh hiệu" : "Preview frame")
 
-            framePrimaryActionButton(frame: frame, unlocked: unlocked, equipped: equipped)
+                framePrimaryActionButton(frame: frame, unlocked: unlocked, equipped: equipped)
+            }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 11)
         .background {
             ZStack {
                 TotoroxTheme.activeCardBackground
@@ -1038,6 +1085,280 @@ struct CommunityView: View {
                 lineWidth: equipped ? 1.1 : 0.8
             )
         )
+    }
+
+    /// Ưu tiên tuyệt đối chuỗi mô tả/điều kiện do Admin thiết đặt (`frame.description`).
+    private func resolvedAdminDescription(for frame: TitleFrameInfo) -> String {
+        let rawDesc = frame.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !rawDesc.isEmpty {
+            return rawDesc
+        }
+        return formattedThresholdBadge(for: frame)
+    }
+
+    // MARK: - Frame Preview Sheet (Khung Avatar & Khung Chat)
+
+    private func framePreviewSheet(for frame: TitleFrameInfo) -> some View {
+        let displayUser = license.username.isEmpty ? "Totorox" : license.username
+        let myUserId = license.currentUser?.id
+        let myLocalAvatar = avatarStore.avatarImage(for: myUserId)
+        let accent = XianxiaPalette.primaryColor(for: frame)
+        let unlocked = frame.isUnlocked ?? false
+        let equipped = frame.isEquipped ?? false
+        let adminDescription = resolvedAdminDescription(for: frame)
+
+        return ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 16) {
+                VStack(spacing: 6) {
+                    Text(isVietnamese ? "Xem trước danh hiệu" : "Title Frame Preview")
+                        .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+
+                    HStack(spacing: 8) {
+                        TitleBadgePillView(frame: frame, compact: false, animate: true)
+
+                        Text(
+                            frame.isAnimated
+                                ? (isVietnamese ? "Hiệu ứng động" : "Animated")
+                                : (isVietnamese ? "Khung tĩnh" : "Static")
+                        )
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(accent.opacity(isDark ? 0.18 : 0.11))
+                        .clipShape(Capsule())
+                    }
+                }
+                .padding(.top, 8)
+
+                // 1. Xem trước HIỆU ỨNG KHUNG AVATAR
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.crop.circle.badge.checkmark")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(accent)
+                        Text(isVietnamese ? "Hiệu ứng Khung Avatar" : "Avatar Frame Effect")
+                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                        Spacer()
+                    }
+
+                    HStack(spacing: 14) {
+                        TitleAvatarFrameView(
+                            username: displayUser,
+                            frame: frame,
+                            size: 68,
+                            showAuraHalo: true,
+                            customImage: myLocalAvatar,
+                            avatarUrl: license.currentUser?.avatarUrl,
+                            animate: true
+                        )
+                        .shadow(
+                            color: frame.isAnimated
+                                ? accent.opacity(previewGlowActive ? 0.55 : 0.22)
+                                : accent.opacity(0.20),
+                            radius: frame.isAnimated && previewGlowActive ? 14 : 6
+                        )
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(displayUser)
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .foregroundStyle(TotoroxTheme.textPrimary)
+
+                            TitleBadgePillView(frame: frame, compact: true, animate: true)
+
+                            Text(
+                                unlocked
+                                    ? (isVietnamese ? "Đã đủ điều kiện kích hoạt" : "Unlocked & ready")
+                                    : (isVietnamese ? "Đang xem thử (chưa mở khoá)" : "Preview only (locked)")
+                            )
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(unlocked ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(14)
+                .background(TotoroxTheme.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(accent.opacity(0.32), lineWidth: 1)
+                )
+
+                // 2. Xem trước HIỆU ỨNG KHUNG CHAT
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bubble.left.and.text.bubble.right.fill")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(accent)
+                        Text(isVietnamese ? "Hiệu ứng Khung Chat" : "Chat Bubble Effect")
+                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                        Spacer()
+                    }
+
+                    HStack(alignment: .top, spacing: 10) {
+                        TitleAvatarFrameView(
+                            username: displayUser,
+                            frame: frame,
+                            size: 36,
+                            customImage: myLocalAvatar,
+                            avatarUrl: license.currentUser?.avatarUrl,
+                            animate: true
+                        )
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Text(displayUser)
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(TotoroxTheme.textPrimary)
+                                TitleBadgePillView(frame: frame, compact: true, animate: true)
+                                Spacer(minLength: 0)
+                                Text(CommunityFormatters.chatTime.string(from: Date()))
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                            }
+
+                            Text(
+                                isVietnamese
+                                    ? "Xin chào các đạo hữu! Đây là hiệu ứng khung chat khi trang bị danh hiệu \(frame.name)."
+                                    : "Hello! This is how your chat bubble looks with the \(frame.name) title frame."
+                            )
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                            .lineSpacing(3)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background {
+                                ZStack {
+                                    TotoroxTheme.activeCardBackground
+                                    LinearGradient(
+                                        colors: [
+                                            accent.opacity(isDark ? 0.22 : 0.12),
+                                            accent.opacity(isDark ? 0.05 : 0.02)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(
+                                        LinearGradient(
+                                            colors: [
+                                                accent.opacity(frame.isAnimated && previewGlowActive ? 0.85 : 0.55),
+                                                accent.opacity(0.22)
+                                            ],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: frame.isAnimated ? 1.3 : 1.0
+                                    )
+                            )
+                            .shadow(
+                                color: frame.isAnimated
+                                    ? accent.opacity(previewGlowActive ? 0.30 : 0.12)
+                                    : .clear,
+                                radius: 8, x: 0, y: 2
+                            )
+                        }
+                    }
+                }
+                .padding(14)
+                .background(TotoroxTheme.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.9)
+                )
+
+                // 3. Điều kiện kích hoạt từ Admin
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: unlocked ? "checkmark.seal.fill" : "info.circle.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(unlocked ? TotoroxTheme.mintAccent : accent)
+                        .padding(.top, 1)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(isVietnamese ? "Điều kiện kích hoạt" : "Activation Requirement")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+
+                        Text(adminDescription)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .padding(13)
+                .background(TotoroxTheme.searchBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                // 4. Nút hành động ngay trong Preview
+                if equipped {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        Task {
+                            await vm.equipFrame(nil)
+                            previewingFrame = nil
+                        }
+                    } label: {
+                        Text(language.text("community.frames.unequip"))
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.badgeText)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(TotoroxTheme.badgeBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.isEquippingFrameId != nil)
+                } else if unlocked {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        Task {
+                            await vm.equipFrame(frame.id)
+                            previewingFrame = nil
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if vm.isEquippingFrameId == frame.id {
+                                ProgressView()
+                                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                                    .scaleEffect(0.8)
+                            }
+                            Text(language.text("community.frames.equip"))
+                                .font(.system(size: 15, weight: .bold, design: .rounded))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(XianxiaPalette.auroraGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(vm.isEquippingFrameId != nil)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+        }
+        .background(TotoroxTheme.pageBackground.ignoresSafeArea())
+        .onAppear {
+            previewGlowActive = false
+            if !reduceMotion && frame.isAnimated {
+                withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
+                    previewGlowActive = true
+                }
+            }
+        }
     }
 
     @ViewBuilder

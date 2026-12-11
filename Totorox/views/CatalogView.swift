@@ -104,6 +104,7 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
     case camXa
     case modMap
     case fixLag
+    case menuCheat
 
     // PUBG / Free Fire upcoming pills
     case brModSkin
@@ -118,6 +119,7 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
         case .camXa: return "viewfinder"
         case .modMap: return "map.fill"
         case .fixLag, .brFixLag: return "bolt.shield.fill"
+        case .menuCheat: return "gamecontroller.fill"
         case .brModSkin: return "sparkles"
         }
     }
@@ -139,6 +141,8 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
             return TotoroxTheme.mintAccent
         case .fixLag, .brFixLag:
             return Color(red: 0.32, green: 0.76, blue: 0.52)
+        case .menuCheat:
+            return Color(red: 0.88, green: 0.30, blue: 0.56)
         case .brModSkin:
             return Color(red: 0.94, green: 0.50, blue: 0.24)
         }
@@ -151,6 +155,7 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
         case .camXa: return language.text("catalog.sub.cam_xa")
         case .modMap: return language.text("catalog.sub.mod_map")
         case .fixLag, .brFixLag: return language.text("catalog.sub.fix_lag")
+        case .menuCheat: return language.text("catalog.sub.menu_cheat")
         case .brModSkin: return language.text("catalog.sub.br_mod_skin")
         }
     }
@@ -158,7 +163,7 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
     static func pills(for game: CatalogGameID) -> [CatalogSubFeatureID] {
         switch selfGame(game) {
         case .aov:
-            return [.hokSkin, .updateModSkin, .camXa, .modMap, .fixLag]
+            return [.hokSkin, .updateModSkin, .camXa, .modMap, .fixLag, .menuCheat]
         case .pubg, .freeFire:
             return [.brModSkin, .brFixLag]
         }
@@ -173,6 +178,7 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
         case .camXa: return "cam_xa"
         case .modMap: return "mod_map"
         case .fixLag: return "fix_lag"
+        case .menuCheat: return "menu_cheat"
         case .brModSkin: return game == .pubg ? "pubg_skin" : "ff_skin"
         case .brFixLag: return game == .pubg ? "pubg_fix_lag" : "ff_fix_lag"
         }
@@ -1012,6 +1018,7 @@ struct CatalogView: View {
                 case .camXa: return .camXa
                 case .modMap: return .modMap
                 case .fixLag: return .fixLag
+                case .menuCheat: return .menuCheat
                 default: return .aovModSkin
                 }
             }
