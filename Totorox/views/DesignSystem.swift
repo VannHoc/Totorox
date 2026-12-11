@@ -282,7 +282,7 @@ struct AuroraCommunityPillButton: View {
             HStack(spacing: 5) {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(.system(size: 13, weight: .bold))
-                Text("Chat")
+                Text("Forum")
                     .font(.system(size: 12.5, weight: .bold))
                     .lineLimit(1)
             }
@@ -345,7 +345,7 @@ struct AuroraCommunityPillButton: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title.isEmpty ? "Chat" : title)
+        .accessibilityLabel(title.isEmpty ? "Forum" : title)
         .onAppear {
             isVisible = true
             syncAnimation()

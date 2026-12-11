@@ -1009,6 +1009,42 @@ final class APIService {
         }
     }
 
+    private func sendJSON<Res: Decodable>(
+        url: URL,
+        method: String,
+        token: String,
+        hwid: String,
+        bodyData: Data? = nil,
+        timeout: TimeInterval = APIService.requestTimeout
+    ) async -> Result<Res, APIServiceError> {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if bodyData != nil {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        applyAuthHeaders(to: &request, token: token, hwid: hwid)
+        signRequest(&request)
+        do {
+            if let bodyData {
+                request.httpBody = bodyData
+            }
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(.invalidResponse)
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                let msg = Self.errorMessage(from: data)
+                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                return .failure(.serverRejected(status: http.statusCode, message: msg))
+            }
+            return .success(try parseJSON(Res.self, from: data))
+        } catch {
+            return .failure(Self.failure(from: error))
+        }
+    }
+
     private func applyAuthHeaders(to request: inout URLRequest, token: String, hwid: String) {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if !hwid.isEmpty {
@@ -1807,6 +1843,20 @@ private enum ObfuscatedStrings {
         decode(
             [0xcf, 0x52, 0x7b, 0x88, 0xe7, 0x84, 0x47, 0x86, 0xe4, 0x97, 0xfc, 0xd1, 0x94, 0x35, 0x66, 0x86, 0xb2, 0xb8, 0xe9],
             [0xae, 0x22, 0x12, 0xa7, 0x91, 0xb5, 0x68, 0xe5, 0x8b, 0xfa, 0x91, 0xa4, 0xfa, 0x5c, 0x12, 0xff, 0x9d, 0xcf, 0x9a]
+        )
+    }
+
+    static var forumPosts: String {
+        decode(
+            [0x49, 0xee, 0xb5, 0xda, 0x57, 0x21, 0x42, 0xb9, 0x28, 0xe0, 0x5a, 0x5e, 0x2c, 0x8d, 0x56, 0x44, 0x9e, 0xba, 0xab, 0x99, 0x48, 0x63, 0x6d, 0x14, 0xab, 0xc4, 0x54, 0x86],
+            [0x28, 0x9e, 0xdc, 0xf5, 0x21, 0x10, 0x6d, 0xda, 0x47, 0x8d, 0x37, 0x2b, 0x42, 0xe4, 0x22, 0x3d, 0xb1, 0xdc, 0xc4, 0xeb, 0x3d, 0x0e, 0x42, 0x64, 0xc4, 0xb7, 0x20, 0xf5]
+        )
+    }
+
+    static var forumComments: String {
+        decode(
+            [0x99, 0x96, 0x65, 0x87, 0xa3, 0x4b, 0x74, 0xcf, 0xc6, 0xe2, 0x66, 0xad, 0xdd, 0x90, 0xf6, 0x42, 0x36, 0xc8, 0xf7, 0x46, 0x9f, 0x3d, 0x95, 0x29, 0xb1, 0xe5, 0x92, 0x2f, 0x37, 0xe1, 0x07],
+            [0xf8, 0xe6, 0x0c, 0xa8, 0xd5, 0x7a, 0x5b, 0xac, 0xa9, 0x8f, 0x0b, 0xd8, 0xb3, 0xf9, 0x82, 0x3b, 0x19, 0xae, 0x98, 0x34, 0xea, 0x50, 0xba, 0x4a, 0xde, 0x88, 0xff, 0x4a, 0x59, 0x95, 0x74]
         )
     }
 
@@ -3544,6 +3594,164 @@ struct PostChatMessageResponse: Decodable, Equatable, Sendable {
     let message: ChatMessageItem
 }
 
+// MARK: - Diễn đàn (Forum)
+
+struct ForumPostImage: Codable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let url: String
+}
+
+struct ForumPostSummary: Codable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let userId: Int
+    let username: String
+    let avatarUrl: String?
+    let frame: TitleFrameInfo?
+    let title: String
+    let isPinned: Bool
+    let isLiked: Bool
+    let likeCount: Int
+    let commentCount: Int
+    let isMine: Bool
+    let createdAt: Int
+    let createdAtVn: String
+    let updatedAt: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id, username, frame, title
+        case userId = "user_id"
+        case avatarUrl = "avatar_url"
+        case isPinned = "is_pinned"
+        case isLiked = "is_liked"
+        case likeCount = "like_count"
+        case commentCount = "comment_count"
+        case isMine = "is_mine"
+        case createdAt = "created_at"
+        case createdAtVn = "created_at_vn"
+        case updatedAt = "updated_at"
+    }
+}
+
+struct ForumComment: Codable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let postId: Int
+    let userId: Int
+    let username: String
+    let avatarUrl: String?
+    let frame: TitleFrameInfo?
+    let parentId: Int?
+    let content: String
+    let isMine: Bool
+    let createdAt: Int
+    let createdAtVn: String
+    let replies: [ForumComment]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, username, frame, content, replies
+        case postId = "post_id"
+        case userId = "user_id"
+        case avatarUrl = "avatar_url"
+        case parentId = "parent_id"
+        case isMine = "is_mine"
+        case createdAt = "created_at"
+        case createdAtVn = "created_at_vn"
+    }
+}
+
+struct ForumPostDetail: Codable, Equatable, Identifiable, Sendable {
+    let id: Int
+    let userId: Int
+    let username: String
+    let avatarUrl: String?
+    let frame: TitleFrameInfo?
+    let title: String
+    let content: String
+    let images: [ForumPostImage]
+    let comments: [ForumComment]
+    let isPinned: Bool
+    let isLiked: Bool
+    let likeCount: Int
+    let commentCount: Int
+    let isMine: Bool
+    let createdAt: Int
+    let createdAtVn: String
+    let updatedAt: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case id, username, frame, title, content, images, comments
+        case userId = "user_id"
+        case avatarUrl = "avatar_url"
+        case isPinned = "is_pinned"
+        case isLiked = "is_liked"
+        case likeCount = "like_count"
+        case commentCount = "comment_count"
+        case isMine = "is_mine"
+        case createdAt = "created_at"
+        case createdAtVn = "created_at_vn"
+        case updatedAt = "updated_at"
+    }
+
+    var summary: ForumPostSummary {
+        ForumPostSummary(
+            id: id,
+            userId: userId,
+            username: username,
+            avatarUrl: avatarUrl,
+            frame: frame,
+            title: title,
+            isPinned: isPinned,
+            isLiked: isLiked,
+            likeCount: likeCount,
+            commentCount: commentCount,
+            isMine: isMine,
+            createdAt: createdAt,
+            createdAtVn: createdAtVn,
+            updatedAt: updatedAt
+        )
+    }
+}
+
+struct ForumPostsResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let posts: [ForumPostSummary]
+}
+
+struct ForumPostResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+    let post: ForumPostDetail
+}
+
+struct ForumCommentsResponse: Decodable, Equatable, Sendable {
+    let ok: Bool?
+    let message: String?
+    let postId: Int?
+    let commentId: Int?
+    let comments: [ForumComment]
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, message, comments
+        case postId = "post_id"
+        case commentId = "comment_id"
+    }
+}
+
+struct ForumActionResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let message: String?
+}
+
+struct ForumLikeResponse: Decodable, Equatable, Sendable {
+    let ok: Bool
+    let liked: Bool
+    let likeCount: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case ok, liked
+        case likeCount = "like_count"
+    }
+}
+
 struct LeaderboardEntry: Codable, Equatable, Identifiable, Sendable {
     var id: Int { userId }
     let rank: Int
@@ -3887,6 +4095,158 @@ extension APIService {
             notifyUserProfileUpdated(resp.user)
         }
         return res
+    }
+
+    // MARK: - Diễn đàn (Forum)
+
+    func fetchForumPosts(
+        token: String,
+        hwid: String,
+        limit: Int = 20,
+        offset: Int = 0,
+        query: String = ""
+    ) async -> Result<ForumPostsResponse, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent(ObfuscatedStrings.forumPosts),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        var items = [
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(max(0, offset)))
+        ]
+        let cleanQ = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanQ.isEmpty {
+            items.append(URLQueryItem(name: "q", value: cleanQ))
+        }
+        components.queryItems = items
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        return await sendJSON(url: url, method: "GET", token: token, hwid: hwid)
+    }
+
+    func fetchForumPost(
+        postId: Int,
+        token: String,
+        hwid: String
+    ) async -> Result<ForumPostResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent("\(ObfuscatedStrings.forumPosts)/\(postId)")
+        return await sendJSON(url: url, method: "GET", token: token, hwid: hwid)
+    }
+
+    func createForumPost(
+        title: String,
+        content: String,
+        imagesBase64: [String],
+        token: String,
+        hwid: String
+    ) async -> Result<ForumPostResponse, APIServiceError> {
+        struct CreateBody: Encodable {
+            let title: String
+            let content: String
+            let images: [String]
+        }
+        return await postJSON(
+            ObfuscatedStrings.forumPosts,
+            body: CreateBody(title: title, content: content, images: imagesBase64),
+            token: token,
+            hwid: hwid
+        )
+    }
+
+    func updateForumPost(
+        postId: Int,
+        title: String,
+        content: String,
+        token: String,
+        hwid: String
+    ) async -> Result<ForumPostResponse, APIServiceError> {
+        struct UpdateBody: Encodable {
+            let title: String
+            let content: String
+        }
+        let url = baseURL.appendingPathComponent("\(ObfuscatedStrings.forumPosts)/\(postId)")
+        let body = try? JSONEncoder().encode(UpdateBody(title: title, content: content))
+        return await sendJSON(url: url, method: "PUT", token: token, hwid: hwid, bodyData: body)
+    }
+
+    func deleteForumPost(
+        postId: Int,
+        token: String,
+        hwid: String
+    ) async -> Result<ForumActionResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent("\(ObfuscatedStrings.forumPosts)/\(postId)")
+        return await sendJSON(url: url, method: "DELETE", token: token, hwid: hwid)
+    }
+
+    func toggleForumLike(
+        postId: Int,
+        token: String,
+        hwid: String
+    ) async -> Result<ForumLikeResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent("\(ObfuscatedStrings.forumPosts)/\(postId)/like")
+        return await sendJSON(url: url, method: "POST", token: token, hwid: hwid)
+    }
+
+    func addForumComment(
+        postId: Int,
+        content: String,
+        parentId: Int? = nil,
+        token: String,
+        hwid: String
+    ) async -> Result<ForumCommentsResponse, APIServiceError> {
+        struct CommentBody: Encodable {
+            let content: String
+            let parentId: Int?
+            private enum CodingKeys: String, CodingKey {
+                case content
+                case parentId = "parent_id"
+            }
+        }
+        let url = baseURL.appendingPathComponent("\(ObfuscatedStrings.forumPosts)/\(postId)/comments")
+        let body = try? JSONEncoder().encode(CommentBody(content: content, parentId: parentId))
+        return await sendJSON(url: url, method: "POST", token: token, hwid: hwid, bodyData: body)
+    }
+
+    func updateForumComment(
+        commentId: Int,
+        content: String,
+        token: String,
+        hwid: String
+    ) async -> Result<ForumCommentsResponse, APIServiceError> {
+        struct CommentBody: Encodable { let content: String }
+        let url = baseURL.appendingPathComponent("\(ObfuscatedStrings.forumComments)/\(commentId)")
+        let body = try? JSONEncoder().encode(CommentBody(content: content))
+        return await sendJSON(url: url, method: "PUT", token: token, hwid: hwid, bodyData: body)
+    }
+
+    func deleteForumComment(
+        commentId: Int,
+        token: String,
+        hwid: String
+    ) async -> Result<ForumActionResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent("\(ObfuscatedStrings.forumComments)/\(commentId)")
+        return await sendJSON(url: url, method: "DELETE", token: token, hwid: hwid)
+    }
+
+    func reportForumPost(
+        postId: Int,
+        reason: String,
+        commentId: Int? = nil,
+        token: String,
+        hwid: String
+    ) async -> Result<ForumActionResponse, APIServiceError> {
+        struct ReportBody: Encodable {
+            let reason: String
+            let commentId: Int?
+            private enum CodingKeys: String, CodingKey {
+                case reason
+                case commentId = "comment_id"
+            }
+        }
+        let url = baseURL.appendingPathComponent("\(ObfuscatedStrings.forumPosts)/\(postId)/report")
+        let body = try? JSONEncoder().encode(ReportBody(reason: reason, commentId: commentId))
+        return await sendJSON(url: url, method: "POST", token: token, hwid: hwid, bodyData: body)
     }
 
     // MARK: - Feature Pricing & Wallet Unlock API
