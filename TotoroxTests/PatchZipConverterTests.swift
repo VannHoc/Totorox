@@ -1187,12 +1187,14 @@ final class PatchZipConverterTests: XCTestCase {
 
         // Secondary capsule pills hierarchy for Liên Quân Mobile
         let aovPills = CatalogSubFeatureID.pills(for: .aov)
-        XCTAssertEqual(aovPills, [.hokSkin, .updateModSkin, .camXa, .modMap, .fixLag])
+        XCTAssertEqual(aovPills, [.hokSkin, .updateModSkin, .camXa, .modMap, .fixLag, .menuCheat])
         XCTAssertTrue(CatalogSubFeatureID.hokSkin.isSemiHighlighted)
         XCTAssertFalse(CatalogSubFeatureID.updateModSkin.isSemiHighlighted)
         XCTAssertFalse(CatalogSubFeatureID.camXa.isSemiHighlighted)
         XCTAssertFalse(CatalogSubFeatureID.modMap.isSemiHighlighted)
         XCTAssertFalse(CatalogSubFeatureID.fixLag.isSemiHighlighted)
+        XCTAssertFalse(CatalogSubFeatureID.menuCheat.isSemiHighlighted)
+        XCTAssertEqual(CatalogSubFeatureID.menuCheat.featureKey(for: .aov), "menu_cheat")
 
         // Update Mod Skin config vs heavy asset classification
         XCTAssertTrue(AovModUpdaterEngine.isResourcesSnapshotConfigRel("databin/client/actor/heroskin.bytes"))
