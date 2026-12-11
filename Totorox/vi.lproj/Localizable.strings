@@ -739,6 +739,7 @@
 /* --- Cộng đồng, BXH Nạp & Khung Danh Hiệu --- */
 "community.button_title" = "Cộng đồng";
 "community.title" = "Cộng đồng";
+"community.online_fmt" = "%d đang online";
 "community.tab.chat" = "Phòng Chat";
 "community.tab.forum" = "Diễn đàn";
 "forum.detail_title" = "Bài viết";

@@ -47,6 +47,7 @@ private final class CommunityViewModel: ObservableObject {
     @Published var leaderboardEntries: [LeaderboardEntry] = []
     @Published var leaderboardMe: LeaderboardMeInfo? = nil
     @Published var isLoadingLeaderboard: Bool = false
+    @Published var onlineCount: Int = 0
     @Published var isUpdatingPrivacy: Bool = false
 
     @Published var framesStatus: TitleFramesResponse? = nil
@@ -64,6 +65,7 @@ private final class CommunityViewModel: ObservableObject {
         if case .success(let resp) = res {
             leaderboardEntries = resp.entries
             leaderboardMe = resp.me
+            onlineCount = resp.online ?? 0
         }
     }
 
@@ -345,9 +347,11 @@ struct CommunityView: View {
                         .minimumScaleFactor(0.85)
                 }
 
-                if let equipped = vm.framesStatus?.equippedFrame {
-                    TitleBadgePillView(frame: equipped, compact: true, animate: true)
-                }
+                Text(language.text("community.online_fmt", vm.onlineCount))
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
 
             Spacer(minLength: 8)
@@ -665,11 +669,7 @@ struct CommunityView: View {
                     .minimumScaleFactor(0.72)
 
                 if let frame = entry.frame {
-                    Text("【\(frame.name)】")
-                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(XianxiaPalette.primaryColor(for: frame))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                    TitleBadgePillView(frame: frame, compact: true, animate: true)
                 }
             }
 
