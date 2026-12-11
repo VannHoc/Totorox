@@ -259,14 +259,20 @@ struct AuroraCommunityPillButton: View {
     var title: String = ""
     let action: () -> Void
 
-    @State private var phase: CGFloat = 0
-    @State private var pulse: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isVisible: Bool = false
+    @State private var sheenActive: Bool = false
 
     // Xanh lá cực quang: đậm vừa phải hơn mint (#5BB9A8) nhưng rực và trong như ánh cực quang
     private let deepForest = Color(red: 0.075, green: 0.392, blue: 0.255)   // #136441
     private let emeraldMid = Color(red: 0.114, green: 0.596, blue: 0.388)   // #1D9863
     private let auroraGlow = Color(red: 0.302, green: 0.878, blue: 0.569)   // #4DE091
     private let auroraPale = Color(red: 0.650, green: 0.965, blue: 0.773)   // #A6F6C5
+
+    private var isAnimationActive: Bool {
+        isVisible && scenePhase == .active && !reduceMotion
+    }
 
     var body: some View {
         Button {
@@ -281,7 +287,6 @@ struct AuroraCommunityPillButton: View {
                     .lineLimit(1)
             }
             .foregroundStyle(.white)
-            .shadow(color: Color.black.opacity(0.25), radius: 1.5, x: 0, y: 1)
             .padding(.horizontal, 11)
             .frame(height: 36)
             .fixedSize()
@@ -293,25 +298,29 @@ struct AuroraCommunityPillButton: View {
                         endPoint: .bottomTrailing
                     )
 
-                    // Dải cực quang xanh lá dịch chuyển mượt
-                    LinearGradient(
-                        colors: [
-                            .clear,
-                            auroraGlow.opacity(0.55),
-                            auroraPale.opacity(0.45),
-                            emeraldMid.opacity(0.35),
-                            .clear
-                        ],
-                        startPoint: UnitPoint(x: -0.6 + phase * 1.4, y: 0.0),
-                        endPoint: UnitPoint(x: 0.4 + phase * 1.4, y: 1.0)
-                    )
-                    .blur(radius: 4)
+                    // Dải cực quang trượt nhẹ bằng GPU offset (không blur, không redraw gradient)
+                    if isAnimationActive {
+                        LinearGradient(
+                            colors: [
+                                .clear,
+                                auroraGlow.opacity(0.45),
+                                auroraPale.opacity(0.38),
+                                .clear
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: 44)
+                        .rotationEffect(.degrees(-18))
+                        .offset(x: sheenActive ? 72 : -72)
+                        .allowsHitTesting(false)
+                    }
 
-                    // Lớp ánh sáng phản chiếu nhẹ phía trên viên thuốc
+                    // Lớp ánh sáng phản chiếu tĩnh phía trên viên thuốc
                     Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [Color.white.opacity(0.24), Color.clear],
+                                colors: [Color.white.opacity(0.22), Color.clear],
                                 startPoint: .top,
                                 endPoint: .center
                             )
@@ -324,32 +333,51 @@ struct AuroraCommunityPillButton: View {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                auroraPale.opacity(pulse ? 0.85 : 0.45),
-                                auroraGlow.opacity(pulse ? 0.45 : 0.75),
-                                auroraPale.opacity(pulse ? 0.85 : 0.45)
+                                auroraPale.opacity(0.70),
+                                auroraGlow.opacity(0.55),
+                                auroraPale.opacity(0.70)
                             ],
                             startPoint: .leading,
                             endPoint: .trailing
                         ),
-                        lineWidth: 1.1
+                        lineWidth: 1.0
                     )
-            )
-            .shadow(
-                color: emeraldMid.opacity(pulse ? 0.42 : 0.22),
-                radius: pulse ? 7 : 4,
-                x: 0,
-                y: 2
             )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title.isEmpty ? "Chat" : title)
         .onAppear {
-            withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
-                phase = 1
+            isVisible = true
+            syncAnimation()
+        }
+        .onDisappear {
+            isVisible = false
+            stopAnimation()
+        }
+        .onChange(of: isAnimationActive) { active in
+            if active {
+                syncAnimation()
+            } else {
+                stopAnimation()
             }
-            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
+        }
+    }
+
+    private func syncAnimation() {
+        guard isAnimationActive else {
+            stopAnimation()
+            return
+        }
+        withAnimation(.linear(duration: 3.0).repeatForever(autoreverses: false)) {
+            sheenActive = true
+        }
+    }
+
+    private func stopAnimation() {
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            sheenActive = false
         }
     }
 }
