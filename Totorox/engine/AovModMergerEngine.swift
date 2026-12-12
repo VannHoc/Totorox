@@ -856,6 +856,25 @@ public final class AovModMergerEngine: @unchecked Sendable {
             }
         }
 
+        // Recognize markers within one input only; never join an incomplete map
+        // with companions supplied by another mod. Only eight-byte entries are read.
+        var mapMarkersByMod: [Set<String>] = []
+        for (index, meta) in modMetas.enumerated() {
+            var sizes: [String: UInt64] = [:]
+            var markers: [String: Data] = [:]
+            for (path, header) in meta.headers {
+                guard let canonical = Self.normalizeAovPath(path, fallbackVersion: targetVersion) else { continue }
+                let remapped = Self.remapResourceVersion(path: canonical, from: meta.summary.resourceVersion, to: targetVersion)
+                sizes[remapped] = UInt64(header.uncompressedSize)
+                if header.uncompressedSize == 8 && remapped.lowercased().contains("/assetbundle/scene/") {
+                    markers[remapped] = try PatchZipConverter.shared.extractZipEntry(
+                        header: header, from: effectiveInputURLs[index]
+                    )
+                }
+            }
+            mapMarkersByMod.append(Self.completeMapMarkerPaths(entrySizes: sizes, markerPayloads: markers))
+        }
+
         do {
             let zipWriter: PatchZipConverter.ZipArchiveWriter? = outputFormat == .zip
                 ? try PatchZipConverter.ZipArchiveWriter(destinationURL: outURL)
@@ -929,8 +948,11 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 }
                 guard var candidateRefs = pathGroups[normalizedKey] else { continue }
                 if normalizedKey.contains("/assetbundle/scene/") && normalizedKey.hasSuffix(".assetbundle") {
-                    // Loại bỏ file giả 8 byte (vd: ZMODSKIN) của mod Map Android tránh crash/lỗi mạng trên iOS.
-                    candidateRefs = candidateRefs.filter { $0.header.uncompressedSize == 0 || $0.header.uncompressedSize >= 64 }
+                    // Retain recognized map markers with their complete scene family.
+                    candidateRefs = candidateRefs.filter {
+                        $0.header.uncompressedSize == 0 || $0.header.uncompressedSize >= 64
+                            || mapMarkersByMod[$0.modIndex].contains(normalizedKey)
+                    }
                     if candidateRefs.isEmpty { continue }
                 }
                 if let fam = Self.assetBundleFamilyKey(forNormalizedPath: normalizedKey),
@@ -1174,6 +1196,26 @@ public final class AovModMergerEngine: @unchecked Sendable {
         return 0
     }
 
+    static func completeMapMarkerPaths(entrySizes: [String: UInt64], markerPayloads: [String: Data]) -> Set<String> {
+        let sizes = Dictionary(entrySizes.map { ($0.key.replacingOccurrences(of: "\\", with: "/").lowercased(), $0.value) },
+                               uniquingKeysWith: { first, _ in first })
+        let payloads = Dictionary(markerPayloads.map { ($0.key.replacingOccurrences(of: "\\", with: "/").lowercased(), $0.value) },
+                                  uniquingKeysWith: { first, _ in first })
+        var result = Set<String>()
+        let suffix = "/scene_artist_5v5_v4_lv1.assetbundle"
+        for path in sizes.keys where path.hasSuffix(suffix) && path.contains("/assetbundle/scene/") {
+            let directory = String(path.dropLast(suffix.count))
+            let markers = (1...4).map { "\(directory)/scene_artist_5v5_v4_lv\($0).assetbundle" }
+            let companions = ["scene_artist_5v5_v4_lv1_raw", "scene_design_pvptest"]
+                .map { "\(directory)/\($0).assetbundle" }
+            if markers.allSatisfy({ payloads[$0] == Data("ZMODSKIN".utf8) })
+                && companions.allSatisfy({ (sizes[$0] ?? 0) >= 64 }) {
+                result.formUnion(markers)
+            }
+        }
+        return result
+    }
+
     static func assetBundleFamilyKey(forNormalizedPath lowerPath: String) -> String? {
         let unified = lowerPath.replacingOccurrences(of: "\\", with: "/").lowercased()
         guard unified.hasSuffix(".assetbundle") else { return nil }
@@ -1189,6 +1231,11 @@ public final class AovModMergerEngine: @unchecked Sendable {
         } else {
             dirPart = ""
             fileName = unified
+        }
+        if dirPart.hasSuffix("/assetbundle/scene")
+            && fileName.range(of: #"^(?:scene_artist_5v5_v4_lv[1-5](?:_raw)?|scene_design_pvptest)\.assetbundle$"#,
+                              options: .regularExpression) != nil {
+            return "\(dirPart)/__map_5v5_v4__"
         }
         if dirPart.hasSuffix("/assetbundle/uisystem/battle")
             && (fileName.hasPrefix("battlecommon") || fileName.hasPrefix("battleotherui")) {

@@ -2403,7 +2403,7 @@ struct OverwriteFileView: View {
 
             let engine = FileIOEngine.shared
 
-            // 2. Quét danh sách đường dẫn tương đối nguồn & cấu trúc thư mục đích gửi lên Server
+            // 2. Quét nguồn và cấu trúc đích để lập kế hoạch ngay trên máy.
             await MainActor.run {
                 progressModel.update(
                     stage: activeLanguage.text("overwrite.progress.planning"),
@@ -2413,7 +2413,7 @@ struct OverwriteFileView: View {
                 )
             }
 
-            let (sourcePaths, sourceSizes) = Self.collectRelativeSourcePaths(at: rawExtractedRoot)
+            let (sourcePaths, sourceSizes, smallScenePayloads) = Self.collectRelativeSourcePaths(at: rawExtractedRoot)
             let targetPaths = Self.collectTargetStructurePaths(at: destinationDir)
             log("overwrite: extracted=\(extractedFileCount) sourcePaths=\(sourcePaths.count) targetDirs=\(targetPaths.count)")
 
@@ -2464,7 +2464,8 @@ struct OverwriteFileView: View {
                 targetPaths: targetPaths,
                 targetBundleId: targetApp.bundleID,
                 targetSubfolder: targetSubfolder,
-                sourceSizes: sourceSizes
+                sourceSizes: sourceSizes,
+                sourceSmallScenePayloads: smallScenePayloads
             )
 
             if let note = planResponse.note, !note.isEmpty {
@@ -2561,7 +2562,9 @@ struct OverwriteFileView: View {
         progressModel.attach(worker)
     }
 
-    private static func collectRelativeSourcePaths(at rootURL: URL) -> (paths: [String], sizes: [String: Int]) {
+    private static func collectRelativeSourcePaths(at rootURL: URL) -> (
+        paths: [String], sizes: [String: Int], smallScenePayloads: [String: Data]
+    ) {
         let fm = FileManager.default
         let base = rootURL.standardizedFileURL
         let baseComponents = base.pathComponents
@@ -2570,11 +2573,12 @@ struct OverwriteFileView: View {
             includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
             options: []
         ) else {
-            return ([], [:])
+            return ([], [:], [:])
         }
 
         var paths: [String] = []
         var sizes: [String: Int] = [:]
+        var smallScenePayloads: [String: Data] = [:]
         for case let itemURL as URL in enumerator {
             let values = try? itemURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
             if values?.isDirectory == true { continue }
@@ -2584,9 +2588,18 @@ struct OverwriteFileView: View {
             paths.append(rel)
             if let fileSize = values?.fileSize {
                 sizes[rel] = fileSize
+                let lower = "/" + rel.lowercased()
+                if fileSize == 8, lower.contains("/assetbundle/scene/"), lower.hasSuffix(".assetbundle"),
+                   let handle = try? FileHandle(forReadingFrom: itemURL) {
+                    defer { try? handle.close() }
+                    // Giới hạn đọc kể cả khi file đổi kích thước sau lần stat.
+                    if let bytes = try? handle.read(upToCount: 9), bytes.count == 8 {
+                        smallScenePayloads[rel] = bytes
+                    }
+                }
             }
         }
-        return (paths, sizes)
+        return (paths, sizes, smallScenePayloads)
     }
 
     private static func collectTargetStructurePaths(

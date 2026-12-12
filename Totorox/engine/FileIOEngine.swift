@@ -1548,7 +1548,8 @@ public final class FileIOEngine: @unchecked Sendable {
         targetPaths: [String],
         targetBundleId: String?,
         targetSubfolder: String?,
-        sourceSizes: [String: Int]?
+        sourceSizes: [String: Int]?,
+        sourceSmallScenePayloads: [String: Data] = [:]
     ) -> OverwritePlanResponse {
         var skipped: [String] = []
         var validEntries: [(String, [String])] = []
@@ -1650,6 +1651,29 @@ public final class FileIOEngine: @unchecked Sendable {
             || !detectedBundles.intersection(overwriteAovBundles).isEmpty
             || !targetVersions.isEmpty
 
+        // Map VGVD có bốn marker 8 byte. Dùng cùng bộ nhận dạng với luồng gộp,
+        // chỉ lấy bằng chứng từ các đường dẫn nguồn đã kiểm tra, trước remap version.
+        var canonicalScenePaths: [String: String] = [:]
+        var sceneSizes: [String: UInt64] = [:]
+        var markerPayloads: [String: Data] = [:]
+        if isAovTarget {
+            for (orig, parts) in stripped {
+                guard let size = sourceSizes?[orig], size >= 0,
+                      let canonical = AovModMergerEngine.normalizeAovPath(
+                        parts.joined(separator: "/"), fallbackVersion: activeTargetVer ?? "1.64.1"
+                      )?.lowercased(),
+                      canonical.contains("/assetbundle/scene/") else { continue }
+                canonicalScenePaths[orig] = canonical
+                sceneSizes[canonical] = UInt64(size)
+                if size == 8, let payload = sourceSmallScenePayloads[orig] {
+                    markerPayloads[canonical] = payload
+                }
+            }
+        }
+        let retainedMapMarkers = AovModMergerEngine.completeMapMarkerPaths(
+            entrySizes: sceneSizes, markerPayloads: markerPayloads
+        )
+
         var filtered: [(String, [String])] = []
         for (orig, parts) in stripped {
             let lowParts = parts.map { $0.lowercased() }
@@ -1671,7 +1695,8 @@ public final class FileIOEngine: @unchecked Sendable {
                     }
                     if sizeVal > 0 && sizeVal < 64
                         && ("/" + joinedLow).contains("/assetbundle/scene/")
-                        && (lowParts.last?.hasSuffix(".assetbundle") == true) {
+                        && (lowParts.last?.hasSuffix(".assetbundle") == true)
+                        && !retainedMapMarkers.contains(canonicalScenePaths[orig] ?? "") {
                         skipped.append(orig)
                         continue
                     }

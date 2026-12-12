@@ -1028,7 +1028,12 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             try? FileManager.default.removeItem(at: finalURL)
         }
 
-        let repackRels = response.clientRepackBundlePaths ?? []
+        let repackRels = Self.requiredRepackPaths(
+            serverPaths: response.clientRepackBundlePaths ?? []
+        )
+        if !repackRels.isEmpty && (slice.unwrappedZipURL == nil || slice.localHeavyHeadersByRelLower.isEmpty) {
+            throw AovModUpdaterError.invalidOldModArchive("Thiếu tài nguyên nguồn để ghép bản mod cập nhật.")
+        }
         let targetVer = response.targetGameVersion ?? snapshot.meta.gameVersion
         let serverReturnedToto = (response.outputFormat?.lowercased() == "toto")
             || rawSafeName.lowercased().hasSuffix(".toto")
@@ -1103,9 +1108,9 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                     let cleanRel = rel.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                     guard !AovModMergerEngine.isForbiddenTauntResourcePath(cleanRel) else { continue }
                     let destArc = "Resources/\(targetVer)/\(cleanRel)"
-                    guard !writtenLower.contains(destArc.lowercased()),
-                          let lh = slice.localHeavyHeadersByRelLower[cleanRel.lowercased()] else {
-                        continue
+                    guard !writtenLower.contains(destArc.lowercased()) else { continue }
+                    guard let lh = slice.localHeavyHeadersByRelLower[cleanRel.lowercased()] else {
+                        throw AovModUpdaterError.invalidOldModArchive("Thiếu tài nguyên cần ghép: \(cleanRel)")
                     }
                     writtenLower.insert(destArc.lowercased())
                     if let zw = zipWriter {
@@ -1163,6 +1168,15 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
     }
 
     // MARK: - Low-Level Byte & File Helpers
+
+    static func requiredRepackPaths(serverPaths: [String]) -> [String] {
+        var seen = Set<String>()
+        return serverPaths.filter { path in
+            let normalized = path.replacingOccurrences(of: "\\", with: "/").lowercased()
+            return !AovModMergerEngine.isForbiddenTauntResourcePath(normalized)
+                && seen.insert(normalized).inserted
+        }
+    }
 
     private static func pruneOldOutputs(in dir: URL) {
         let fm = FileManager.default
