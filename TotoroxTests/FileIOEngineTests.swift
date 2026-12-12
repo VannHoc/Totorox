@@ -38,6 +38,111 @@ final class FileIOEngineTests: XCTestCase {
         XCTAssertNil(plan.user)
     }
 
+    private func vgvdOverwriteFixture(
+        prefix: String = "Resources/1.64.1/assetbundle/scene/",
+        full: Bool = false
+    ) -> (paths: [String], sizes: [String: Int], payloads: [String: Data]) {
+        let markers = (1...4).map { prefix + "scene_artist_5v5_v4_lv\($0).assetbundle" }
+        let bundles = (["scene_artist_5v5_v4_lv1_raw", "scene_design_pvptest"]
+            + (full ? ["scene_artist_5v5_v4_lv2_raw", "scene_artist_5v5_v4_lv5"] : []))
+            .map { prefix + $0 + ".assetbundle" }
+        return (
+            markers + bundles,
+            Dictionary(uniqueKeysWithValues: markers.map { ($0, 8) } + bundles.map { ($0, 1024) }),
+            Dictionary(uniqueKeysWithValues: markers.map { ($0, Data("ZMODSKIN".utf8)) })
+        )
+    }
+
+    private func vgvdOverwritePlan(
+        _ fixture: (paths: [String], sizes: [String: Int], payloads: [String: Data])
+    ) -> OverwritePlanResponse {
+        FileIOEngine.computeLocalOverwritePlan(
+            sourcePaths: fixture.paths,
+            targetPaths: ["Resources/1.64.1.15/AssetBundle/Scene/stock.assetbundle"],
+            targetBundleId: "com.garena.game.kgvn",
+            targetSubfolder: "Documents",
+            sourceSizes: fixture.sizes,
+            sourceSmallScenePayloads: fixture.payloads
+        )
+    }
+
+    func testLocalOverwritePlanRetainsLightMapWithoutLuaOrVersionFile() {
+        let fixture = vgvdOverwriteFixture()
+        let plan = vgvdOverwritePlan(fixture)
+        XCTAssertEqual(Set(plan.mappings.map(\.source)), Set(fixture.paths))
+        XCTAssertEqual(plan.mappings.count, 6)
+        XCTAssertTrue(plan.skipped?.isEmpty == true)
+        XCTAssertTrue(plan.mappings.allSatisfy { $0.destination.hasPrefix("Resources/1.64.1.15/") })
+    }
+
+    func testLocalOverwritePlanRetainsFullWrappedMapAndRemapsVersion() {
+        let prefix = "Pack/com.garena.game.kgvn/Documents/Resources/1.63.1/AssetBundle/Scene/"
+            .replacingOccurrences(of: "/", with: "\\")
+        let fixture = vgvdOverwriteFixture(prefix: prefix, full: true)
+        let plan = vgvdOverwritePlan(fixture)
+        XCTAssertEqual(Set(plan.mappings.map(\.source)), Set(fixture.paths))
+        XCTAssertEqual(plan.mappings.count, 8)
+        XCTAssertTrue(plan.mappings.contains { $0.destination == "Resources/1.64.1.15/AssetBundle/Scene/scene_artist_5v5_v4_lv1.assetbundle" })
+    }
+
+    func testLocalOverwritePlanRetainsUnversionedMapScenes() {
+        let fixture = vgvdOverwriteFixture(prefix: "assetbundle/scene/")
+        let plan = vgvdOverwritePlan(fixture)
+        XCTAssertEqual(Set(plan.mappings.map(\.source)), Set(fixture.paths))
+        XCTAssertTrue(plan.mappings.allSatisfy { $0.destination.hasPrefix("Resources/1.64.1.15/assetbundle/scene/") })
+    }
+
+    func testLocalOverwritePlanRejectsMapWithWrongMarkerBytes() {
+        var fixture = vgvdOverwriteFixture()
+        fixture.payloads[fixture.paths[0]] = Data("BADBYTES".utf8)
+        let plan = vgvdOverwritePlan(fixture)
+        XCTAssertEqual(plan.mappings.count, 2)
+        XCTAssertEqual(Set(plan.skipped ?? []), Set(fixture.payloads.keys))
+    }
+
+    func testLocalOverwritePlanRejectsMapWithoutRequiredCompanion() {
+        for name in ["scene_artist_5v5_v4_lv1_raw", "scene_design_pvptest"] {
+            var fixture = vgvdOverwriteFixture()
+            let missing = fixture.paths.first { $0.hasSuffix(name + ".assetbundle") }!
+            fixture.paths.removeAll { $0 == missing }
+            fixture.sizes.removeValue(forKey: missing)
+            let plan = vgvdOverwritePlan(fixture)
+            XCTAssertEqual(plan.mappings.count, 1)
+            XCTAssertEqual(Set(plan.skipped ?? []), Set(fixture.payloads.keys))
+        }
+    }
+
+    func testLocalOverwritePlanDoesNotAcceptPayloadForAbsentSourceMarker() {
+        var fixture = vgvdOverwriteFixture()
+        let absent = fixture.paths.removeFirst()
+        fixture.sizes.removeValue(forKey: absent)
+        let plan = vgvdOverwritePlan(fixture)
+        XCTAssertEqual(plan.mappings.count, 2)
+        XCTAssertEqual(Set(plan.skipped ?? []), Set(fixture.payloads.keys).subtracting([absent]))
+    }
+
+    func testLocalOverwritePlanDoesNotCombineMapCompanionsAcrossVersions() {
+        var fixture = vgvdOverwriteFixture()
+        let original = fixture.paths.removeLast()
+        let otherVersion = original.replacingOccurrences(of: "1.64.1/", with: "1.63.1/")
+        fixture.paths.append(otherVersion)
+        fixture.sizes[otherVersion] = fixture.sizes.removeValue(forKey: original)
+        let plan = vgvdOverwritePlan(fixture)
+        XCTAssertEqual(plan.mappings.count, 2)
+        XCTAssertEqual(Set(plan.skipped ?? []), Set(fixture.payloads.keys))
+    }
+
+    func testLocalOverwritePlanStillSkipsUnrelatedSmallScenesBesideValidMap() {
+        var fixture = vgvdOverwriteFixture()
+        let garbage = "Resources/1.64.1/assetbundle/scene/unrelated.assetbundle"
+        fixture.paths.append(garbage)
+        fixture.sizes[garbage] = 8
+        fixture.payloads[garbage] = Data("ZMODSKIN".utf8)
+        let plan = vgvdOverwritePlan(fixture)
+        XCTAssertEqual(Set(plan.mappings.map(\.source)), Set(fixture.paths).subtracting([garbage]))
+        XCTAssertEqual(plan.skipped, [garbage])
+    }
+
     var tempDirectory: URL!
     var engine: FileIOEngine!
     var fileManager: FileManager!

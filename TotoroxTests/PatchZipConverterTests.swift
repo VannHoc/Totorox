@@ -32,6 +32,40 @@ final class PatchZipConverterTests: XCTestCase {
 
     // MARK: - Local ZIP engine
 
+    func testMapRepackHonorsStockOmissionsAndDeduplicatesRequestedScenes() {
+        let scene = "assetbundle/scene/scene_artist_5v5_v4_lv5.assetbundle"
+        XCTAssertEqual(AovModUpdaterEngine.requiredRepackPaths(
+            serverPaths: ["sound/ios/custom.bnk"]
+        ), ["sound/ios/custom.bnk"])
+        XCTAssertEqual(AovModUpdaterEngine.requiredRepackPaths(
+            serverPaths: [scene.uppercased(), scene]
+        ).count, 1)
+    }
+
+    func testCompleteMapMarkersAreRetainedOnlyAsOneMapFamily() {
+        let prefix = "Resources/1.64.1/assetbundle/scene/"
+        var sizes: [String: UInt64] = [:]
+        var payloads: [String: Data] = [:]
+        for level in 1...4 {
+            let path = prefix + "scene_artist_5v5_v4_lv\(level).assetbundle"
+            sizes[path] = 8
+            payloads[path] = Data("ZMODSKIN".utf8)
+        }
+        for name in ["scene_artist_5v5_v4_lv1_raw", "scene_artist_5v5_v4_lv2_raw",
+                     "scene_artist_5v5_v4_lv5", "scene_design_pvptest"] {
+            sizes[prefix + name + ".assetbundle"] = 1024
+        }
+        let expected = Set(payloads.keys.map { $0.lowercased() })
+        XCTAssertEqual(AovModMergerEngine.completeMapMarkerPaths(entrySizes: sizes, markerPayloads: payloads), expected)
+        XCTAssertEqual(AovModMergerEngine.assetBundleFamilyKey(forNormalizedPath: prefix + "scene_artist_5v5_v4_lv1.assetbundle"),
+                       AovModMergerEngine.assetBundleFamilyKey(forNormalizedPath: prefix + "scene_artist_5v5_v4_lv5.assetbundle"))
+        sizes.removeValue(forKey: prefix + "scene_artist_5v5_v4_lv5.assetbundle")
+        sizes.removeValue(forKey: prefix + "scene_artist_5v5_v4_lv2_raw.assetbundle")
+        XCTAssertEqual(AovModMergerEngine.completeMapMarkerPaths(entrySizes: sizes, markerPayloads: payloads), expected)
+        sizes.removeValue(forKey: prefix + "scene_design_pvptest.assetbundle")
+        XCTAssertTrue(AovModMergerEngine.completeMapMarkerPaths(entrySizes: sizes, markerPayloads: payloads).isEmpty)
+    }
+
     func testBuildZipArchive_ParseZipArchiveRoundTrip() throws {
         let entries: [(path: String, data: Data)] = [
             ("a.txt", Data("hello".utf8)),
