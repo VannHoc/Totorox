@@ -3670,24 +3670,6 @@ struct ForumPostSummary: Codable, Equatable, Identifiable, Sendable {
     let createdAtVn: String
     let updatedAt: Int
 
-    init(stubPostId: Int, title: String) {
-        self.id = stubPostId
-        self.userId = 0
-        self.username = ""
-        self.avatarUrl = nil
-        self.frame = nil
-        self.title = title
-        self.content = nil
-        self.isPinned = false
-        self.isLiked = false
-        self.likeCount = 0
-        self.commentCount = 0
-        self.isMine = false
-        self.createdAt = 0
-        self.createdAtVn = ""
-        self.updatedAt = 0
-    }
-
     private enum CodingKeys: String, CodingKey {
         case id, username, frame, title
         case userId = "user_id"
@@ -3701,6 +3683,28 @@ struct ForumPostSummary: Codable, Equatable, Identifiable, Sendable {
         case createdAt = "created_at"
         case createdAtVn = "created_at_vn"
         case updatedAt = "updated_at"
+    }
+}
+
+extension ForumPostSummary {
+    init(stubPostId: Int, title: String) {
+        self.init(
+            id: stubPostId,
+            userId: 0,
+            username: "",
+            avatarUrl: nil,
+            frame: nil,
+            title: title,
+            content: nil,
+            isPinned: false,
+            isLiked: false,
+            likeCount: 0,
+            commentCount: 0,
+            isMine: false,
+            createdAt: 0,
+            createdAtVn: "",
+            updatedAt: 0
+        )
     }
 }
 
@@ -3748,24 +3752,6 @@ struct ForumPostDetail: Codable, Equatable, Identifiable, Sendable {
     let createdAt: Int
     let createdAtVn: String
     let updatedAt: Int
-
-    init(stubPostId: Int, title: String) {
-        self.id = stubPostId
-        self.userId = 0
-        self.username = ""
-        self.avatarUrl = nil
-        self.frame = nil
-        self.title = title
-        self.content = nil
-        self.isPinned = false
-        self.isLiked = false
-        self.likeCount = 0
-        self.commentCount = 0
-        self.isMine = false
-        self.createdAt = 0
-        self.createdAtVn = ""
-        self.updatedAt = 0
-    }
 
     private enum CodingKeys: String, CodingKey {
         case id, username, frame, title, content, images, comments

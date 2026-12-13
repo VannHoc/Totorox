@@ -441,7 +441,7 @@ struct TotoroxTopHeader: View {
                                     .font(.system(size: 9.5, weight: .bold, design: .rounded))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, unreadNotificationsCount > 9 ? 4 : 0)
-                                    .frame(minWidth: 16, height: 16)
+                                    .frame(minWidth: 16, minHeight: 16)
                                     .background(Color.red)
                                     .clipShape(Capsule())
                                     .overlay(
