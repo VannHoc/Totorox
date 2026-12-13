@@ -80,56 +80,62 @@ struct ContentView: View {
                     .ignoresSafeArea(.all)
             }
 
-            VStack(spacing: 0) {
-                TotoroxTopHeader(
-                    isOnVibrantBackground: isVibrant,
-                    showsSettingsBadge: !license.isDeviceVerified,
-                    unreadNotificationsCount: notificationManager.unreadCount,
-                    onCommunityTapped: { showCommunity = true },
-                    onNotificationsTapped: { showNotifications = true },
-                    onToggleTheme: { themeManager.toggle() },
-                    onSettingsTapped: { showSettings = true }
-                )
+            GeometryReader { screenProxy in
+                VStack(spacing: 0) {
+                    TotoroxTopHeader(
+                        isOnVibrantBackground: isVibrant,
+                        showsSettingsBadge: !license.isDeviceVerified,
+                        unreadNotificationsCount: notificationManager.unreadCount,
+                        onCommunityTapped: { showCommunity = true },
+                        onNotificationsTapped: { showNotifications = true },
+                        onToggleTheme: { themeManager.toggle() },
+                        onSettingsTapped: { showSettings = true }
+                    )
 
-            if !license.hasActivePackage {
-                AccountStatusBar(
-                    onRedeemTapped: { showRedeemSheet = true },
-                    onLogoutTapped: { showLogoutConfirm = true }
-                )
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-
-            if !license.isDeviceVerified {
-                DeviceVerificationCompactStrip {
-                    showDeviceVerifySheet = true
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 6)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay {
-                    ZStack {
-                        tabSlot(.overwrite) {
-                            OverwriteFileView()
-                        }
-                        tabSlot(.folders) {
-                            FolderExplorerView()
-                        }
-                        tabSlot(.patch) {
-                            PatchConverterView()
-                        }
-                        tabSlot(.catalog) {
-                            CatalogView()
-                        }
+                    if !license.hasActivePackage {
+                        AccountStatusBar(
+                            onRedeemTapped: { showRedeemSheet = true },
+                            onLogoutTapped: { showLogoutConfirm = true }
+                        )
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .clipped()
 
-            TotoroxTabBar(selectedTab: $navCoordinator.selectedTab)
+                    if !license.isDeviceVerified {
+                        DeviceVerificationCompactStrip {
+                            showDeviceVerifySheet = true
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay {
+                            ZStack {
+                                tabSlot(.overwrite) {
+                                    OverwriteFileView()
+                                }
+                                tabSlot(.folders) {
+                                    FolderExplorerView()
+                                }
+                                tabSlot(.patch) {
+                                    PatchConverterView()
+                                }
+                                tabSlot(.catalog) {
+                                    CatalogView()
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .clipped()
+
+                    TotoroxTabBar(selectedTab: $navCoordinator.selectedTab)
+                }
+                .frame(
+                    width: screenProxy.size.width > 0 ? screenProxy.size.width : nil,
+                    height: screenProxy.size.height > 0 ? screenProxy.size.height : nil
+                )
             }
         }
         .animation(.easeInOut(duration: 0.25), value: vibrantPalette)

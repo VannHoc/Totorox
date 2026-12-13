@@ -257,6 +257,7 @@ enum TotoroxHaptics {
 
 struct AuroraCommunityPillButton: View {
     var title: String = ""
+    var compact: Bool = false
     let action: () -> Void
 
     @State private var phase: CGFloat = 0
@@ -273,17 +274,17 @@ struct AuroraCommunityPillButton: View {
             TotoroxHaptics.lightTap()
             action()
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: compact ? 4 : 5) {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: compact ? 11.5 : 13, weight: .bold))
                 Text("Forum")
-                    .font(.system(size: 12.5, weight: .bold))
+                    .font(.system(size: compact ? 12 : 12.5, weight: .bold))
                     .lineLimit(1)
             }
             .foregroundStyle(.white)
             .shadow(color: Color.black.opacity(0.25), radius: 1.5, x: 0, y: 1)
-            .padding(.horizontal, 11)
-            .frame(height: 36)
+            .padding(.horizontal, compact ? 9 : 11)
+            .frame(height: compact ? 32 : 36)
             .fixedSize()
             .background {
                 ZStack {
@@ -381,11 +382,15 @@ struct TotoroxTopHeader: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        let hasFourTrailing = (onNotificationsTapped != nil)
+        let logoSize: CGFloat = hasFourTrailing ? 33 : 36
+        let circleSize: CGFloat = hasFourTrailing ? 32 : 36
+
+        HStack(alignment: .center, spacing: hasFourTrailing ? 7 : 10) {
             // Official App Logo with standard iOS squircle corner radius
-            AppLogo(size: 36)
+            AppLogo(size: logoSize)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 36 * 0.22, style: .continuous)
+                    RoundedRectangle(cornerRadius: logoSize * 0.22, style: .continuous)
                         .stroke(
                             useWhiteVibrantInk
                                 ? Color.white.opacity(0.42)
@@ -400,12 +405,12 @@ struct TotoroxTopHeader: View {
                     y: 2
                 )
 
-            // App Title — khóa 1 dòng, tuyệt đối không gãy "Totoro\nx"
+            // App Title — giữ 1 dòng, thu gọn nhẹ trên màn hình hẹp để không đẩy phình layout gốc
             Text("Totorox")
-                .font(.system(size: 19.5, weight: .bold, design: .rounded))
+                .font(.system(size: hasFourTrailing ? 18 : 19.5, weight: .bold, design: .rounded))
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .fixedSize(horizontal: true, vertical: false)
+                .minimumScaleFactor(0.72)
+                .layoutPriority(0.8)
                 .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
                 .shadow(
                     color: useWhiteVibrantInk ? Color.black.opacity(0.28) : Color.clear,
@@ -414,13 +419,13 @@ struct TotoroxTopHeader: View {
                     y: 1
                 )
 
-            Spacer(minLength: 8)
+            Spacer(minLength: hasFourTrailing ? 4 : 8)
 
-            let circleSize: CGFloat = onNotificationsTapped != nil ? 34 : 36
-            HStack(spacing: onNotificationsTapped != nil ? 6 : 8) {
+            HStack(spacing: hasFourTrailing ? 5 : 8) {
                 if let onCommunityTapped {
                     AuroraCommunityPillButton(
                         title: language.text("community.button_title"),
+                        compact: hasFourTrailing,
                         action: onCommunityTapped
                     )
                 }
@@ -432,7 +437,7 @@ struct TotoroxTopHeader: View {
                     } label: {
                         headerCircleButton(
                             systemName: unreadNotificationsCount > 0 ? "bell.fill" : "bell",
-                            size: 14.5,
+                            size: 14,
                             diameter: circleSize
                         )
                         .overlay(alignment: .topTrailing) {
@@ -448,7 +453,7 @@ struct TotoroxTopHeader: View {
                                         Capsule()
                                             .stroke(TotoroxTheme.pageBackground, lineWidth: 1.4)
                                     )
-                                    .offset(x: 4, y: -3)
+                                    .offset(x: 3, y: -3)
                             }
                         }
                     }
@@ -2498,93 +2503,123 @@ struct AdminControlledPopupCard: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appLanguage) private var language
 
+    private var lines: [String] {
+        active.popup.content
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private let redDeep = Color(red: 0.659, green: 0.075, blue: 0.102)
+    private let redMid = Color(red: 0.886, green: 0.227, blue: 0.118)
+    private let redWarm = Color(red: 1.0, green: 0.478, blue: 0.184)
+
     var body: some View {
         let isDark = colorScheme == .dark
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(TotoroxTheme.mintAccent.opacity(isDark ? 0.22 : 0.14))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: "megaphone.fill")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                }
+        VStack(spacing: 0) {
+            header
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(language.text("popup.badge_label"))
-                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                        .textCase(.uppercase)
-                        .tracking(0.5)
+            VStack(spacing: 14) {
+                Text(active.popup.title)
+                    .font(.system(size: 23, weight: .heavy, design: .rounded))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    Text(active.popup.title)
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: 4)
-            }
-
-            ScrollView(.vertical, showsIndicators: true) {
-                Text(active.popup.content)
-                    .font(.system(size: 14, weight: .regular))
-                    .lineSpacing(3.5)
-                    .foregroundStyle(TotoroxTheme.textSecondary)
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 9) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            lineView(line, isDark: isDark)
+                        }
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxHeight: 280)
-            .padding(12)
-            .background(TotoroxTheme.searchBackground.opacity(isDark ? 0.75 : 0.85))
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            HStack(spacing: 10) {
-                Button {
-                    TotoroxHaptics.lightTap()
-                    onSnoozeOneHour()
-                } label: {
-                    Text(language.text("popup.button.hide_1h"))
-                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(TotoroxTheme.searchBackground)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                .strokeBorder(TotoroxTheme.dividerColor, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .frame(maxHeight: 260)
 
-                Button {
-                    TotoroxHaptics.success()
-                    onOK()
-                } label: {
-                    Text(language.text("popup.button.ok"))
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(TotoroxTheme.mintAccent)
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                VStack(spacing: 2) {
+                    Button {
+                        TotoroxHaptics.success()
+                        onOK()
+                    } label: {
+                        Text(language.text("popup.button.ok"))
+                            .font(.system(size: 17, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(LinearGradient(colors: [redDeep, redMid], startPoint: .leading, endPoint: .trailing))
+                            .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+                            .shadow(color: redMid.opacity(0.35), radius: 10, x: 0, y: 6)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        onSnoozeOneHour()
+                    } label: {
+                        Text(language.text("popup.button.hide_1h"))
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
         }
-        .padding(18)
         .background(TotoroxTheme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(
-                    TotoroxTheme.mintAccent.opacity(isDark ? 0.35 : 0.24),
-                    lineWidth: 1.1
-                )
-        )
-        .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.16), radius: 22, x: 0, y: 10)
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .shadow(color: Color.black.opacity(isDark ? 0.5 : 0.3), radius: 26, x: 0, y: 14)
+    }
+
+    private var header: some View {
+        LinearGradient(colors: [redDeep, redMid, redWarm], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .frame(height: 136)
+            .overlay(alignment: .topTrailing) {
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.1), lineWidth: 24)
+                    .frame(width: 200, height: 200)
+                    .offset(x: 70, y: -100)
+            }
+            .overlay(alignment: .bottomLeading) {
+                Circle()
+                    .fill(Color.white.opacity(0.1))
+                    .frame(width: 120, height: 120)
+                    .offset(x: -40, y: 55)
+            }
+            .overlay {
+                Image(systemName: "megaphone.fill")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(redMid)
+                    .frame(width: 80, height: 80)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                    .shadow(color: redDeep.opacity(0.45), radius: 12, x: 0, y: 8)
+            }
+            .clipped()
+    }
+
+    @ViewBuilder
+    private func lineView(_ line: String, isDark: Bool) -> some View {
+        if line.hasPrefix(">") {
+            Text(String(line.dropFirst()).trimmingCharacters(in: .whitespaces))
+                .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                .foregroundStyle(isDark ? TotoroxTheme.textPrimary : Color(red: 0.561, green: 0.063, blue: 0.082))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(redMid.opacity(isDark ? 0.3 : 0.14))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            Text(line)
+                .font(.system(size: 14.5, weight: .medium, design: .rounded))
+                .lineSpacing(3)
+                .foregroundStyle(TotoroxTheme.textPrimary.opacity(0.85))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
