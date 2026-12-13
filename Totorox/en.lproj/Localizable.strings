@@ -689,6 +689,9 @@
 "catalog.status.free" = "Free";
 "catalog.status.purchased" = "Unlocked";
 "catalog.status.maintenance" = "Maintenance";
+"catalog.status.needs_key" = "Key Needed";
+"catalog.status.batch_closed" = "Batch Ended";
+"catalog.status.batch_upcoming" = "Upcoming";
 "catalog.updated_at" = "Updated: %@";
 "catalog.ready_hint" = "Ready to use";
 "catalog.maintenance.title" = "Feature Under Maintenance";
@@ -774,14 +777,34 @@
 
 /* --- Paid Feature Unlocks & Wallet --- */
 "account.wallet_balance_label" = "Wallet Balance";
-"feature.unlock.price_label" = "One-time Unlock Price";
+"feature.unlock.price_label" = "Unlock Price";
 "feature.unlock.free" = "Free";
 "feature.unlock.cta_fmt" = "Unlock Now (%@)";
+"feature.unlock.cta_rebuy_fmt" = "Buy More Uses (%@)";
 "feature.unlock.activate_free" = "Activate for Free";
 "feature.unlock.insufficient_fmt" = "Insufficient wallet balance (need %@ more). Top up your wallet or contact Admin.";
 "feature.unlock.refresh_balance" = "Refresh Balance";
 "feature.unlock.open_store" = "Top Up (Store)";
 "feature.unlock.disabled_notice" = "This feature is currently disabled for maintenance.";
+"feature.unlock.step1_title" = "Step 1: Key Activation Required";
+"feature.unlock.step1_desc" = "Your account needs an active Key before unlocking or purchasing this feature.";
+"feature.unlock.step1_cta" = "Activate Key Now";
+"feature.unlock.batch_badge" = "Batch Sale";
+"feature.unlock.batch_starts_fmt" = "Opens at: %@";
+"feature.unlock.batch_expires_fmt" = "Expires at: %@";
+"feature.unlock.batch_countdown_fmt" = "Time left: %@";
+"feature.unlock.batch_note" = "Access expires when the batch ends. You will need to buy again in the next batch.";
+"feature.unlock.batch_closed_no_batch" = "This feature uses batch sales and no batch is currently open.";
+"feature.unlock.batch_closed_upcoming" = "This batch opens soon. Please come back when the countdown ends.";
+"feature.unlock.batch_closed_ended" = "The previous batch has ended. Please wait for the next batch.";
+"feature.unlock.batch_closed_inactive" = "The current batch is temporarily paused.";
+"feature.unlock.quota_limit_fmt" = "Limit per purchase: %d creations (errors do not deduct uses)";
+"feature.unlock.quota_exhausted_fmt" = "You have used all %d/%d creations for this purchase.";
+"feature.unlock.quota_free_exhausted_fmt" = "You have used all %d/%d free creations in this batch.";
+"feature.unlock.refresh_status" = "Refresh Status";
+"feature.status.remaining_uses_fmt" = "%d/%d uses left";
+"feature.status.unlimited_uses" = "Unlimited uses";
+"feature.status.expires_at_fmt" = "Expires: %@";
 
 /* --- .toto v1 Packages --- */
 "toto.error.bad_magic" = "This file is not a valid .toto package.";
@@ -869,11 +892,11 @@
 "modstore.purchase.total_summary_fmt" = "Items: %lld • Total: %@";
 "modstore.purchase.insufficient_fmt" = "Insufficient wallet balance (%@ short). Top up or contact Admin.";
 
-/* --- Telegram Recovery & 24h Wallet Protection --- */
+/* --- Telegram Recovery & 1h Wallet Protection --- */
 "auth.session_evicted_title" = "Session Security Alert";
 "auth.forgot_password_button" = "Forgot password? (Telegram Bot)";
 "auth.forgot_password_unavailable" = "Telegram Bot URL is not available right now. Please try again later.";
-"account.wallet_lock_title" = "24h Wallet Protection Lock Active";
+"account.wallet_lock_title" = "1h Wallet Protection Lock Active";
 "account.wallet_lock_desc_fmt" = "After a password reset, wallet spending, gift codes, UDID changes, and Telegram link changes are locked until %@.";
 "account.telegram_button" = "Password Recovery Telegram";
 "account.telegram_linked" = "Linked";
@@ -889,3 +912,16 @@
 "telegram.create_link_button" = "Create Telegram Link";
 "telegram.confirm_unlink_button" = "Confirm Unlink";
 "telegram.unlinked_success" = "Telegram has been unlinked from your account.";
+
+/* --- Admin-Controlled Popups & In-App Notifications --- */
+"popup.badge_label" = "Notice";
+"popup.button.ok" = "OK";
+"popup.button.hide_1h" = "Hide for 1 hour";
+"notifications.title" = "Notifications";
+"notifications.mark_all" = "Mark all read";
+"notifications.empty" = "No notifications yet.";
+"notifications.login_required" = "Sign in to view system announcements and forum activity.";
+"notifications.filter.all" = "All";
+"notifications.filter.system" = "System";
+"notifications.filter.forum" = "Forum";
+"notifications.badge.system" = "System";

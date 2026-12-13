@@ -62,6 +62,10 @@ struct TotoroxApp: App {
             // Gọi bootstrap ngay khi app xuất hiện; chặn toàn màn hình nếu server yêu cầu.
             .task {
                 await bootstrapManager.checkBootstrap()
+                if !bootstrapManager.mustUpdate {
+                    await AppPopupManager.shared.refreshAndTrigger(placement: showOnboarding ? "" : "app_open")
+                    await InAppNotificationManager.shared.refreshIfAuthenticated()
+                }
             }
             .fullScreenCover(isPresented: $bootstrapManager.mustUpdate) {
                 ForceUpdateView(
@@ -69,6 +73,7 @@ struct TotoroxApp: App {
                     downloadURL: bootstrapManager.updateURL
                 )
             }
+            .adminControlledPopupOverlay(suppressed: showOnboarding || bootstrapManager.mustUpdate)
             // --------------------------------
             .onAppear {
                 themeManager.applyToAllWindows()
@@ -76,6 +81,11 @@ struct TotoroxApp: App {
                     showOnboarding = true
                 } else {
                     appState.detectSupport()
+                }
+            }
+            .onChange(of: showOnboarding) { onboarding in
+                if !onboarding, !bootstrapManager.mustUpdate {
+                    AppPopupManager.shared.trigger(placement: "app_open")
                 }
             }
             .onChange(of: scenePhase) { phase in
@@ -86,6 +96,10 @@ struct TotoroxApp: App {
                 appState.detectSupport()
                 Task {
                     await LicenseManager.shared.refresh()
+                    if !bootstrapManager.mustUpdate {
+                        await AppPopupManager.shared.refreshAndTrigger(placement: "app_open")
+                        await InAppNotificationManager.shared.refreshIfAuthenticated()
+                    }
                 }
             }
             .onOpenURL { url in

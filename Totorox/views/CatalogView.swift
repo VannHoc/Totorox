@@ -291,6 +291,9 @@ private enum CatalogTabStatusBadge {
     case maintenance
     case unlockedFree
     case unlockedPaid
+    case needsKey
+    case batchUpcoming
+    case batchClosed
     case locked(priceVnd: Int)
 }
 
@@ -657,12 +660,18 @@ struct CatalogView: View {
         if license.isFeatureUnderMaintenance(featureKey) {
             return .maintenance
         }
+        let item = license.featurePricing(for: featureKey)
         if license.isFeatureUnlocked(featureKey) {
-            let item = license.featurePricing(for: featureKey)
             let isFree = item?.isFree ?? (featureKey == "aov_skin" || featureKey == "merge_plan")
             return isFree ? .unlockedFree : .unlockedPaid
         }
-        let lockedPrice = license.featurePricing(for: featureKey)?.priceVnd ?? 10000
+        if let item, item.isBatchMode, item.batchStatus != "active" {
+            return item.batchStatus == "upcoming" ? .batchUpcoming : .batchClosed
+        }
+        if let item, item.isFree, !license.hasActivePackage, featureKey != "aov_skin" {
+            return .needsKey
+        }
+        let lockedPrice = item?.priceVnd ?? 10000
         return .locked(priceVnd: lockedPrice)
     }
 
@@ -905,6 +914,45 @@ struct CatalogView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(TotoroxTheme.mintAccent.opacity(0.13))
+            .clipShape(Capsule())
+
+        case .needsKey:
+            HStack(spacing: 3.5) {
+                Image(systemName: "key.fill")
+                    .font(.system(size: 9, weight: .bold))
+                Text(language.text("catalog.status.needs_key"))
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(Color.orange)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.orange.opacity(0.14))
+            .clipShape(Capsule())
+
+        case .batchUpcoming:
+            HStack(spacing: 3.5) {
+                Image(systemName: "clock.fill")
+                    .font(.system(size: 9, weight: .bold))
+                Text(language.text("catalog.status.batch_upcoming"))
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(Color.blue)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.blue.opacity(0.13))
+            .clipShape(Capsule())
+
+        case .batchClosed:
+            HStack(spacing: 3.5) {
+                Image(systemName: "clock.badge.xmark.fill")
+                    .font(.system(size: 9, weight: .bold))
+                Text(language.text("catalog.status.batch_closed"))
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(Color.orange)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.orange.opacity(0.14))
             .clipShape(Capsule())
 
         case .locked(let priceVnd):

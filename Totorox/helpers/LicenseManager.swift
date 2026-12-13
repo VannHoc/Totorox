@@ -50,6 +50,8 @@ final class LicenseManager: ObservableObject {
     @Published private(set) var storePlans: [StorePlanOption] = [StorePlanOption.fallbackDefault]
     @Published var udidVerificationAlert: UDIDVerificationAlert?
     @Published private(set) var sessionEvictionNotice: String? = nil
+    @Published private(set) var serverNowSnapshot: Int? = nil
+    private var serverSyncedUptime: TimeInterval = 0
 
     private let api: APIService
     private let defaults: UserDefaults
@@ -139,10 +141,34 @@ final class LicenseManager: ObservableObject {
             ) { [weak self] note in
                 guard let user = note.object as? UserProfile else { return }
                 Task { @MainActor [weak self] in
-                    self?.applyUserProfile(user)
+                    guard let self else { return }
+                    let hadActiveBefore = self.hasActivePackage
+                    self.applyUserProfile(user)
+                    if !hadActiveBefore && self.hasActivePackage
+                        || self.featuresCatalog.contains(where: { $0.isBatchMode || $0.effectiveMaxUses > 0 }) {
+                        await self.refreshFeatures()
+                    }
                 }
             }
-            notificationObservers = [unauthObserver, profileObserver]
+            let deniedObserver = NotificationCenter.default.addObserver(
+                forName: APIService.featureAccessDeniedNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await self?.refreshFeatures()
+                }
+            }
+            let usageChangedObserver = NotificationCenter.default.addObserver(
+                forName: APIService.featureUsageChangedNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await self?.refreshFeatures()
+                }
+            }
+            notificationObservers = [unauthObserver, profileObserver, deniedObserver, usageChangedObserver]
         }
     }
 
@@ -185,13 +211,28 @@ final class LicenseManager: ObservableObject {
         hasActivePackage && (currentUser?.isUnlimited ?? false)
     }
 
+    func syncServerClock(_ serverNow: Int?) {
+        guard let serverNow, serverNow > 0 else { return }
+        serverNowSnapshot = serverNow
+        serverSyncedUptime = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Thời gian hiện tại ước tính theo đồng hồ server, miễn nhiễm với việc user đổi giờ trên máy.
+    var currentServerTimestamp: Int {
+        if let serverNowSnapshot {
+            let elapsed = max(0, ProcessInfo.processInfo.systemUptime - serverSyncedUptime)
+            return serverNowSnapshot + Int(elapsed.rounded(.down))
+        }
+        return Int(Date().timeIntervalSince1970)
+    }
+
     /// Trạng thái kích hoạt gói: chỉ `true` khi tài khoản không bị khóa, gói chưa hết hạn
     /// (`expires_at`) và vẫn còn lượt dùng (`remaining_uses > 0`) hoặc gói vô hạn.
     var hasActivePackage: Bool {
         guard let user = currentUser else { return false }
         if user.isBanned == true { return false }
         guard user.hasActivePlan else { return false }
-        guard let exp = user.expiresDate, exp > Date() else { return false }
+        guard let expTs = user.expiresAt, expTs >= currentServerTimestamp else { return false }
         if user.maxUses == -1 || user.remainingUses == -1 {
             return true
         }
@@ -233,10 +274,13 @@ final class LicenseManager: ObservableObject {
 
     var unlockedFeaturesKey: String {
         let keys = Set(
-            featuresCatalog.filter { $0.isActive && ($0.isFree || $0.isUnlocked) }.map(\.featureKey)
-                + (currentUser?.unlockedFeatures ?? [])
+            featuresCatalog.filter { isFeatureUnlocked($0.featureKey) }.map(\.featureKey)
+                + (hasActivePackage ? (currentUser?.unlockedFeatures ?? []) : [])
         )
-        return keys.sorted().joined(separator: ",")
+        let summary = featuresCatalog.map { item in
+            "\(item.featureKey):\(item.isUnlocked ? 1 : 0):\(item.remainingUses ?? -1):\(item.batchStatus ?? ""):\(item.batchEndsAt ?? 0)"
+        }.joined(separator: "|")
+        return "\(hasActivePackage ? 1 : 0)#" + keys.sorted().joined(separator: ",") + "#" + summary
     }
 
     func featurePricing(for key: String) -> FeaturePricingItem? {
@@ -250,12 +294,40 @@ final class LicenseManager: ObservableObject {
         return !item.isActive
     }
 
-    func isFeatureUnlocked(_ key: String) -> Bool {
+    func isFeatureUnlocked(_ key: String, at serverTimestamp: Int? = nil) -> Bool {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let nowTs = serverTimestamp ?? currentServerTimestamp
         if let item = featurePricing(for: clean) {
-            return item.isActive && (item.isFree || item.isUnlocked)
+            guard item.isActive else { return false }
+            if item.isExhausted == true { return false }
+            if let maxU = item.maxUses, maxU > 0, (item.remainingUses ?? maxU) <= 0 {
+                return false
+            }
+            if let exp = item.expiresAt, nowTs >= exp {
+                return false
+            }
+            if item.hasPermanentOverride != true && item.isBatchMode {
+                guard item.batchStatus == "active" else { return false }
+                if let starts = item.batchStartsAt, nowTs < starts { return false }
+                if let ends = item.batchEndsAt, nowTs >= ends { return false }
+            }
+            let isOpenFreeAovStore = (clean == "aov_skin")
+                && item.isFree
+                && !item.isBatchMode
+                && (item.effectiveMaxUses <= 0)
+            if isOpenFreeAovStore {
+                return true
+            }
+            // Bước 1: cần có key còn hạn trước khi dùng tính năng (kể cả tính năng 0đ).
+            guard hasActivePackage else { return false }
+            // Tính năng 0đ đang mở bán: key còn hạn dùng luôn, không cần bấm mở khóa.
+            return item.isFree || item.isUnlocked
         }
-        if clean == "merge_plan" || clean == "aov_skin" || clean == "patch_converter" {
+        if clean == "aov_skin" {
+            return true
+        }
+        guard hasActivePackage else { return false }
+        if clean == "merge_plan" || clean == "patch_converter" {
             return true
         }
         return currentUser?.unlockedFeatures?.contains(clean) == true
@@ -266,6 +338,8 @@ final class LicenseManager: ObservableObject {
         isLoadingFeatures = true
         defer { isLoadingFeatures = false }
         if case .success(let resp) = await api.fetchFeaturesCatalog(token: authToken, hwid: deviceIdentifier) {
+            let maxServerNow = resp.serverNow ?? resp.features.compactMap(\.serverNow).max()
+            syncServerClock(maxServerNow)
             featuresCatalog = resp.features
         }
     }
@@ -277,8 +351,10 @@ final class LicenseManager: ObservableObject {
         let clean = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let result = await api.unlockFeature(featureKey: clean, token: authToken, hwid: deviceIdentifier)
         if case .success(let resp) = result {
-            applyUserProfile(resp.user)
+            let maxServerNow = resp.serverNow ?? resp.feature.serverNow ?? resp.user.serverNow
+            syncServerClock(maxServerNow)
             featuresCatalog = resp.features
+            applyUserProfile(resp.user)
         } else if case .failure(let err) = result, Self.isUnauthorized(err) {
             handleSessionEvicted(message: err.localizedDescription)
         }
@@ -371,6 +447,7 @@ final class LicenseManager: ObservableObject {
         let result = await api.redeem(code: cleanCode, token: authToken, hwid: deviceIdentifier)
         if case .success(let resp) = result {
             applyUserProfile(resp.user)
+            await refreshFeatures()
         } else if case .failure(let err) = result, Self.isUnauthorized(err) {
             handleSessionEvicted(message: err.localizedDescription)
         }
@@ -388,6 +465,7 @@ final class LicenseManager: ObservableObject {
         )
         if case .success(let resp) = result {
             applyUserProfile(resp.user)
+            await refreshFeatures()
         } else if case .failure(let err) = result, Self.isUnauthorized(err) {
             handleSessionEvicted(message: err.localizedDescription)
         }
@@ -442,6 +520,7 @@ final class LicenseManager: ObservableObject {
         )
         if case .success(let resp) = result {
             applyUserProfile(resp.user)
+            await refreshFeatures()
         } else if case .failure(let err) = result, Self.isUnauthorized(err) {
             handleSessionEvicted(message: err.localizedDescription)
         }
@@ -486,6 +565,7 @@ final class LicenseManager: ObservableObject {
         // Nếu đăng nhập tạm tài khoản chưa xác minh rồi quay lại tài khoản chính đã xác minh,
         // giữ nguyên UDID máy giúp gửi đúng X-HWID để không báo nhầm là chưa xác minh
         // (trong khi isDeviceVerified vẫn trả false cho tài khoản chưa xác minh hoặc vừa bị Reset UDID).
+        syncServerClock(user.serverNow)
         currentUser = user
         saveSnapshot(
             CachedSessionSnapshot(
@@ -627,6 +707,7 @@ final class LicenseManager: ObservableObject {
         switch await api.fetchMe(token: tokenAtStart, hwid: hwidAtStart) {
         case .success(let me):
             guard !Task.isCancelled, authToken == tokenAtStart else { return }
+            syncServerClock(me.serverNow ?? me.user.serverNow)
             if let plans = me.storePlans, !plans.isEmpty {
                 storePlans = plans
             }
@@ -668,6 +749,8 @@ final class LicenseManager: ObservableObject {
         authToken = ""
         currentUser = nil
         featuresCatalog = []
+        serverNowSnapshot = nil
+        serverSyncedUptime = 0
         tokenRemover()
         clearSnapshot()
         status = nextStatus

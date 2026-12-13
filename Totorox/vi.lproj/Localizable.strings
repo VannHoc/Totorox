@@ -689,6 +689,9 @@
 "catalog.status.free" = "Miễn phí";
 "catalog.status.purchased" = "Đã mua";
 "catalog.status.maintenance" = "Bảo trì";
+"catalog.status.needs_key" = "Cần Key";
+"catalog.status.batch_closed" = "Hết đợt";
+"catalog.status.batch_upcoming" = "Sắp mở";
 "catalog.updated_at" = "Cập nhật: %@";
 "catalog.ready_hint" = "Sẵn sàng sử dụng";
 "catalog.maintenance.title" = "Chức năng đang bảo trì";
@@ -774,14 +777,34 @@
 
 /* --- Mở khóa tính năng & Ví tiền --- */
 "account.wallet_balance_label" = "Số dư ví";
-"feature.unlock.price_label" = "Phí mở khóa 1 lần";
+"feature.unlock.price_label" = "Phí mở khóa";
 "feature.unlock.free" = "Miễn phí";
 "feature.unlock.cta_fmt" = "Mở khóa ngay (%@)";
+"feature.unlock.cta_rebuy_fmt" = "Mua thêm lượt (%@)";
 "feature.unlock.activate_free" = "Kích hoạt miễn phí";
 "feature.unlock.insufficient_fmt" = "Số dư ví hiện chưa đủ (còn thiếu %@). Vui lòng nạp thêm hoặc liên hệ Admin.";
 "feature.unlock.refresh_balance" = "Cập nhật số dư";
 "feature.unlock.open_store" = "Nạp ví (Store)";
 "feature.unlock.disabled_notice" = "Tính năng này hiện đang tạm bảo trì từ hệ thống.";
+"feature.unlock.step1_title" = "Bước 1: Cần kích hoạt Key";
+"feature.unlock.step1_desc" = "Tài khoản cần kích hoạt Key còn hạn trước khi mở khóa hoặc mua thêm tính năng này.";
+"feature.unlock.step1_cta" = "Kích hoạt Key ngay";
+"feature.unlock.batch_badge" = "Mở bán theo đợt";
+"feature.unlock.batch_starts_fmt" = "Mở bán lúc: %@";
+"feature.unlock.batch_expires_fmt" = "Hạn dùng hết đợt: %@";
+"feature.unlock.batch_countdown_fmt" = "Còn lại: %@";
+"feature.unlock.batch_note" = "Hết đợt thì quyền dùng sẽ hết hạn. Đợt sau cần mua lại để tiếp tục.";
+"feature.unlock.batch_closed_no_batch" = "Tính năng này đang bán theo đợt và hiện chưa có đợt nào đang mở.";
+"feature.unlock.batch_closed_upcoming" = "Đợt bán sắp mở. Vui lòng quay lại khi kết thúc đếm ngược.";
+"feature.unlock.batch_closed_ended" = "Đợt bán trước đã kết thúc. Vui lòng chờ Admin mở đợt tiếp theo.";
+"feature.unlock.batch_closed_inactive" = "Đợt bán hiện tại đang tạm dừng.";
+"feature.unlock.quota_limit_fmt" = "Giới hạn mỗi lần mua: %d lượt tạo (tạo lỗi không trừ lượt)";
+"feature.unlock.quota_exhausted_fmt" = "Bạn đã dùng hết %d/%d lượt tạo của lần mua này.";
+"feature.unlock.quota_free_exhausted_fmt" = "Bạn đã dùng hết %d/%d lượt miễn phí của đợt này.";
+"feature.unlock.refresh_status" = "Làm mới trạng thái";
+"feature.status.remaining_uses_fmt" = "Còn %d/%d lượt";
+"feature.status.unlimited_uses" = "Không giới hạn lượt";
+"feature.status.expires_at_fmt" = "Hết hạn: %@";
 
 /* --- Gói .toto v1 --- */
 "toto.error.bad_magic" = "Tệp không đúng định dạng .toto hợp lệ.";
@@ -873,7 +896,7 @@
 "auth.session_evicted_title" = "Cảnh báo bảo mật phiên đăng nhập";
 "auth.forgot_password_button" = "Quên mật khẩu? (Bot Telegram)";
 "auth.forgot_password_unavailable" = "Bot Telegram chưa sẵn sàng trên máy chủ. Vui lòng thử lại sau.";
-"account.wallet_lock_title" = "Khóa bảo vệ ví 24h đang bật";
+"account.wallet_lock_title" = "Khóa bảo vệ ví 1h đang bật";
 "account.wallet_lock_desc_fmt" = "Vì vừa đặt lại mật khẩu, tính năng tiêu ví, giftcode, đổi UDID và đổi liên kết Telegram tạm khóa đến %@.";
 "account.telegram_button" = "Telegram khôi phục mật khẩu";
 "account.telegram_linked" = "Đã liên kết";
@@ -889,3 +912,16 @@
 "telegram.create_link_button" = "Tạo liên kết Telegram";
 "telegram.confirm_unlink_button" = "Xác nhận hủy liên kết";
 "telegram.unlinked_success" = "Đã hủy liên kết Telegram khỏi tài khoản.";
+
+/* --- Popup điều khiển & Thông báo trong ứng dụng --- */
+"popup.badge_label" = "Thông báo";
+"popup.button.ok" = "OK";
+"popup.button.hide_1h" = "Ẩn trong 1 giờ";
+"notifications.title" = "Thông báo";
+"notifications.mark_all" = "Đọc tất cả";
+"notifications.empty" = "Chưa có thông báo nào.";
+"notifications.login_required" = "Đăng nhập tài khoản để xem thông báo hệ thống và tương tác diễn đàn.";
+"notifications.filter.all" = "Tất cả";
+"notifications.filter.system" = "Hệ thống";
+"notifications.filter.forum" = "Diễn đàn";
+"notifications.badge.system" = "Hệ thống";

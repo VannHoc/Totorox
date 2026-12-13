@@ -408,10 +408,13 @@ struct ModStoreView: View {
                     .padding(.bottom, 12)
 
                 ScrollView(.vertical, showsIndicators: false) {
-                    filterAndCatalogCard
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, showBottomDock ? 16 : 32)
-                        .frame(width: width > 0 ? width : nil)
+                    VStack(spacing: 12) {
+                        FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
+                        filterAndCatalogCard
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, showBottomDock ? 16 : 32)
+                    .frame(width: width > 0 ? width : nil)
                 }
                 .refreshable {
                     await Task {
@@ -424,6 +427,7 @@ struct ModStoreView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 16) {
                     catalogHeader
+                    FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
                     filterAndCatalogCard
                 }
                 .padding(.horizontal, 16)

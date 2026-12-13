@@ -133,6 +133,12 @@ struct PatchConverterView: View {
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .multilineTextAlignment(.center)
 
+                    if license.isFeatureUnlocked(sourceFormat == .toto ? "toto_converter" : "patch_converter") {
+                        FeatureActiveStatusBanner(
+                            featureKey: sourceFormat == .toto ? "toto_converter" : "patch_converter"
+                        )
+                    }
+
                     // Source ➔ Target Format Switcher (.zip ⇄ .3105, và .toto ➔ .zip / .3105)
                     VStack(spacing: 10) {
                         HStack(spacing: 8) {

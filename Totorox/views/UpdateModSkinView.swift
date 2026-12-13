@@ -77,6 +77,8 @@ struct UpdateModSkinView: View {
                             accentColor: updaterAccent
                         )
                     } else {
+                        FeatureActiveStatusBanner(featureKey: "mod_updater", accentColor: updaterAccent)
+
                         step1ResourcesCard
 
                         step2OldModCard

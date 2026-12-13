@@ -359,7 +359,9 @@ struct AuroraCommunityPillButton: View {
 struct TotoroxTopHeader: View {
     var isOnVibrantBackground: Bool = false
     var showsSettingsBadge: Bool = false
+    var unreadNotificationsCount: Int = 0
     var onCommunityTapped: (() -> Void)? = nil
+    var onNotificationsTapped: (() -> Void)? = nil
     var onToggleTheme: (() -> Void)? = nil
     var onSettingsTapped: () -> Void
 
@@ -414,12 +416,44 @@ struct TotoroxTopHeader: View {
 
             Spacer(minLength: 8)
 
-            HStack(spacing: 8) {
+            let circleSize: CGFloat = onNotificationsTapped != nil ? 34 : 36
+            HStack(spacing: onNotificationsTapped != nil ? 6 : 8) {
                 if let onCommunityTapped {
                     AuroraCommunityPillButton(
                         title: language.text("community.button_title"),
                         action: onCommunityTapped
                     )
+                }
+
+                if let onNotificationsTapped {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        onNotificationsTapped()
+                    } label: {
+                        headerCircleButton(
+                            systemName: unreadNotificationsCount > 0 ? "bell.fill" : "bell",
+                            size: 14.5,
+                            diameter: circleSize
+                        )
+                        .overlay(alignment: .topTrailing) {
+                            if unreadNotificationsCount > 0 {
+                                Text(unreadNotificationsCount > 99 ? "99+" : "\(unreadNotificationsCount)")
+                                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, unreadNotificationsCount > 9 ? 4 : 0)
+                                    .frame(minWidth: 16, height: 16)
+                                    .background(Color.red)
+                                    .clipShape(Capsule())
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(TotoroxTheme.pageBackground, lineWidth: 1.4)
+                                    )
+                                    .offset(x: 4, y: -3)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(language.text("notifications.title"))
                 }
 
                 if let onToggleTheme {
@@ -429,7 +463,8 @@ struct TotoroxTopHeader: View {
                     } label: {
                         headerCircleButton(
                             systemName: themeManager.mode.iconName,
-                            size: 15
+                            size: 15,
+                            diameter: circleSize
                         )
                     }
                     .buttonStyle(.plain)
@@ -440,7 +475,8 @@ struct TotoroxTopHeader: View {
                 Button(action: onSettingsTapped) {
                     headerCircleButton(
                         systemName: "gearshape",
-                        size: 16
+                        size: 15.5,
+                        diameter: circleSize
                     )
                     .overlay(alignment: .topTrailing) {
                         if showsSettingsBadge {
@@ -464,7 +500,7 @@ struct TotoroxTopHeader: View {
     }
 
     @ViewBuilder
-    private func headerCircleButton(systemName: String, size: CGFloat) -> some View {
+    private func headerCircleButton(systemName: String, size: CGFloat, diameter: CGFloat = 36) -> some View {
         ZStack {
             Circle()
                 .fill(
@@ -472,7 +508,7 @@ struct TotoroxTopHeader: View {
                         ? Color.white.opacity(0.20)
                         : (useLightVibrantGlass ? Color.white.opacity(0.84) : TotoroxTheme.searchBackground)
                 )
-                .frame(width: 36, height: 36)
+                .frame(width: diameter, height: diameter)
                 .overlay(
                     Circle()
                         .strokeBorder(
@@ -1932,6 +1968,120 @@ enum TotoroxCurrency {
     }
 }
 
+private enum FeatureDateFormatterCache {
+    static let fullFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm dd/MM/yyyy"
+        df.locale = Locale(identifier: "en_US_POSIX")
+        return df
+    }()
+
+    static let compactFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm dd/MM"
+        df.locale = Locale(identifier: "en_US_POSIX")
+        return df
+    }()
+
+    static func formatCountdown(seconds remaining: Int) -> String {
+        let clamped = max(0, remaining)
+        let days = clamped / 86400
+        let hours = (clamped % 86400) / 3600
+        let mins = (clamped % 3600) / 60
+        let secs = clamped % 60
+        if days > 0 {
+            return String(format: "%dd %02dh %02dm %02ds", days, hours, mins, secs)
+        }
+        return String(format: "%02d:%02d:%02d", hours, mins, secs)
+    }
+}
+
+struct FeatureActiveStatusBanner: View {
+    let featureKey: String
+    var accentColor: Color = TotoroxTheme.mintAccent
+
+    @ObservedObject private var license = LicenseManager.shared
+    @Environment(\.appLanguage) private var language
+    @State private var lastExpiredTarget: Int = 0
+
+    private var featureInfo: FeaturePricingItem? {
+        license.featurePricing(for: featureKey)
+    }
+
+    private var shouldShow: Bool {
+        guard let item = featureInfo else { return false }
+        let hasQuota = item.effectiveMaxUses > 0
+        let hasExpiry = item.effectiveExpiresTimestamp != nil
+        return item.isBatchMode || hasQuota || hasExpiry
+    }
+
+    var body: some View {
+        if shouldShow, let item = featureInfo {
+            TimelineView(.periodic(from: .now, by: 1.0)) { _ in
+                let nowTs = license.currentServerTimestamp
+                let expTs = item.effectiveExpiresTimestamp
+                let remSec = expTs.map { max(0, $0 - nowTs) }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: item.isBatchMode ? "clock.badge.checkmark.fill" : "gauge.with.dots.needle.33percent")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(accentColor)
+
+                        if item.isBatchMode {
+                            Text((item.batchTitle?.isEmpty == false ? item.batchTitle! : language.text("feature.unlock.batch_badge")))
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textPrimary)
+                        }
+
+                        Spacer(minLength: 4)
+
+                        if item.effectiveMaxUses > 0 {
+                            let rem = max(0, item.effectiveRemainingUses)
+                            Text(language.text("feature.status.remaining_uses_fmt", rem, item.effectiveMaxUses))
+                                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(rem > 0 ? accentColor : Color.red)
+                        } else {
+                            Text(language.text("feature.status.unlimited_uses"))
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                        }
+                    }
+
+                    if let expTs, expTs > 0 {
+                        let expDate = Date(timeIntervalSince1970: TimeInterval(expTs))
+                        HStack(spacing: 8) {
+                            Text(language.text("feature.status.expires_at_fmt", FeatureDateFormatterCache.fullFormatter.string(from: expDate)))
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                            Spacer()
+                            if let remSec {
+                                Text(language.text("feature.unlock.batch_countdown_fmt", FeatureDateFormatterCache.formatCountdown(seconds: remSec)))
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(remSec <= 3600 ? Color.orange : accentColor)
+                            }
+                        }
+                        .onChange(of: remSec == 0) { hitZero in
+                            if hitZero && lastExpiredTarget != expTs {
+                                lastExpiredTarget = expTs
+                                Task { await license.refreshFeatures() }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(accentColor.opacity(0.09))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(accentColor.opacity(0.24), lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+    }
+}
+
 struct FeatureUnlockGateView: View {
     let featureKey: String
     let fallbackTitle: String
@@ -1945,6 +2095,8 @@ struct FeatureUnlockGateView: View {
     @State private var isUnlocking: Bool = false
     @State private var feedbackMessage: String? = nil
     @State private var isErrorFeedback: Bool = false
+    @State private var showRedeemSheet: Bool = false
+    @State private var lastAutoRefreshTargetTs: Int = 0
 
     private var featureInfo: FeaturePricingItem? {
         license.featurePricing(for: featureKey)
@@ -1976,144 +2128,341 @@ struct FeatureUnlockGateView: View {
         balanceVnd >= priceVnd
     }
 
+    private var effectiveMaxUses: Int {
+        featureInfo?.effectiveMaxUses ?? -1
+    }
+
+    private var isBatchClosedWindow: Bool {
+        guard let item = featureInfo, item.isBatchMode else { return false }
+        if item.batchStatus != "active" { return true }
+        let nowTs = license.currentServerTimestamp
+        if let s = item.batchStartsAt, nowTs < s { return true }
+        if let e = item.batchEndsAt, nowTs >= e { return true }
+        return false
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(accentColor.opacity(0.15))
-                        .frame(width: 48, height: 48)
-                    Image(systemName: isActiveFeature ? "lock.fill" : "wrench.and.screwdriver.fill")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(accentColor)
+        TimelineView(.periodic(from: .now, by: 1.0)) { _ in
+            let nowTs = license.currentServerTimestamp
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(accentColor.opacity(0.15))
+                            .frame(width: 48, height: 48)
+                        Image(systemName: isActiveFeature ? "lock.fill" : "wrench.and.screwdriver.fill")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(accentColor)
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(displayTitle)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textPrimary)
+                            if featureInfo?.isBatchMode == true {
+                                Text(language.text("feature.unlock.batch_badge"))
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(accentColor)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(accentColor.opacity(0.14))
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        if !displayDescription.isEmpty {
+                            Text(displayDescription)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(displayTitle)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                    if !displayDescription.isEmpty {
-                        Text(displayDescription)
-                            .font(.system(size: 12.5))
+                if let item = featureInfo, item.isBatchMode {
+                    batchWindowDetailsCard(item: item, nowTs: nowTs)
+                }
+
+                if let item = featureInfo, item.isExhausted == true, let maxU = item.maxUses, maxU > 0 {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Color.orange)
+                        let used = item.usedCount ?? maxU
+                        Text(
+                            priceVnd == 0
+                                ? language.text("feature.unlock.quota_free_exhausted_fmt", used, maxU)
+                                : language.text("feature.unlock.quota_exhausted_fmt", used, maxU)
+                        )
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if effectiveMaxUses > 0 {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "number.circle.fill")
+                            .foregroundStyle(accentColor)
+                        Text(language.text("feature.unlock.quota_limit_fmt", effectiveMaxUses))
+                            .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(TotoroxTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-            }
 
-            Divider()
+                Divider()
 
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(language.text("feature.unlock.price_label"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                    Text(priceVnd == 0 ? language.text("feature.unlock.free") : TotoroxCurrency.formatVND(priceVnd))
-                        .font(.system(size: 16, weight: .heavy, design: .monospaced))
-                        .foregroundStyle(accentColor)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(language.text("feature.unlock.price_label"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                        Text(priceVnd == 0 ? language.text("feature.unlock.free") : TotoroxCurrency.formatVND(priceVnd))
+                            .font(.system(size: 16, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(accentColor)
+                    }
+
+                    Spacer()
+
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(language.text("account.wallet_balance_label"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                        Text(TotoroxCurrency.formatVND(balanceVnd))
+                            .font(.system(size: 15, weight: .bold, design: .monospaced))
+                            .foregroundStyle(hasEnoughBalance ? TotoroxTheme.mintAccent : Color.orange)
+                    }
                 }
+                .padding(12)
+                .background(TotoroxTheme.searchBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                Spacer()
+                if !isActiveFeature {
+                    Text(language.text("feature.unlock.disabled_notice"))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Color.orange)
+                } else if isBatchClosedWindow, let item = featureInfo {
+                    batchClosedSection(item: item)
+                } else if !license.hasActivePackage {
+                    step1ActivateKeyCard
+                } else if !license.isDeviceVerified {
+                    DeviceVerificationCard(compact: true)
+                } else if priceVnd == 0 && (featureInfo?.isExhausted == true) {
+                    refreshStatusButton
+                } else {
+                    if !hasEnoughBalance {
+                        let shortage = priceVnd - balanceVnd
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "info.circle.fill")
+                                .foregroundStyle(Color.orange)
+                            Text(language.text("feature.unlock.insufficient_fmt", TotoroxCurrency.formatVND(shortage)))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(Color.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
 
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(language.text("account.wallet_balance_label"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                    Text(TotoroxCurrency.formatVND(balanceVnd))
-                        .font(.system(size: 15, weight: .bold, design: .monospaced))
-                        .foregroundStyle(hasEnoughBalance ? TotoroxTheme.mintAccent : Color.orange)
-                }
-            }
-            .padding(12)
-            .background(TotoroxTheme.searchBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-            if !license.isDeviceVerified {
-                DeviceVerificationCard(compact: true)
-            } else if !isActiveFeature {
-                Text(language.text("feature.unlock.disabled_notice"))
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Color.orange)
-            } else {
-                if !hasEnoughBalance {
-                    let shortage = priceVnd - balanceVnd
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "info.circle.fill")
-                            .foregroundStyle(Color.orange)
-                        Text(language.text("feature.unlock.insufficient_fmt", TotoroxCurrency.formatVND(shortage)))
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Color.orange)
+                    if let feedbackMessage {
+                        Text(feedbackMessage)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(isErrorFeedback ? Color.red : TotoroxTheme.mintAccent)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                }
 
-                if let feedbackMessage {
-                    Text(feedbackMessage)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(isErrorFeedback ? Color.red : TotoroxTheme.mintAccent)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if hasEnoughBalance {
-                    TotoroxPrimaryButton(
-                        title: priceVnd == 0
-                            ? language.text("feature.unlock.activate_free")
-                            : language.text("feature.unlock.cta_fmt", TotoroxCurrency.formatVND(priceVnd)),
-                        icon: "lock.open.fill",
-                        isLoading: isUnlocking,
-                        isEnabled: !isUnlocking
-                    ) {
-                        performUnlock()
-                    }
-                } else {
-                    HStack(spacing: 10) {
-                        Button {
-                            Task {
-                                await license.refresh()
+                    if hasEnoughBalance {
+                        let ctaTitle: String = {
+                            if priceVnd == 0 {
+                                return language.text("feature.unlock.activate_free")
                             }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 13, weight: .semibold))
-                                Text(language.text("feature.unlock.refresh_balance"))
-                                    .font(.system(size: 13.5, weight: .bold))
+                            if featureInfo?.isExhausted == true {
+                                return language.text("feature.unlock.cta_rebuy_fmt", TotoroxCurrency.formatVND(priceVnd))
                             }
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(TotoroxTheme.searchBackground)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            return language.text("feature.unlock.cta_fmt", TotoroxCurrency.formatVND(priceVnd))
+                        }()
+                        TotoroxPrimaryButton(
+                            title: ctaTitle,
+                            icon: "lock.open.fill",
+                            isLoading: isUnlocking,
+                            isEnabled: !isUnlocking
+                        ) {
+                            performUnlock()
                         }
-                        .buttonStyle(.plain)
-
-                        if let storeURL = URL(string: "https://totorox.io.vn") {
+                    } else {
+                        HStack(spacing: 10) {
                             Button {
-                                openURL(storeURL)
+                                Task {
+                                    await license.refresh()
+                                }
                             } label: {
                                 HStack(spacing: 6) {
-                                    Image(systemName: "creditcard.fill")
+                                    Image(systemName: "arrow.clockwise")
                                         .font(.system(size: 13, weight: .semibold))
-                                    Text(language.text("feature.unlock.open_store"))
+                                    Text(language.text("feature.unlock.refresh_balance"))
                                         .font(.system(size: 13.5, weight: .bold))
                                 }
-                                .foregroundStyle(.white)
+                                .foregroundStyle(TotoroxTheme.textPrimary)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 44)
-                                .background(accentColor)
+                                .background(TotoroxTheme.searchBackground)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                             .buttonStyle(.plain)
+
+                            if let storeURL = URL(string: "https://totorox.io.vn") {
+                                Button {
+                                    openURL(storeURL)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "creditcard.fill")
+                                            .font(.system(size: 13, weight: .semibold))
+                                        Text(language.text("feature.unlock.open_store"))
+                                            .font(.system(size: 13.5, weight: .bold))
+                                    }
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(accentColor)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }
             }
+            .totoroxCard(cornerRadius: 18, padding: 16)
         }
-        .totoroxCard(cornerRadius: 18, padding: 16)
+        .sheet(isPresented: $showRedeemSheet) {
+            RedeemCodeSheet()
+        }
         .task {
-            if license.featuresCatalog.isEmpty {
-                await license.refreshFeatures()
+            await license.refreshFeatures()
+        }
+    }
+
+    @ViewBuilder
+    private func batchWindowDetailsCard(item: FeaturePricingItem, nowTs: Int) -> some View {
+        let status = item.batchStatus ?? "no_batch"
+        let targetTs: Int? = (status == "upcoming") ? item.batchStartsAt : item.batchEndsAt
+        let remaining = targetTs.map { max(0, $0 - nowTs) }
+
+        VStack(alignment: .leading, spacing: 6) {
+            if let title = item.batchTitle, !title.isEmpty {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+            }
+            if status == "upcoming", let startsAt = item.batchStartsAt {
+                let startDate = Date(timeIntervalSince1970: TimeInterval(startsAt))
+                Text(language.text("feature.unlock.batch_starts_fmt", FeatureDateFormatterCache.fullFormatter.string(from: startDate)))
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+            }
+            if let endsAt = item.batchEndsAt {
+                let endDate = Date(timeIntervalSince1970: TimeInterval(endsAt))
+                Text(language.text("feature.unlock.batch_expires_fmt", FeatureDateFormatterCache.fullFormatter.string(from: endDate)))
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+            }
+            if let remaining, let targetTs, remaining >= 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(accentColor)
+                    Text(language.text("feature.unlock.batch_countdown_fmt", FeatureDateFormatterCache.formatCountdown(seconds: remaining)))
+                        .font(.system(size: 12.5, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(accentColor)
+                }
+                .onChange(of: remaining == 0) { hitZero in
+                    if hitZero && lastAutoRefreshTargetTs != targetTs {
+                        lastAutoRefreshTargetTs = targetTs
+                        Task { await license.refreshFeatures() }
+                    }
+                }
+            }
+            Text(language.text("feature.unlock.batch_note"))
+                .font(.system(size: 11.5))
+                .foregroundStyle(TotoroxTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(accentColor.opacity(0.08))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(accentColor.opacity(0.22), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func batchClosedSection(item: FeaturePricingItem) -> some View {
+        let msgKey: String = {
+            switch item.batchStatus ?? "no_batch" {
+            case "upcoming": return "feature.unlock.batch_closed_upcoming"
+            case "ended": return "feature.unlock.batch_closed_ended"
+            case "inactive": return "feature.unlock.batch_closed_inactive"
+            default: return "feature.unlock.batch_closed_no_batch"
+            }
+        }()
+        VStack(alignment: .leading, spacing: 10) {
+            Text(language.text(msgKey))
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Color.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            refreshStatusButton
+        }
+    }
+
+    private var step1ActivateKeyCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "key.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Color.orange)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(language.text("feature.unlock.step1_title"))
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                    Text(language.text("feature.unlock.step1_desc"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            TotoroxPrimaryButton(
+                title: language.text("feature.unlock.step1_cta"),
+                icon: "key.fill",
+                isLoading: false,
+                isEnabled: true
+            ) {
+                showRedeemSheet = true
             }
         }
+        .padding(12)
+        .background(Color.orange.opacity(0.09))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.orange.opacity(0.25), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var refreshStatusButton: some View {
+        Button {
+            Task { await license.refreshFeatures() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 13, weight: .semibold))
+                Text(language.text("feature.unlock.refresh_status"))
+                    .font(.system(size: 13.5, weight: .bold))
+            }
+            .foregroundStyle(TotoroxTheme.textPrimary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(TotoroxTheme.searchBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func performUnlock() {
@@ -2136,5 +2485,443 @@ struct FeatureUnlockGateView: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Admin-Controlled Popup Card (Part 1)
+
+struct AdminControlledPopupCard: View {
+    let active: AppPopupManager.ActivePopup
+    let onOK: () -> Void
+    let onSnoozeOneHour: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appLanguage) private var language
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(TotoroxTheme.mintAccent.opacity(isDark ? 0.22 : 0.14))
+                        .frame(width: 38, height: 38)
+                    Image(systemName: "megaphone.fill")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(language.text("popup.badge_label"))
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .textCase(.uppercase)
+                        .tracking(0.5)
+
+                    Text(active.popup.title)
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 4)
+            }
+
+            ScrollView(.vertical, showsIndicators: true) {
+                Text(active.popup.content)
+                    .font(.system(size: 14, weight: .regular))
+                    .lineSpacing(3.5)
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxHeight: 280)
+            .padding(12)
+            .background(TotoroxTheme.searchBackground.opacity(isDark ? 0.75 : 0.85))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            HStack(spacing: 10) {
+                Button {
+                    TotoroxHaptics.lightTap()
+                    onSnoozeOneHour()
+                } label: {
+                    Text(language.text("popup.button.hide_1h"))
+                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(TotoroxTheme.searchBackground)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(TotoroxTheme.dividerColor, lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    TotoroxHaptics.success()
+                    onOK()
+                } label: {
+                    Text(language.text("popup.button.ok"))
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(TotoroxTheme.mintAccent)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(18)
+        .background(TotoroxTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(
+                    TotoroxTheme.mintAccent.opacity(isDark ? 0.35 : 0.24),
+                    lineWidth: 1.1
+                )
+        )
+        .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.16), radius: 22, x: 0, y: 10)
+    }
+}
+
+// MARK: - In-App Notification Center Sheet (Part 2)
+
+struct InAppNotificationsSheet: View {
+    private enum FilterMode: String, CaseIterable {
+        case all
+        case system
+        case forum
+    }
+
+    private struct NotificationTargetPost: Identifiable {
+        let id: Int
+        let summary: ForumPostSummary
+    }
+
+    @ObservedObject private var manager = InAppNotificationManager.shared
+    @ObservedObject private var license = LicenseManager.shared
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appLanguage) private var language
+
+    @State private var filter: FilterMode = .all
+    @State private var openedPost: NotificationTargetPost? = nil
+
+    private var filteredItems: [APIService.InAppNotificationItem] {
+        switch filter {
+        case .all:
+            return manager.notifications
+        case .system:
+            return manager.notifications.filter { $0.source == "system" || $0.kind == "system" }
+        case .forum:
+            return manager.notifications.filter { $0.source != "system" && $0.kind != "system" }
+        }
+    }
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        VStack(spacing: 0) {
+            // Sheet Header
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "bell.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+
+                    Text(language.text("notifications.title"))
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+
+                    if manager.unreadCount > 0 {
+                        Text("\(manager.unreadCount)")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.red)
+                            .clipShape(Capsule())
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                if manager.unreadCount > 0 {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        Task { await manager.markAllRead() }
+                    } label: {
+                        Text(language.text("notifications.mark_all"))
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    TotoroxHaptics.lightTap()
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .frame(width: 32, height: 32)
+                        .background(TotoroxTheme.searchBackground)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(language.text("common.close"))
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+
+            // Filter Pills
+            HStack(spacing: 8) {
+                filterPill(.all, titleKey: "notifications.filter.all")
+                filterPill(.system, titleKey: "notifications.filter.system")
+                filterPill(.forum, titleKey: "notifications.filter.forum")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+
+            Divider()
+                .overlay(TotoroxTheme.dividerColor)
+
+            Group {
+                if !license.status.isAuthenticated {
+                    emptyStateView(
+                        icon: "person.crop.circle.badge.exclamationmark",
+                        message: language.text("notifications.login_required")
+                    )
+                } else if manager.isLoading && manager.notifications.isEmpty {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                            .tint(TotoroxTheme.mintAccent)
+                        Text(language.text("common.loading"))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if filteredItems.isEmpty {
+                    emptyStateView(
+                        icon: "bell.slash",
+                        message: language.text("notifications.empty")
+                    )
+                } else {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        LazyVStack(spacing: 10) {
+                            ForEach(filteredItems) { item in
+                                notificationRow(item)
+                            }
+                        }
+                        .padding(16)
+                    }
+                    .refreshable {
+                        await manager.refreshIfAuthenticated()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(TotoroxTheme.pageBackground.ignoresSafeArea())
+        .task {
+            await manager.refreshIfAuthenticated()
+        }
+        .fullScreenCover(item: $openedPost) { target in
+            ForumPostDetailView(
+                summary: target.summary,
+                onChanged: { _ in },
+                onDeleted: { _ in }
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func filterPill(_ mode: FilterMode, titleKey: String) -> some View {
+        let selected = filter == mode
+        Button {
+            TotoroxHaptics.lightTap()
+            filter = mode
+        } label: {
+            Text(language.text(titleKey))
+                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                .foregroundStyle(selected ? .white : TotoroxTheme.textSecondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6.5)
+                .background(selected ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func emptyStateView(icon: String, message: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 36, weight: .semibold))
+                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.5))
+            Text(message)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(TotoroxTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func notificationRow(_ item: APIService.InAppNotificationItem) -> some View {
+        let isDark = colorScheme == .dark
+        let accent: Color = {
+            switch item.kind {
+            case "system": return .orange
+            case "forum_like": return .pink
+            default: return TotoroxTheme.mintAccent
+            }
+        }()
+        let iconName: String = {
+            switch item.kind {
+            case "system": return "megaphone.fill"
+            case "forum_like": return "heart.fill"
+            default: return "bubble.left.and.bubble.right.fill"
+            }
+        }()
+
+        Button {
+            TotoroxHaptics.lightTap()
+            if !item.isRead {
+                Task { await manager.markRead(item) }
+            }
+            if item.source != "system", let pid = item.postId, pid > 0 {
+                let resolvedTitle = (item.postTitle?.isEmpty == false) ? (item.postTitle ?? "") : item.title
+                openedPost = NotificationTargetPost(
+                    id: pid,
+                    summary: ForumPostSummary(stubPostId: pid, title: resolvedTitle)
+                )
+            }
+        } label: {
+            HStack(alignment: .top, spacing: 11) {
+                ZStack {
+                    Circle()
+                        .fill(accent.opacity(isDark ? 0.22 : 0.13))
+                        .frame(width: 38, height: 38)
+                    Image(systemName: iconName)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(accent)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        if item.kind == "system" {
+                            Text(language.text("notifications.badge.system"))
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 6.5)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(isDark ? 0.22 : 0.12))
+                                .clipShape(Capsule())
+                        }
+
+                        Text(item.title)
+                            .font(.system(size: 13.5, weight: item.isRead ? .semibold : .bold))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                            .multilineTextAlignment(.leading)
+
+                        Spacer(minLength: 4)
+
+                        if !item.isRead {
+                            Circle()
+                                .fill(TotoroxTheme.mintAccent)
+                                .frame(width: 8, height: 8)
+                        }
+                    }
+
+                    if !item.body.isEmpty {
+                        Text(item.body)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(4)
+                    }
+
+                    if item.source != "system", let postTitle = item.postTitle, !postTitle.isEmpty {
+                        HStack(spacing: 4) {
+                            Image(systemName: "doc.text")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(postTitle)
+                                .lineLimit(1)
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.14 : 0.08))
+                        .clipShape(Capsule())
+                    }
+
+                    Text(item.createdAtVn)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.75))
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                item.isRead
+                    ? TotoroxTheme.cardBackground
+                    : TotoroxTheme.mintAccent.opacity(isDark ? 0.12 : 0.06)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(
+                        item.isRead
+                            ? TotoroxTheme.cardBorderColor
+                            : TotoroxTheme.mintAccent.opacity(isDark ? 0.35 : 0.25),
+                        lineWidth: 0.9
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct AdminPopupHostOverlayModifier: ViewModifier {
+    let suppressed: Bool
+    @ObservedObject private var popupManager = AppPopupManager.shared
+
+    func body(content: Content) -> some View {
+        content
+            .totoroxCenteredOverlay(
+                isPresented: !suppressed && popupManager.activePopup != nil,
+                maxWidth: 360,
+                dismissOnBackdropTap: false,
+                onDismiss: {
+                    popupManager.dismissWithOK()
+                }
+            ) {
+                if let active = popupManager.activePopup {
+                    AdminControlledPopupCard(
+                        active: active,
+                        onOK: { popupManager.dismissWithOK() },
+                        onSnoozeOneHour: { popupManager.snoozeForOneHour() }
+                    )
+                }
+            }
+    }
+}
+
+extension View {
+    func adminControlledPopupOverlay(suppressed: Bool) -> some View {
+        modifier(AdminPopupHostOverlayModifier(suppressed: suppressed))
     }
 }

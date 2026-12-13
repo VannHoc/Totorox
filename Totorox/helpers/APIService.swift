@@ -22,7 +22,10 @@ enum APIServiceError: Error, Equatable, LocalizedError {
             if status == 401 {
                 if let message, !message.isEmpty,
                    message.localizedCaseInsensitiveContains("telegram") ||
-                   message.localizedCaseInsensitiveContains("đặt lại mật khẩu") {
+                   message.localizedCaseInsensitiveContains("đặt lại mật khẩu") ||
+                   message.localizedCaseInsensitiveContains("sai tên đăng nhập") ||
+                   message.localizedCaseInsensitiveContains("mật khẩu hiện tại") ||
+                   message.localizedCaseInsensitiveContains("khóa đăng nhập") {
                     return message
                 }
                 return lang.text("api.error.unauthorized")
@@ -34,6 +37,11 @@ enum APIServiceError: Error, Equatable, LocalizedError {
                 return lang.text("api.error.forbidden_plan")
             }
             if status == 429 || status == 503 {
+                if let message, !message.isEmpty,
+                   message.localizedCaseInsensitiveContains("khóa đăng nhập") ||
+                   message.localizedCaseInsensitiveContains("nhập sai") {
+                    return message
+                }
                 return lang.text("api.error.overloaded")
             }
             if status == 504 || status == 408 {
@@ -281,6 +289,8 @@ final class APIService {
 
     static let sessionUnauthorizedNotification = Notification.Name("totorox.api.sessionUnauthorized")
     static let userProfileUpdatedNotification = Notification.Name("totorox.api.userProfileUpdated")
+    static let featureAccessDeniedNotification = Notification.Name("totorox.api.featureAccessDenied")
+    static let featureUsageChangedNotification = Notification.Name("totorox.api.featureUsageChanged")
 
     // MARK: - Auth & Redeem Endpoints
 
@@ -510,9 +520,7 @@ final class APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 {
-                    notifyUnauthorized(msg)
-                }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
 
@@ -593,9 +601,7 @@ final class APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 {
-                    notifyUnauthorized(msg)
-                }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
 
@@ -709,9 +715,7 @@ final class APIService {
             }
             guard (200..<300).contains(submitHTTP.statusCode) else {
                 let msg = Self.errorMessage(from: submitData)
-                if submitHTTP.statusCode == 401 {
-                    notifyUnauthorized(msg)
-                }
+                handleHTTPErrorStatus(submitHTTP, message: msg)
                 return .failure(.serverRejected(status: submitHTTP.statusCode, message: msg))
             }
 
@@ -817,9 +821,7 @@ final class APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 {
-                    notifyUnauthorized(msg)
-                }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(MergeJobStatusBody.self, from: data))
@@ -856,9 +858,7 @@ final class APIService {
                 }
                 guard (200..<300).contains(http.statusCode) else {
                     let msg = Self.errorMessage(from: data)
-                    if http.statusCode == 401 {
-                        notifyUnauthorized(msg)
-                    }
+                    handleHTTPErrorStatus(http, message: msg)
                     return .failure(.serverRejected(status: http.statusCode, message: msg))
                 }
                 return .success(data)
@@ -1036,7 +1036,7 @@ final class APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(Res.self, from: data))
@@ -1132,6 +1132,28 @@ final class APIService {
         request.setValue(timestamp, forHTTPHeaderField: "X-Timestamp")
         request.setValue(nonce, forHTTPHeaderField: "X-Nonce")
         request.setValue(signature, forHTTPHeaderField: "X-Signature")
+    }
+
+    private func handleHTTPErrorStatus(_ http: HTTPURLResponse, message: String?) {
+        if http.statusCode == 401 {
+            notifyUnauthorized(
+                message,
+                notice: http.value(forHTTPHeaderField: "X-Totorox-Session-Notice")
+            )
+            return
+        }
+        if http.statusCode == 403,
+           let lockedKey = http.value(forHTTPHeaderField: "X-Totorox-Feature-Locked"),
+           !lockedKey.isEmpty {
+            let reason = http.value(forHTTPHeaderField: "X-Totorox-Feature-Reason") ?? ""
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: APIService.featureAccessDeniedNotification,
+                    object: lockedKey,
+                    userInfo: ["reason": reason, "message": message ?? ""]
+                )
+            }
+        }
     }
 
     private func notifyUnauthorized(_ message: String?, notice: String? = nil) {
@@ -1527,15 +1549,16 @@ final class APIService {
                         let errData = (try? Data(contentsOf: tempURL, options: .mappedIfSafe)) ?? Data()
                         try? FileManager.default.removeItem(at: tempURL)
                         let msg = errData.count <= 65_536 ? Self.errorMessage(from: errData) : nil
-                        if http.statusCode == 401 {
-                            self?.notifyUnauthorized(msg)
-                        }
+                        self?.handleHTTPErrorStatus(http, message: msg)
                         continuation.resume(returning: .failure(.serverRejected(status: http.statusCode, message: msg)))
                         return
                     }
 
                     do {
                         let destURL = try Self.stageModDownload(from: tempURL, fileName: fileName)
+                        DispatchQueue.main.async {
+                            NotificationCenter.default.post(name: APIService.featureUsageChangedNotification, object: nil)
+                        }
                         continuation.resume(returning: .success(destURL))
                     } catch {
                         try? FileManager.default.removeItem(at: tempURL)
@@ -2254,6 +2277,7 @@ struct UserProfile: Codable, Equatable, Sendable {
     let isWalletLocked: Bool?
     let lastPasswordResetNoticeAt: Int?
     let lastPasswordResetSource: String?
+    let serverNow: Int?
 
     init(
         id: Int,
@@ -2282,7 +2306,8 @@ struct UserProfile: Codable, Equatable, Sendable {
         walletLockedUntil: Int? = nil,
         isWalletLocked: Bool? = nil,
         lastPasswordResetNoticeAt: Int? = nil,
-        lastPasswordResetSource: String? = nil
+        lastPasswordResetSource: String? = nil,
+        serverNow: Int? = nil
     ) {
         self.id = id
         self.username = username
@@ -2311,6 +2336,7 @@ struct UserProfile: Codable, Equatable, Sendable {
         self.isWalletLocked = isWalletLocked
         self.lastPasswordResetNoticeAt = lastPasswordResetNoticeAt
         self.lastPasswordResetSource = lastPasswordResetSource
+        self.serverNow = serverNow
     }
 
     enum CodingKeys: String, CodingKey {
@@ -2338,6 +2364,7 @@ struct UserProfile: Codable, Equatable, Sendable {
         case isWalletLocked = "is_wallet_locked"
         case lastPasswordResetNoticeAt = "last_password_reset_notice_at"
         case lastPasswordResetSource = "last_password_reset_source"
+        case serverNow = "server_now"
     }
 
     var isTelegramLinked: Bool {
@@ -2392,7 +2419,15 @@ struct UserProfile: Codable, Equatable, Sendable {
             leaderboardAnonymous: leaderboardAnonymous,
             equippedFrameId: equippedFrameId,
             avatarUrl: avatarUrl,
-            membershipTier: membershipTier
+            membershipTier: membershipTier,
+            telegramLinked: telegramLinked,
+            telegramUsername: telegramUsername,
+            telegramLinkedAt: telegramLinkedAt,
+            walletLockedUntil: walletLockedUntil,
+            isWalletLocked: isWalletLocked,
+            lastPasswordResetNoticeAt: lastPasswordResetNoticeAt,
+            lastPasswordResetSource: lastPasswordResetSource,
+            serverNow: serverNow
         )
     }
 }
@@ -2403,23 +2438,78 @@ struct FeaturePricingItem: Decodable, Identifiable, Equatable, Sendable {
     let name: String
     let description: String
     let priceVnd: Int
+    let basePriceVnd: Int?
+    let maxUsesPerPurchase: Int?
     let isActive: Bool
     let isFree: Bool
     let isUnlocked: Bool
     let unlockedAt: Int?
+    let saleMode: String?
+    let batchId: Int?
+    let batchTitle: String?
+    let batchStartsAt: Int?
+    let batchEndsAt: Int?
+    let batchIsActive: Bool?
+    let batchStatus: String?
+    let expiresAt: Int?
+    let maxUses: Int?
+    let usedCount: Int?
+    let remainingUses: Int?
+    let isExhausted: Bool?
+    let canPurchase: Bool?
+    let lockReason: String?
+    let hasPermanentOverride: Bool?
     let sortOrder: Int
     let updatedAt: Int?
+    let serverNow: Int?
+
+    var isBatchMode: Bool {
+        (saleMode ?? "permanent").lowercased() == "batch"
+    }
+
+    var effectiveMaxUses: Int {
+        maxUses ?? maxUsesPerPurchase ?? -1
+    }
+
+    var effectiveRemainingUses: Int {
+        remainingUses ?? effectiveMaxUses
+    }
+
+    var effectiveExpiresTimestamp: Int? {
+        if hasPermanentOverride == true {
+            return expiresAt
+        }
+        return expiresAt ?? batchEndsAt
+    }
 
     enum CodingKeys: String, CodingKey {
         case name, description
         case featureKey = "feature_key"
         case priceVnd = "price_vnd"
+        case basePriceVnd = "base_price_vnd"
+        case maxUsesPerPurchase = "max_uses_per_purchase"
         case isActive = "is_active"
         case isFree = "is_free"
         case isUnlocked = "is_unlocked"
         case unlockedAt = "unlocked_at"
+        case saleMode = "sale_mode"
+        case batchId = "batch_id"
+        case batchTitle = "batch_title"
+        case batchStartsAt = "batch_starts_at"
+        case batchEndsAt = "batch_ends_at"
+        case batchIsActive = "batch_is_active"
+        case batchStatus = "batch_status"
+        case expiresAt = "expires_at"
+        case maxUses = "max_uses"
+        case usedCount = "used_count"
+        case remainingUses = "remaining_uses"
+        case isExhausted = "is_exhausted"
+        case canPurchase = "can_purchase"
+        case lockReason = "lock_reason"
+        case hasPermanentOverride = "has_permanent_override"
         case sortOrder = "sort_order"
         case updatedAt = "updated_at"
+        case serverNow = "server_now"
     }
 }
 
@@ -2428,11 +2518,13 @@ struct FeaturesCatalogResponse: Decodable, Equatable, Sendable {
     let balanceVnd: Int
     let unlockedFeatures: [String]
     let features: [FeaturePricingItem]
+    let serverNow: Int?
 
     enum CodingKeys: String, CodingKey {
         case ok, features
         case balanceVnd = "balance_vnd"
         case unlockedFeatures = "unlocked_features"
+        case serverNow = "server_now"
     }
 }
 
@@ -2443,10 +2535,12 @@ struct UnlockFeatureResponse: Decodable, Equatable, Sendable {
     let feature: FeaturePricingItem
     let alreadyUnlocked: Bool?
     let features: [FeaturePricingItem]
+    let serverNow: Int?
 
     enum CodingKeys: String, CodingKey {
         case ok, message, user, feature, features
         case alreadyUnlocked = "already_unlocked"
+        case serverNow = "server_now"
     }
 }
 
@@ -2461,16 +2555,19 @@ struct UserMeResponse: Decodable, Equatable, Sendable {
     let ok: Bool
     let user: UserProfile
     let storePlans: [StorePlanOption]?
+    let serverNow: Int?
 
-    init(ok: Bool, user: UserProfile, storePlans: [StorePlanOption]? = nil) {
+    init(ok: Bool, user: UserProfile, storePlans: [StorePlanOption]? = nil, serverNow: Int? = nil) {
         self.ok = ok
         self.user = user
         self.storePlans = storePlans
+        self.serverNow = serverNow
     }
 
     private enum CodingKeys: String, CodingKey {
         case ok, user
         case storePlans = "store_plans"
+        case serverNow = "server_now"
     }
 }
 
@@ -3124,7 +3221,7 @@ extension APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(ModUpdaterResourcesStatusResponse.self, from: data))
@@ -3193,7 +3290,7 @@ extension APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(ModUpdaterResourcesStatusResponse.self, from: data))
@@ -3261,7 +3358,7 @@ extension APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             let decoded = try parseJSON(ModUpdaterInspectionResponse.self, from: data)
@@ -3341,7 +3438,7 @@ extension APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             let decoded = try parseJSON(ModUpdaterUpdateResponse.self, from: data)
@@ -3378,7 +3475,7 @@ extension APIService {
                     guard (200..<300).contains(dlHTTP.statusCode) else {
                         let errData = (try? Data(contentsOf: tempDLURL, options: .mappedIfSafe)) ?? Data()
                         let msg = errData.count <= 65_536 ? Self.errorMessage(from: errData) : nil
-                        if dlHTTP.statusCode == 401 { notifyUnauthorized(msg) }
+                        handleHTTPErrorStatus(dlHTTP, message: msg)
                         return .failure(.serverRejected(status: dlHTTP.statusCode, message: msg))
                     }
                     try? fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -3573,6 +3670,24 @@ struct ForumPostSummary: Codable, Equatable, Identifiable, Sendable {
     let createdAtVn: String
     let updatedAt: Int
 
+    init(stubPostId: Int, title: String) {
+        self.id = stubPostId
+        self.userId = 0
+        self.username = ""
+        self.avatarUrl = nil
+        self.frame = nil
+        self.title = title
+        self.content = nil
+        self.isPinned = false
+        self.isLiked = false
+        self.likeCount = 0
+        self.commentCount = 0
+        self.isMine = false
+        self.createdAt = 0
+        self.createdAtVn = ""
+        self.updatedAt = 0
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, username, frame, title
         case userId = "user_id"
@@ -3633,6 +3748,24 @@ struct ForumPostDetail: Codable, Equatable, Identifiable, Sendable {
     let createdAt: Int
     let createdAtVn: String
     let updatedAt: Int
+
+    init(stubPostId: Int, title: String) {
+        self.id = stubPostId
+        self.userId = 0
+        self.username = ""
+        self.avatarUrl = nil
+        self.frame = nil
+        self.title = title
+        self.content = nil
+        self.isPinned = false
+        self.isLiked = false
+        self.likeCount = 0
+        self.commentCount = 0
+        self.isMine = false
+        self.createdAt = 0
+        self.createdAtVn = ""
+        self.updatedAt = 0
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, username, frame, title, content, images, comments
@@ -4138,7 +4271,7 @@ extension APIService {
             guard let http = response as? HTTPURLResponse else { return .failure(.invalidResponse) }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(FeaturesCatalogResponse.self, from: data))
@@ -4171,5 +4304,150 @@ extension APIService {
             notifyUserProfileUpdated(resp.user)
         }
         return res
+    }
+
+    // MARK: - Admin Popups & In-App Notifications (Part 1 & Part 2)
+
+    struct AdminPopupItem: Decodable, Identifiable, Equatable, Sendable {
+        let id: Int
+        let title: String
+        let content: String
+        let placements: [String]
+        let isActive: Bool
+        let contentHash: String
+        let createdAt: Int?
+        let updatedAt: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, title, content, placements
+            case isActive = "is_active"
+            case contentHash = "content_hash"
+            case createdAt = "created_at"
+            case updatedAt = "updated_at"
+        }
+    }
+
+    struct AppPopupsResponse: Decodable, Sendable {
+        let ok: Bool
+        let popups: [AdminPopupItem]
+        let serverNow: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok, popups
+            case serverNow = "server_now"
+        }
+    }
+
+    struct InAppNotificationItem: Decodable, Identifiable, Equatable, Sendable {
+        var id: String { "\(source)-\(itemId)" }
+        let itemId: Int
+        let source: String
+        let kind: String
+        let title: String
+        let body: String
+        let actorUsername: String?
+        let postId: Int?
+        let postTitle: String?
+        let commentId: Int?
+        var isRead: Bool
+        let createdAt: Int
+        let createdAtVn: String
+
+        private enum CodingKeys: String, CodingKey {
+            case source, kind, title, body
+            case itemId = "id"
+            case actorUsername = "actor_username"
+            case postId = "post_id"
+            case postTitle = "post_title"
+            case commentId = "comment_id"
+            case isRead = "is_read"
+            case createdAt = "created_at"
+            case createdAtVn = "created_at_vn"
+        }
+    }
+
+    struct NotificationsListResponse: Decodable, Sendable {
+        let ok: Bool
+        let notifications: [InAppNotificationItem]
+        let unreadCount: Int
+        let serverNow: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok, notifications
+            case unreadCount = "unread_count"
+            case serverNow = "server_now"
+        }
+    }
+
+    struct MarkNotificationsReadResponse: Decodable, Sendable {
+        let ok: Bool
+        let unreadCount: Int
+        let serverNow: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok
+            case unreadCount = "unread_count"
+            case serverNow = "server_now"
+        }
+    }
+
+    func fetchAdminPopups() async -> Result<AppPopupsResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent("api/v1/app-popups")
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 8
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+        request.setValue(build, forHTTPHeaderField: "X-App-Build")
+        if #available(iOS 14.5, *) {
+            request.assumesHTTP3Capable = false
+        }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return .failure(.invalidResponse)
+            }
+            return .success(try parseJSON(AppPopupsResponse.self, from: data))
+        } catch {
+            return .failure(Self.failure(from: error))
+        }
+    }
+
+    func fetchNotifications(
+        limit: Int = 40,
+        token: String,
+        hwid: String
+    ) async -> Result<NotificationsListResponse, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/notifications"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        components.queryItems = [URLQueryItem(name: "limit", value: String(max(1, min(limit, 100))))]
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        return await sendJSON(url: url, method: "GET", token: token, hwid: hwid)
+    }
+
+    func markNotificationsRead(
+        items: [(source: String, id: Int)] = [],
+        markAll: Bool = false,
+        token: String,
+        hwid: String
+    ) async -> Result<MarkNotificationsReadResponse, APIServiceError> {
+        struct Entry: Encodable {
+            let source: String
+            let id: Int
+        }
+        struct Body: Encodable {
+            let items: [Entry]
+            let markAll: Bool
+            private enum CodingKeys: String, CodingKey {
+                case items
+                case markAll = "mark_all"
+            }
+        }
+        let body = Body(items: items.map { Entry(source: $0.source, id: $0.id) }, markAll: markAll)
+        return await postJSON("api/v1/notifications/read", body: body, token: token, hwid: hwid)
     }
 }

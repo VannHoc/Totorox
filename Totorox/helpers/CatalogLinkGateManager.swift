@@ -487,6 +487,10 @@ struct ModStoreSectionConfig: Equatable, Sendable {
     let palette: CatalogScreenPalette
     let targetBundleID: String
 
+    var featureKey: String {
+        isAOVSkinCatalog ? "aov_skin" : serverCategoryQuery
+    }
+
     static let aovModSkin = ModStoreSectionConfig(
         titleKey: "catalog.aov.hero.mod_skin",
         iconName: "flame.fill",

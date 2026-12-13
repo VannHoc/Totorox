@@ -75,6 +75,7 @@ struct MergeFileView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 14) {
                     headerBannerCard
+                    FeatureActiveStatusBanner(featureKey: "merge_plan")
                     modSelectionListCard
                     mergeActionCard
 

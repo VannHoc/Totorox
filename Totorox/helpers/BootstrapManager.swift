@@ -104,3 +104,180 @@ final class BootstrapManager: ObservableObject {
         }
     }
 }
+
+// MARK: - Phần 1: Popup do Admin điều khiển
+
+@MainActor
+final class AppPopupManager: ObservableObject {
+    struct ActivePopup: Identifiable, Equatable {
+        let popup: APIService.AdminPopupItem
+        let placement: String
+        var id: String { "\(popup.id):\(popup.contentHash):\(placement)" }
+    }
+
+    static let shared = AppPopupManager()
+
+    private static let snoozeDefaultsKey = "totorox.admin_popups.snooze.v1"
+    private static let snoozeDurationSeconds: TimeInterval = 3600
+
+    @Published private(set) var popups: [APIService.AdminPopupItem] = []
+    @Published var activePopup: ActivePopup? = nil
+
+    private var hasFetchedOnce: Bool = false
+    private var sessionDismissedKeys: Set<String> = []
+    private var snoozedUntilByKey: [String: TimeInterval] = [:]
+
+    private init() {
+        if let raw = UserDefaults.standard.dictionary(forKey: Self.snoozeDefaultsKey) as? [String: TimeInterval] {
+            let now = Date().timeIntervalSince1970
+            snoozedUntilByKey = raw.filter { $0.value > now }
+        }
+    }
+
+    /// Gọi khi mở app / quay lại app. Mất mạng hoặc lỗi server vẫn bỏ qua êm ái để app dùng bình thường.
+    func refreshAndTrigger(placement: String = "app_open") async {
+        switch await APIService.shared.fetchAdminPopups() {
+        case .success(let resp):
+            hasFetchedOnce = true
+            popups = resp.popups.filter { $0.isActive }
+            trigger(placement: placement)
+        case .failure(let err):
+            log("app_popups: fetch failed silently — \(err.localizedDescription)")
+        }
+    }
+
+    func trigger(placement: String) {
+        let clean = placement.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !clean.isEmpty, activePopup == nil else { return }
+        if !hasFetchedOnce {
+            Task { await refreshAndTrigger(placement: clean) }
+            return
+        }
+        let now = Date().timeIntervalSince1970
+        for item in popups where item.isActive && item.placements.contains(clean) {
+            let snoozeKey = Self.snoozeKey(for: item)
+            if let until = snoozedUntilByKey[snoozeKey], until > now {
+                continue
+            }
+            let sessionKey = "\(item.id):\(item.contentHash):\(clean)"
+            if sessionDismissedKeys.contains(sessionKey) {
+                continue
+            }
+            activePopup = ActivePopup(popup: item, placement: clean)
+            return
+        }
+    }
+
+    func dismissWithOK() {
+        guard let current = activePopup else { return }
+        sessionDismissedKeys.insert(current.id)
+        activePopup = nil
+    }
+
+    func snoozeForOneHour() {
+        guard let current = activePopup else { return }
+        let until = Date().timeIntervalSince1970 + Self.snoozeDurationSeconds
+        let idPrefix = "\(current.popup.id):"
+        snoozedUntilByKey = snoozedUntilByKey.filter { !$0.key.hasPrefix(idPrefix) && $0.value > Date().timeIntervalSince1970 }
+        snoozedUntilByKey[Self.snoozeKey(for: current.popup)] = until
+        persistSnoozes()
+        activePopup = nil
+    }
+
+    private static func snoozeKey(for popup: APIService.AdminPopupItem) -> String {
+        "\(popup.id):\(popup.contentHash)"
+    }
+
+    private func persistSnoozes() {
+        let now = Date().timeIntervalSince1970
+        let valid = snoozedUntilByKey.filter { $0.value > now }
+        snoozedUntilByKey = valid
+        UserDefaults.standard.set(valid, forKey: Self.snoozeDefaultsKey)
+    }
+}
+
+// MARK: - Phần 2: Thông báo trong app (chỉ kiểm tra khi mở app / quay lại app, chỉ nằm trong chuông)
+
+@MainActor
+final class InAppNotificationManager: ObservableObject {
+    static let shared = InAppNotificationManager()
+
+    @Published private(set) var notifications: [APIService.InAppNotificationItem] = []
+    @Published private(set) var unreadCount: Int = 0
+    @Published private(set) var isLoading: Bool = false
+
+    private var inFlightTask: Task<Void, Never>? = nil
+
+    private init() {}
+
+    func reset() {
+        inFlightTask?.cancel()
+        inFlightTask = nil
+        notifications = []
+        unreadCount = 0
+        isLoading = false
+    }
+
+    /// Chỉ gọi khi mở app / quay lại app (`scenePhase == .active`) hoặc khi người dùng bấm mở/tải lại chuông.
+    func refreshIfAuthenticated() async {
+        let token = LicenseManager.shared.authToken
+        let hwid = LicenseManager.shared.deviceIdentifier
+        guard !token.isEmpty else {
+            reset()
+            return
+        }
+        if let existing = inFlightTask {
+            await existing.value
+            return
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            self.isLoading = true
+            defer { self.isLoading = false }
+            if case .success(let resp) = await APIService.shared.fetchNotifications(limit: 40, token: token, hwid: hwid) {
+                self.notifications = resp.notifications
+                self.unreadCount = max(0, resp.unreadCount)
+            }
+        }
+        inFlightTask = task
+        await task.value
+        inFlightTask = nil
+    }
+
+    func markRead(_ item: APIService.InAppNotificationItem) async {
+        guard !item.isRead else { return }
+        if let idx = notifications.firstIndex(where: { $0.id == item.id }) {
+            notifications[idx].isRead = true
+            unreadCount = max(0, unreadCount - 1)
+        }
+        let token = LicenseManager.shared.authToken
+        let hwid = LicenseManager.shared.deviceIdentifier
+        guard !token.isEmpty else { return }
+        if case .success(let resp) = await APIService.shared.markNotificationsRead(
+            items: [(source: item.source, id: item.itemId)],
+            markAll: false,
+            token: token,
+            hwid: hwid
+        ) {
+            unreadCount = max(0, resp.unreadCount)
+        }
+    }
+
+    func markAllRead() async {
+        for idx in notifications.indices {
+            notifications[idx].isRead = true
+        }
+        unreadCount = 0
+        let token = LicenseManager.shared.authToken
+        let hwid = LicenseManager.shared.deviceIdentifier
+        guard !token.isEmpty else { return }
+        if case .success(let resp) = await APIService.shared.markNotificationsRead(
+            items: [],
+            markAll: true,
+            token: token,
+            hwid: hwid
+        ) {
+            unreadCount = max(0, resp.unreadCount)
+        }
+    }
+}
