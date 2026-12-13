@@ -198,8 +198,9 @@ struct MergeFileView: View {
                             Text(importProgressText.isEmpty ? language.text("merge.button.importing") : importProgressText)
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(cardTextPrimary)
-                                .lineLimit(1)
+                                .lineLimit(2)
                                 .truncationMode(.middle)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             ZStack {
                                 Circle()
@@ -250,7 +251,9 @@ struct MergeFileView: View {
                                         Text(mod.fileName)
                                             .font(.system(size: 13.5, weight: .bold))
                                             .foregroundStyle(cardTextPrimary)
-                                            .lineLimit(1)
+                                            .lineLimit(2)
+                                            .truncationMode(.middle)
+                                            .fixedSize(horizontal: false, vertical: true)
 
                                         if mod.requiresPassword {
                                             Image(systemName: "lock.fill")
@@ -692,8 +695,8 @@ struct MergeFileView: View {
                             Text(item.sourceSummary)
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(cardTextSecondary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
 
                             Text(
                                 language.text(
@@ -705,7 +708,8 @@ struct MergeFileView: View {
                             )
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(cardTextSecondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 

@@ -712,6 +712,8 @@ struct TitleBadgePillView: View {
             Text(frame.name)
                 .font(.system(size: compact ? 10 : 12, weight: .bold, design: .rounded))
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .foregroundStyle(textColor)
         .padding(.horizontal, compact ? 7 : 10)

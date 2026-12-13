@@ -609,9 +609,9 @@ struct CatalogView: View {
                 Text(game.title(for: language))
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(TotoroxTheme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .layoutPriority(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 6)
 
@@ -814,20 +814,20 @@ struct CatalogView: View {
                                 ? (isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68))
                                 : TotoroxTheme.textPrimary
                         )
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.82)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 3.5) {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.system(size: 9.5, weight: .semibold))
                         Text(featureUpdatedSubtitle(for: fKey))
                             .font(.system(size: 11, weight: .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(TotoroxTheme.textSecondary)
                 }
-                .layoutPriority(1)
 
                 Spacer(minLength: 4)
 
@@ -1168,6 +1168,7 @@ struct CatalogView: View {
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .padding(.horizontal, isOnVibrantBackground ? 10 : 0)
                 .padding(.vertical, isOnVibrantBackground ? 4.5 : 0)

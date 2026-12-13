@@ -181,7 +181,14 @@
 "account.insufficient_balance_msg_fmt" = "Để mua %@ (%@), ví của bạn cần thêm %@ (số dư hiện tại: %@).\nBạn có thể nạp tiền vào ví qua Web Store (VietQR PayOS, tối thiểu 20.000đ).";
 "account.topup_web_button" = "Nạp tiền trên Web";
 "account.plan_purchase_success_title" = "Kích hoạt gói thành công";
+"account.real_wallet_balance_label" = "Số dư nạp";
+"account.promo_balance_label" = "Tiền khuyến mãi (chỉ mua skin)";
+"account.promo_balance_inline_fmt" = "🎁 KM (chỉ mua skin): %@";
+"account.wallet_breakdown_fmt" = "Nạp: %@ • KM (skin): %@";
+"feature.unlock.promo_only_note_fmt" = "Đang có %@ tiền khuyến mãi (chỉ dùng để mua Skin, không dùng mở khóa tính năng).";
 "account.plan_purchase_success_fmt" = "Đã cộng thêm +%lld ngày cho %@ (đã thanh toán %@ từ ví).";
+"account.plan_bonus_short_fmt" = "+ Tặng %@ vào ví";
+"account.plan_bonus_line_fmt" = "🎁 Tặng thêm %@ vào ví tài khoản.";
 "account.plan_purchase_failed_title" = "Không thể mua gói";
 "account.no_plan" = "Chưa có gói";
 "account.plan_expired" = "Đã hết hạn";
@@ -591,7 +598,7 @@
 "modstore.header.subtitle" = "Tải trực tiếp gói mod skin, nút bấm và hiệu ứng đã chuẩn hóa Resources/ ngay trong ứng dụng, chuyển thẳng sang Đè file hoặc Gộp file.";
 "modstore.badge.total_mods" = "%lld bản mod";
 "modstore.badge.cached_count" = "%lld đã lưu";
-"modstore.search.placeholder" = "Tìm tên tướng, tên skin, #ID...";
+"modstore.search.placeholder" = "Tìm tên tướng, tên skin...";
 "modstore.search.clear" = "Xóa tìm kiếm";
 "modstore.hero.no_mods" = "Chưa có mod";
 "modstore.filter.all" = "Tất cả";

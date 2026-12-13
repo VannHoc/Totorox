@@ -578,7 +578,7 @@ struct AccountStatusBar: View {
                     .background((license.hasActivePlan ? TotoroxTheme.mintAccent : Color.orange).opacity(0.12))
                     .clipShape(Capsule())
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: true, vertical: false)
             }
 
             Spacer(minLength: 4)
@@ -590,6 +590,7 @@ struct AccountStatusBar: View {
                     Text(language.text("account.status_redeem"))
                         .font(.system(size: 11, weight: .bold))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 8)
@@ -762,7 +763,8 @@ struct DeviceVerificationCompactStrip: View {
                 Text(language.text(needsLocalResync ? "udid.resync.not_verified_short" : "udid.verify.not_verified_short"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(TotoroxTheme.textPrimary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 6)
 
@@ -770,6 +772,7 @@ struct DeviceVerificationCompactStrip: View {
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(Color.orange)
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .bold))
@@ -816,7 +819,8 @@ struct TotoroxProgressCard: View {
                 Text(title)
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundStyle(titleColor ?? TotoroxTheme.textPrimary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 6)
 
@@ -1213,17 +1217,19 @@ struct CachedRemoteImage<Placeholder: View>: View {
     @ViewBuilder let placeholder: () -> Placeholder
 
     @State private var uiImage: UIImage?
+    @State private var loadedURL: URL?
 
     init(url: URL, @ViewBuilder placeholder: @escaping () -> Placeholder) {
         self.url = url
         self.placeholder = placeholder
-        // Đọc đồng bộ từ RAM/Disk ngay lúc khởi tạo để không bị nháy khung trắng
-        _uiImage = State(initialValue: TotoroxImageCache.shared.cachedImage(for: url))
+        let cached = TotoroxImageCache.shared.cachedImage(for: url)
+        _uiImage = State(initialValue: cached)
+        _loadedURL = State(initialValue: cached != nil ? url : nil)
     }
 
     var body: some View {
         Group {
-            if let uiImage {
+            if let uiImage, loadedURL == url {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
@@ -1232,9 +1238,18 @@ struct CachedRemoteImage<Placeholder: View>: View {
             }
         }
         .task(id: url) {
-            guard uiImage == nil else { return }
+            if let cached = TotoroxImageCache.shared.cachedImage(for: url) {
+                uiImage = cached
+                loadedURL = url
+                return
+            }
+            if loadedURL != url {
+                uiImage = nil
+                loadedURL = nil
+            }
             if let loaded = await TotoroxImageCache.shared.loadImage(from: url) {
                 uiImage = loaded
+                loadedURL = url
             }
         }
     }
@@ -2121,8 +2136,12 @@ struct FeatureUnlockGateView: View {
         featureInfo?.priceVnd ?? 10000
     }
 
-    private var balanceVnd: Int {
-        license.balanceVnd
+    private var realBalanceVnd: Int {
+        license.realBalanceVnd
+    }
+
+    private var bonusBalanceVnd: Int {
+        license.bonusBalanceVnd
     }
 
     private var isActiveFeature: Bool {
@@ -2130,7 +2149,7 @@ struct FeatureUnlockGateView: View {
     }
 
     private var hasEnoughBalance: Bool {
-        balanceVnd >= priceVnd
+        realBalanceVnd >= priceVnd
     }
 
     private var effectiveMaxUses: Int {
@@ -2228,12 +2247,20 @@ struct FeatureUnlockGateView: View {
                     Spacer()
 
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(language.text("account.wallet_balance_label"))
+                        Text(language.text("account.real_wallet_balance_label"))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(TotoroxTheme.textSecondary)
-                        Text(TotoroxCurrency.formatVND(balanceVnd))
+                        Text(TotoroxCurrency.formatVND(realBalanceVnd))
                             .font(.system(size: 15, weight: .bold, design: .monospaced))
                             .foregroundStyle(hasEnoughBalance ? TotoroxTheme.mintAccent : Color.orange)
+                        if bonusBalanceVnd > 0 {
+                            Text(language.text("account.promo_balance_inline_fmt", TotoroxCurrency.formatVND(bonusBalanceVnd)))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(Color.orange)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .multilineTextAlignment(.trailing)
+                        }
                     }
                 }
                 .padding(12)
@@ -2254,14 +2281,22 @@ struct FeatureUnlockGateView: View {
                     refreshStatusButton
                 } else {
                     if !hasEnoughBalance {
-                        let shortage = priceVnd - balanceVnd
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "info.circle.fill")
-                                .foregroundStyle(Color.orange)
-                            Text(language.text("feature.unlock.insufficient_fmt", TotoroxCurrency.formatVND(shortage)))
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Color.orange)
-                                .fixedSize(horizontal: false, vertical: true)
+                        let shortage = priceVnd - realBalanceVnd
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "info.circle.fill")
+                                    .foregroundStyle(Color.orange)
+                                Text(language.text("feature.unlock.insufficient_fmt", TotoroxCurrency.formatVND(shortage)))
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(Color.orange)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if bonusBalanceVnd > 0 {
+                                Text(language.text("feature.unlock.promo_only_note_fmt", TotoroxCurrency.formatVND(bonusBalanceVnd)))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
 
@@ -2894,6 +2929,7 @@ struct InAppNotificationsSheet: View {
                                 .font(.system(size: 10, weight: .semibold))
                             Text(postTitle)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.78)
                         }
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(TotoroxTheme.mintAccent)

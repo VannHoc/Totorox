@@ -415,6 +415,7 @@ struct ForumBoardView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(TotoroxTheme.textSecondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
 
                 if let frame = post.frame {
                     TitleBadgePillView(frame: frame, compact: true, animate: true)
@@ -428,6 +429,7 @@ struct ForumBoardView: View {
                             .font(.system(size: 9, weight: .bold))
                         Text(isVietnamese ? "Ghim" : "Pinned")
                             .font(.system(size: 9.5, weight: .bold))
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(TotoroxTheme.mintAccent)
                     .padding(.horizontal, 6.5)
@@ -986,6 +988,7 @@ struct ForumPostDetailView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     if let frame = comment.frame {
                         TitleBadgePillView(frame: frame, compact: true, animate: true)
                     }
@@ -1036,6 +1039,7 @@ struct ForumPostDetailView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(TotoroxTheme.mintAccent)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.78)
                     Spacer(minLength: 0)
                     Button {
                         self.replyTarget = nil

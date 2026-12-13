@@ -53,8 +53,9 @@ struct AOVHeroCatalogCard: View {
                 Text(hero.name)
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundStyle(hasMods ? primaryText : secondaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.78)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if hasMods {
                     Text(language == .vietnamese ? "\(hero.modCount) skin" : "\(hero.modCount) mod")
@@ -93,7 +94,7 @@ struct AOVHeroCatalogCard: View {
 
     @ViewBuilder
     private var avatar: some View {
-        if let raw = hero.iconURL, let url = URL(string: raw) {
+        if let url = hero.resolvedIconURL {
             CachedRemoteImage(url: url) {
                 monogram
             }

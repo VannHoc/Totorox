@@ -240,7 +240,8 @@ private struct FolderTaskProgressBanner: View {
                     Text(title)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Spacer()
 
@@ -284,8 +285,9 @@ private struct FolderTaskProgressBanner: View {
                     Text(progress.subtitle)
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(TotoroxTheme.textSecondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, 12)
@@ -327,7 +329,9 @@ struct ContainerScanProgressBanner: View {
                     Text(language.text("scanner.scanning"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Spacer(minLength: 8)
 
@@ -1127,9 +1131,10 @@ struct FolderExplorerView: View {
                     Text(entry.displayTitle)
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
                         .minimumScaleFactor(0.82)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     if entry.isAppContainer {

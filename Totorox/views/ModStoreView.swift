@@ -195,6 +195,7 @@ struct ModStoreView: View {
     @State private var activeCustomOverrideSkin: APIService.CustomSkinCatalogItem? = nil
 
     @State private var isLoading: Bool = false
+    @State private var isSilentRefreshing: Bool = false
     @State private var errorMessage: String? = nil
     @State private var alertMessage: String? = nil
     @State private var activeShareItem: ModShareItem? = nil
@@ -222,12 +223,18 @@ struct ModStoreView: View {
         let customCounts = customCountByHero
         var heroMap: [Int: AOVHeroCatalogItem] = [:]
         var orderedHeroes: [AOVHeroCatalogItem] = []
+        var customHeroIcons: [Int: String] = [:]
+        for cSkin in customSkins {
+            if customHeroIcons[cSkin.heroID] == nil, let hIcon = cSkin.heroIconURL, !hIcon.isEmpty {
+                customHeroIcons[cSkin.heroID] = hIcon
+            }
+        }
         for hero in aovHeroes {
             let combinedCount = hero.modCount + (customCounts[hero.heroID] ?? 0)
             let updated = AOVHeroCatalogItem(
                 heroID: hero.heroID,
                 name: hero.name,
-                iconURL: hero.iconURL,
+                iconURL: hero.iconURL ?? customHeroIcons[hero.heroID],
                 modCount: combinedCount
             )
             heroMap[hero.heroID] = updated
@@ -237,8 +244,8 @@ struct ModStoreView: View {
             let fallbackName = cSkin.heroName.trimmingCharacters(in: .whitespacesAndNewlines)
             let synth = AOVHeroCatalogItem(
                 heroID: cSkin.heroID,
-                name: fallbackName.isEmpty ? "#\(cSkin.heroID)" : fallbackName,
-                iconURL: nil,
+                name: fallbackName.isEmpty ? "Hero \(cSkin.heroID)" : fallbackName,
+                iconURL: cSkin.heroIconURL ?? customHeroIcons[cSkin.heroID],
                 modCount: customCounts[cSkin.heroID] ?? 1
             )
             heroMap[cSkin.heroID] = synth
@@ -372,8 +379,12 @@ struct ModStoreView: View {
                 aovHeroFilter = .all
             }
             refreshCachedState()
-            if mods.isEmpty && !isLoading {
+            if mods.isEmpty && customSkins.isEmpty && !isLoading {
                 loadMods()
+            } else if !isLoading && !isSilentRefreshing {
+                Task {
+                    await fetchCatalogAsync(silent: true)
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: ModStoreCache.didChangeNotification)) { _ in
@@ -389,6 +400,8 @@ struct ModStoreView: View {
                 purchasedMods: purchasedMods,
                 customPurchases: customPurchases,
                 balanceVnd: license.balanceVnd,
+                realBalanceVnd: license.realBalanceVnd,
+                bonusBalanceVnd: license.bonusBalanceVnd,
                 palette: config.palette,
                 isDark: isDarkMode,
                 isBusy: isPurchasing || isDownloading,
@@ -442,6 +455,8 @@ struct ModStoreView: View {
                     customPickStepPriceVnd: skin.customPickStepPriceVnd
                 ),
                 balanceVnd: license.balanceVnd,
+                realBalanceVnd: license.realBalanceVnd,
+                bonusBalanceVnd: license.bonusBalanceVnd,
                 existingPurchases: customPurchases,
                 palette: config.palette,
                 isDark: isDarkMode,
@@ -734,6 +749,7 @@ struct ModStoreView: View {
                             Text(language.text("modstore.cart.button"))
                                 .font(.system(size: 12.5, weight: .bold))
                                 .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                             if !cartMods.isEmpty {
                                 Text("\(cartMods.count)")
                                     .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
@@ -944,6 +960,12 @@ struct ModStoreView: View {
                     }
 
                     if isAOVCatalog && !filteredCustomSkins.isEmpty {
+                        let heroIconLookup = Dictionary(
+                            filteredHeroes.compactMap { hero in
+                                hero.resolvedIconURL.map { (hero.heroID, $0) }
+                            },
+                            uniquingKeysWith: { first, _ in first }
+                        )
                         if !filteredMods.isEmpty {
                             Text(language.text("modstore.custom.section_auto"))
                                 .font(.system(size: 11.5, weight: .bold))
@@ -956,6 +978,7 @@ struct ModStoreView: View {
                             let cardEffect = SkinFrameEffect.resolve(forRaw: cSkin.frameEffect)
                             CustomSkinCatalogRow(
                                 item: cSkin,
+                                fallbackHeroIconURL: heroIconLookup[cSkin.heroID],
                                 palette: config.palette,
                                 isDark: isDarkMode,
                                 isDisabled: isDownloading || isPurchasing,
@@ -1292,10 +1315,15 @@ struct ModStoreView: View {
     }
 
     @MainActor
-    private func fetchCatalogAsync() async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
+    private func fetchCatalogAsync(silent: Bool = false) async {
+        if silent {
+            guard !isLoading, !isSilentRefreshing else { return }
+            isSilentRefreshing = true
+        } else {
+            guard !isLoading else { return }
+            isLoading = true
+            errorMessage = nil
+        }
 
         async let catalogTask = APIService.shared.fetchModCatalog(
             search: "",
@@ -1332,7 +1360,11 @@ struct ModStoreView: View {
         }
         let result = await catalogTask
 
-        isLoading = false
+        if silent {
+            isSilentRefreshing = false
+        } else {
+            isLoading = false
+        }
         switch result {
         case .success(let items):
             mods = items
@@ -1345,9 +1377,11 @@ struct ModStoreView: View {
             if Task.isCancelled || desc.contains("cancelled") || desc.contains("đã hủy") {
                 return
             }
-            errorMessage = error.localizedDescription
-            if !mods.isEmpty {
-                alertMessage = error.localizedDescription
+            if !silent {
+                errorMessage = error.localizedDescription
+                if !mods.isEmpty {
+                    alertMessage = error.localizedDescription
+                }
             }
         }
 
@@ -1406,7 +1440,7 @@ struct ModStoreView: View {
             guard let hid = item.heroID, hid > 0 else { continue }
             let cleanName = item.heroName.trimmingCharacters(in: .whitespacesAndNewlines)
             let existing = grouped[hid]
-            let resolvedName = (existing?.name.isEmpty == false) ? existing!.name : (cleanName.isEmpty ? "#\(hid)" : cleanName)
+            let resolvedName = (existing?.name.isEmpty == false) ? existing!.name : (cleanName.isEmpty ? "Hero \(hid)" : cleanName)
             let resolvedIcon = existing?.iconURL ?? item.heroIconURL
             grouped[hid] = (resolvedName, resolvedIcon, (existing?.count ?? 0) + 1)
         }
@@ -1456,7 +1490,8 @@ struct ModStoreView: View {
                 Text(language.text("modstore.tier.next_hint_fmt", remStr, next.name))
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(cardTextSecondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.horizontal, 11)
@@ -2330,13 +2365,33 @@ private struct ModStoreItemRow: View {
     }
 
     private var categoryBadgeTitle: String {
-        switch item.normalizedCategory {
+        switch item.rawCategoryKey {
         case "button":
             return language.text("modstore.category.button")
         case "bundle":
             return language.text("modstore.category.bundle")
-        default:
+        case "cam_xa":
+            return "Cam xa"
+        case "mod_map":
+            return "Mod Map"
+        case "fix_lag":
+            return "Fix Lag"
+        case "menu_cheat":
+            return "Menu Cheat"
+        case "hok_skin":
+            return "Skin HoK"
+        case "pubg_skin":
+            return "PUBG Skin"
+        case "pubg_fix_lag":
+            return "PUBG Fix Lag"
+        case "ff_skin":
+            return "FF Skin"
+        case "ff_fix_lag":
+            return "FF Fix Lag"
+        case "skin", "":
             return language.text("modstore.category.skin")
+        default:
+            return item.category.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 
@@ -2356,31 +2411,56 @@ private struct ModStoreItemRow: View {
     }
 
     @ViewBuilder
-    private var rowInformation: some View {
-        HStack(spacing: 12) {
-            avatarBadge()
+    private var rowMetadataLine: some View {
+        let verText = "v\(isAOVCatalog ? item.displayVersion : item.resourceVersion)"
+        let sizeText = ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.name)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(primaryTextColor)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-
-                if isAOVCatalog {
-                    if !item.heroName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(item.heroName)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(accentColor)
-                            .lineLimit(1)
-                    }
-                } else if let sub = heroSkinSubtitle {
-                    Text(sub)
-                        .font(.system(size: 12, weight: .medium))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                if !isAOVCatalog {
+                    Text(categoryBadgeTitle)
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(accentColor)
-                        .lineLimit(1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(accentColor.opacity(0.14))
+                        .clipShape(Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
+                Text(verText)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(secondaryTextColor)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                if item.isTotoPackage {
+                    Text("TOTO")
+                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(accentColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(accentColor.opacity(0.14), in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+
+                Text("• \(sizeText)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(secondaryTextColor)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                if !isAOVCatalog {
+                    HStack(spacing: 2) {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 10))
+                        Text("\(item.downloadCount)")
+                            .font(.system(size: 11, design: .monospaced))
+                    }
+                    .foregroundStyle(secondaryTextColor)
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if !isAOVCatalog {
                         Text(categoryBadgeTitle)
@@ -2390,11 +2470,13 @@ private struct ModStoreItemRow: View {
                             .padding(.vertical, 2)
                             .background(accentColor.opacity(0.14))
                             .clipShape(Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
                     }
 
-                    Text("v\(isAOVCatalog ? item.displayVersion : item.resourceVersion)")
+                    Text(verText)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(secondaryTextColor)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     if item.isTotoPackage {
                         Text("TOTO")
@@ -2403,11 +2485,15 @@ private struct ModStoreItemRow: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(accentColor.opacity(0.14), in: Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
                     }
+                }
 
-                    Text("• \(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))")
+                HStack(spacing: 8) {
+                    Text(sizeText)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(secondaryTextColor)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     if !isAOVCatalog {
                         HStack(spacing: 2) {
@@ -2417,9 +2503,45 @@ private struct ModStoreItemRow: View {
                                 .font(.system(size: 11, design: .monospaced))
                         }
                         .foregroundStyle(secondaryTextColor)
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 }
-                .lineLimit(1)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var rowInformation: some View {
+        HStack(spacing: 12) {
+            if isAOVCatalog || item.resolvedSkinIconURL != nil {
+                avatarBadge()
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.name)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(primaryTextColor)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+
+                if isAOVCatalog {
+                    if !item.heroName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(item.heroName)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(accentColor)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if let sub = heroSkinSubtitle {
+                    Text(sub)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(accentColor)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                rowMetadataLine
 
                 if !isAOVCatalog && isCached {
                     HStack(spacing: 4) {
@@ -2427,6 +2549,8 @@ private struct ModStoreItemRow: View {
                             .font(.system(size: 10, weight: .semibold))
                         Text(language.text("modstore.cached_badge"))
                             .font(.system(size: 10.5, weight: .semibold))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(accentColor)
                 }
@@ -2454,6 +2578,7 @@ private struct ModStoreItemRow: View {
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(accentColor)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
 
                     if item.isTotoPackage {
@@ -2728,8 +2853,7 @@ private struct ModStoreItemRow: View {
                 .fill(accentColor.opacity(0.15))
                 .frame(width: size, height: size)
 
-            if let iconString = item.effectiveSkinIconURL,
-            let iconURL = URL(string: iconString) {
+            if let iconURL = item.resolvedSkinIconURL {
                 CachedRemoteImage(url: iconURL) {
                     fallbackAvatar(info: info)
                 }
@@ -2757,13 +2881,6 @@ private struct ModStoreItemRow: View {
                 Text(info.initial)
                     .font(.system(size: item.heroID != nil ? 16 : 19, weight: .bold, design: .rounded))
                     .foregroundStyle(accentColor)
-            }
-
-            if !isAOVCatalog, let hid = item.heroID {
-                Text("#\(hid)")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(secondaryTextColor)
-                    .lineLimit(1)
             }
         }
     }
@@ -3363,6 +3480,8 @@ private struct AOVModCartSheet: View {
     let purchasedMods: [ModCatalogItem]
     let customPurchases: [APIService.CustomSkinPurchaseItem]
     let balanceVnd: Int
+    var realBalanceVnd: Int = 0
+    var bonusBalanceVnd: Int = 0
     let palette: CatalogScreenPalette
     let isDark: Bool
     let isBusy: Bool
@@ -3402,9 +3521,22 @@ private struct AOVModCartSheet: View {
                             .font(.system(size: 12.5, weight: .bold))
                             .foregroundStyle(TotoroxTheme.textSecondary)
                         Spacer()
-                        Text(TotoroxCurrency.formatVND(balanceVnd))
-                            .font(.system(size: 14, weight: .heavy, design: .monospaced))
-                            .foregroundStyle(accentColor)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(TotoroxCurrency.formatVND(balanceVnd))
+                                .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(accentColor)
+                            if bonusBalanceVnd > 0 {
+                                Text(
+                                    language.text(
+                                        "account.wallet_breakdown_fmt",
+                                        TotoroxCurrency.formatVND(realBalanceVnd),
+                                        TotoroxCurrency.formatVND(bonusBalanceVnd)
+                                    )
+                                )
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(Color.orange)
+                            }
+                        }
                     }
 
                     HStack(alignment: .top, spacing: 8) {
@@ -3668,7 +3800,8 @@ private struct AOVModCartSheet: View {
                                             Text(cItem.targetSummary)
                                                 .font(.system(size: 11, weight: .semibold))
                                                 .foregroundStyle(TotoroxTheme.textSecondary)
-                                                .lineLimit(1)
+                                                .lineLimit(2)
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
                                     }
 
@@ -3836,6 +3969,7 @@ private struct CustomSkinCatalogRow: View {
     @Environment(\.appLanguage) private var language
 
     let item: APIService.CustomSkinCatalogItem
+    var fallbackHeroIconURL: URL? = nil
     let palette: CatalogScreenPalette
     let isDark: Bool
     let isDisabled: Bool
@@ -3857,9 +3991,19 @@ private struct CustomSkinCatalogRow: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(accentColor.opacity(0.16))
                     .frame(width: 64, height: 64)
-                Text(initialLetter)
-                    .font(.system(size: 23, weight: .bold, design: .rounded))
-                    .foregroundStyle(accentColor)
+                if let iconURL = item.resolvedIconURL ?? fallbackHeroIconURL {
+                    CachedRemoteImage(url: iconURL) {
+                        Text(initialLetter)
+                            .font(.system(size: 23, weight: .bold, design: .rounded))
+                            .foregroundStyle(accentColor)
+                    }
+                    .frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else {
+                    Text(initialLetter)
+                        .font(.system(size: 23, weight: .bold, design: .rounded))
+                        .foregroundStyle(accentColor)
+                }
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -3871,6 +4015,7 @@ private struct CustomSkinCatalogRow: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(primaryTextColor)
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 6) {
                     if !item.heroName.isEmpty {
@@ -3878,6 +4023,7 @@ private struct CustomSkinCatalogRow: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(accentColor)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
 
                     Text(language.text("modstore.custom.badge"))
@@ -3886,6 +4032,7 @@ private struct CustomSkinCatalogRow: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(accentColor.opacity(0.14), in: Capsule())
+                        .fixedSize(horizontal: true, vertical: false)
 
                     if frameEffect != .standard {
                         Text(frameEffect.rawValue.uppercased())
@@ -3897,6 +4044,7 @@ private struct CustomSkinCatalogRow: View {
                                 (frameEffect == .tierEVO ? Color.red : accentColor).opacity(0.14),
                                 in: Capsule()
                             )
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
 
@@ -3907,6 +4055,8 @@ private struct CustomSkinCatalogRow: View {
                                 .font(.system(size: 9.5, weight: .bold))
                             Text(language.text(frameEffect == .tierEVO ? "modstore.tier.evo_badge" : "modstore.tier.3s_badge"))
                                 .font(.system(size: 10.5, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
@@ -3917,6 +4067,7 @@ private struct CustomSkinCatalogRow: View {
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                             .foregroundStyle(secondaryTextColor)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
 
                     Spacer(minLength: 4)
@@ -3962,6 +4113,8 @@ private struct CustomSkinOverrideSheet: View {
     let targetSkins: [APIService.HeroTargetSkinOption]
     let pricing: APIService.CustomSkinPricing
     let balanceVnd: Int
+    var realBalanceVnd: Int = 0
+    var bonusBalanceVnd: Int = 0
     let existingPurchases: [APIService.CustomSkinPurchaseItem]
     let palette: CatalogScreenPalette
     let isDark: Bool
@@ -3981,7 +4134,21 @@ private struct CustomSkinOverrideSheet: View {
     @State private var buildTask: Task<Void, Never>? = nil
 
     private var accentColor: Color { palette.accent(isDark: isDark) }
+    private static func isPlaceholderTargetName(_ name: String) -> Bool {
+        let low = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if low.isEmpty { return true }
+        if low == "ex" || low.contains("[ex]") || low.contains("[dnt]") { return true }
+        if low.allSatisfy(\.isNumber) { return true }
+        return false
+    }
+
     private var selectableTargets: [APIService.HeroTargetSkinOption] {
+        let namedOnly = targetSkins.filter {
+            $0.skinID != skin.skinID && ($0.isDefault || !Self.isPlaceholderTargetName($0.skinName))
+        }
+        if !namedOnly.isEmpty {
+            return namedOnly
+        }
         let nonSelf = targetSkins.filter { $0.skinID != skin.skinID }
         return nonSelf.isEmpty ? targetSkins : nonSelf
     }
@@ -4011,14 +4178,36 @@ private struct CustomSkinOverrideSheet: View {
                 // Header: Skin nguồn + Số dư ví
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(accentColor.opacity(0.14))
+                                .frame(width: 44, height: 44)
+                            if let iconURL = skin.resolvedIconURL {
+                                CachedRemoteImage(url: iconURL) {
+                                    Text(String(skin.skinName.prefix(1)).uppercased())
+                                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                                        .foregroundStyle(accentColor)
+                                }
+                                .frame(width: 44, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            } else {
+                                Text(String(skin.skinName.prefix(1)).uppercased())
+                                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                                    .foregroundStyle(accentColor)
+                            }
+                        }
+
                         VStack(alignment: .leading, spacing: 3) {
                             Text(skin.skinName)
                                 .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textPrimary)
                                 .lineLimit(2)
-                            Text("\(skin.heroName) • #\(skin.skinID)")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(accentColor)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if !skin.heroName.isEmpty {
+                                Text(skin.heroName)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(accentColor)
+                            }
                         }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 2) {
@@ -4028,6 +4217,11 @@ private struct CustomSkinOverrideSheet: View {
                             Text(TotoroxCurrency.formatVND(balanceVnd))
                                 .font(.system(size: 13.5, weight: .heavy, design: .monospaced))
                                 .foregroundStyle(accentColor)
+                            if bonusBalanceVnd > 0 {
+                                Text(language.text("account.promo_balance_inline_fmt", TotoroxCurrency.formatVND(bonusBalanceVnd)))
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(Color.orange)
+                            }
                         }
                     }
 
@@ -4083,20 +4277,42 @@ private struct CustomSkinOverrideSheet: View {
                                     .foregroundStyle(TotoroxTheme.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
 
-                                HStack(spacing: 8) {
-                                    Text("\(language.text("modstore.custom.entry_fee_label")): \(TotoroxCurrency.formatVND(pricing.customPickBasePriceVnd))")
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(TotoroxTheme.textPrimary)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(accentColor.opacity(0.12), in: Capsule())
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 8) {
+                                        Text("\(language.text("modstore.custom.entry_fee_label")): \(TotoroxCurrency.formatVND(pricing.customPickBasePriceVnd))")
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(TotoroxTheme.textPrimary)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(accentColor.opacity(0.12), in: Capsule())
+                                            .fixedSize(horizontal: true, vertical: false)
 
-                                    Text(language.text("modstore.custom.step_fee_fmt", TotoroxCurrency.formatVND(pricing.customPickStepPriceVnd)))
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(accentColor)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(accentColor.opacity(0.12), in: Capsule())
+                                        Text(language.text("modstore.custom.step_fee_fmt", TotoroxCurrency.formatVND(pricing.customPickStepPriceVnd)))
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(accentColor)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(accentColor.opacity(0.12), in: Capsule())
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("\(language.text("modstore.custom.entry_fee_label")): \(TotoroxCurrency.formatVND(pricing.customPickBasePriceVnd))")
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(TotoroxTheme.textPrimary)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(accentColor.opacity(0.12), in: Capsule())
+                                            .fixedSize(horizontal: true, vertical: false)
+
+                                        Text(language.text("modstore.custom.step_fee_fmt", TotoroxCurrency.formatVND(pricing.customPickStepPriceVnd)))
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundStyle(accentColor)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(accentColor.opacity(0.12), in: Capsule())
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
                                 }
 
                                 Text(language.text("modstore.custom.selected_count_fmt", Int64(selectedTargetIDs.count)))
@@ -4114,16 +4330,23 @@ private struct CustomSkinOverrideSheet: View {
                                                     .font(.system(size: 19, weight: .semibold))
                                                     .foregroundStyle(isChecked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
 
-                                                VStack(alignment: .leading, spacing: 2) {
-                                                    Text(target.skinName)
-                                                        .font(.system(size: 13.5, weight: .bold))
-                                                        .foregroundStyle(TotoroxTheme.textPrimary)
-                                                        .lineLimit(1)
-                                                    Text("#\(target.skinID)")
-                                                        .font(.system(size: 11, design: .monospaced))
-                                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                                if let targetIconURL = target.resolvedIconURL ?? skin.resolvedHeroIconURL {
+                                                    CachedRemoteImage(url: targetIconURL) {
+                                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                            .fill(accentColor.opacity(0.12))
+                                                    }
+                                                    .frame(width: 34, height: 34)
+                                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                                 }
-                                                Spacer()
+
+                                                Text(target.skinName)
+                                                    .font(.system(size: 13.5, weight: .bold))
+                                                    .foregroundStyle(TotoroxTheme.textPrimary)
+                                                    .lineLimit(2)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                                    .multilineTextAlignment(.leading)
+
+                                                Spacer(minLength: 4)
                                                 if target.isDefault {
                                                     Text(language.text("modstore.custom.default_slot_tag"))
                                                         .font(.system(size: 10, weight: .bold))
@@ -4131,6 +4354,7 @@ private struct CustomSkinOverrideSheet: View {
                                                         .padding(.horizontal, 7)
                                                         .padding(.vertical, 3)
                                                         .background(accentColor.opacity(0.14), in: Capsule())
+                                                        .fixedSize(horizontal: true, vertical: false)
                                                 }
                                             }
                                             .padding(.horizontal, 12)
@@ -4183,6 +4407,7 @@ private struct CustomSkinOverrideSheet: View {
                         }
                     }
                     .padding(.horizontal, 16)
+                    .padding(.top, 2)
                     .padding(.bottom, 8)
                 }
 

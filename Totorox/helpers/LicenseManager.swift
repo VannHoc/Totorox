@@ -261,7 +261,15 @@ final class LicenseManager: ObservableObject {
     }
 
     var balanceVnd: Int {
-        currentUser?.balanceVnd ?? 0
+        currentUser?.resolvedBalanceVnd ?? 0
+    }
+
+    var bonusBalanceVnd: Int {
+        currentUser?.resolvedBonusBalanceVnd ?? 0
+    }
+
+    var realBalanceVnd: Int {
+        currentUser?.resolvedRealBalanceVnd ?? 0
     }
 
     var membershipTier: MembershipTierSummary? {

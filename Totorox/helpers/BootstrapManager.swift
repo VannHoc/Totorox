@@ -9,11 +9,17 @@ struct StorePlanOption: Decodable, Equatable, Sendable, Identifiable {
     let days: Int
     let maxUses: Int
     let amountVnd: Int
+    var bonusVnd: Int? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, days
         case maxUses = "max_uses"
         case amountVnd = "amount_vnd"
+        case bonusVnd = "bonus_vnd"
+    }
+
+    var resolvedBonusVnd: Int {
+        max(0, bonusVnd ?? 0)
     }
 
     static let fallbackDefault = StorePlanOption(
@@ -21,7 +27,8 @@ struct StorePlanOption: Decodable, Equatable, Sendable, Identifiable {
         name: "Gói 30 Ngày",
         days: 30,
         maxUses: 250,
-        amountVnd: 15000
+        amountVnd: 15000,
+        bonusVnd: 5000
     )
 }
 

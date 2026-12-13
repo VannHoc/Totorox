@@ -1064,8 +1064,8 @@ struct OverwriteFileView: View {
                                 Text("\(session.appName) • \(session.targetSubfolder.isEmpty ? "Container" : session.targetSubfolder) • \(Self.formatHistoryDate(session.createdAt))")
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(TotoroxTheme.textSecondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
 
                                 let backupText = ByteCountFormatter.string(fromByteCount: session.totalBackupBytes, countStyle: .file)
                                 Text(language.text(
@@ -1077,7 +1077,8 @@ struct OverwriteFileView: View {
                                 ))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(TotoroxTheme.textSecondary)
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1523,8 +1524,8 @@ struct OverwriteFileView: View {
                                                 Text(folder.title)
                                                     .font(.system(size: 14.5, weight: .bold))
                                                     .foregroundStyle(TotoroxTheme.textPrimary)
-                                                    .lineLimit(1)
-                                                    .truncationMode(.tail)
+                                                    .lineLimit(2)
+                                                    .fixedSize(horizontal: false, vertical: true)
 
                                                 HStack(spacing: 4) {
                                                     Text(language.text("folders.folder_type"))
@@ -1599,6 +1600,7 @@ struct OverwriteFileView: View {
                             Text(shortFolderTitle)
                                 .font(.system(size: 15, weight: .bold))
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.76)
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)

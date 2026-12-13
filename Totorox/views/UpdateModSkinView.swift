@@ -154,8 +154,9 @@ struct UpdateModSkinView: View {
             Text(language.text("catalog.sub.update_mod"))
                 .font(.system(size: 17.5, weight: .bold))
                 .foregroundStyle(TotoroxTheme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .lineLimit(2)
+                .minimumScaleFactor(0.82)
+                .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: 6)
 
@@ -202,7 +203,8 @@ struct UpdateModSkinView: View {
                             )
                             .font(.system(size: 12))
                             .foregroundStyle(TotoroxTheme.textSecondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         }
 
                         Spacer(minLength: 4)
@@ -594,7 +596,9 @@ struct UpdateModSkinView: View {
                     Text("\(output.fileName) • \(output.formattedSize) • v\(output.targetGameVersion)")
                         .font(.system(size: 12))
                         .foregroundStyle(TotoroxTheme.textSecondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 0)
@@ -613,6 +617,7 @@ struct UpdateModSkinView: View {
                         Text(language.text("modupdater.result.overwrite_now"))
                             .font(.system(size: 13, weight: .bold))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)

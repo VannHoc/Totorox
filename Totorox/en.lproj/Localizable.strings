@@ -181,7 +181,14 @@
 "account.insufficient_balance_msg_fmt" = "To purchase %@ (%@), your wallet needs %@ more (current balance: %@).\nYou can top up via Web Store (VietQR PayOS, minimum 20,000đ).";
 "account.topup_web_button" = "Top Up on Web";
 "account.plan_purchase_success_title" = "Plan Activated";
+"account.real_wallet_balance_label" = "Top-Up Balance";
+"account.promo_balance_label" = "Bonus Balance (Skins Only)";
+"account.promo_balance_inline_fmt" = "🎁 Bonus (skins only): %@";
+"account.wallet_breakdown_fmt" = "Top-up: %@ • Bonus (skin): %@";
+"feature.unlock.promo_only_note_fmt" = "You have %@ in bonus credit (for Skins only, cannot unlock features).";
 "account.plan_purchase_success_fmt" = "Added +%lld days for %@ (paid %@ from wallet).";
+"account.plan_bonus_short_fmt" = "+ Bonus %@ wallet gift";
+"account.plan_bonus_line_fmt" = "🎁 Bonus +%@ credited to your wallet.";
 "account.plan_purchase_failed_title" = "Purchase Failed";
 "account.no_plan" = "No plan";
 "account.plan_expired" = "Expired";
@@ -591,7 +598,7 @@
 "modstore.header.subtitle" = "Download verified skin, button, and broadcast mod packs directly inside Totorox and send them straight to Overwrite or Merge.";
 "modstore.badge.total_mods" = "%lld mods";
 "modstore.badge.cached_count" = "%lld saved";
-"modstore.search.placeholder" = "Search hero, skin name, #ID...";
+"modstore.search.placeholder" = "Search hero or skin name...";
 "modstore.search.clear" = "Clear search";
 "modstore.hero.no_mods" = "No mods yet";
 "modstore.filter.all" = "All";

@@ -181,6 +181,18 @@ final class APIService {
         return d
     }()
 
+    static func resolveMediaURL(_ raw: String?) -> URL? {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("/") {
+            return URL(string: trimmed, relativeTo: shared.baseURL)?.absoluteURL
+        }
+        if let direct = URL(string: trimmed), direct.scheme != nil {
+            return direct
+        }
+        return URL(string: trimmed, relativeTo: shared.baseURL)?.absoluteURL
+    }
+
     /// - Parameter baseURL: `nil` luôn trỏ cố định về `https://api.totorox.io.vn`.
     init(baseURL: URL? = nil, session: URLSession = APIService.defaultSession) {
         if baseURL == nil {
@@ -2324,6 +2336,8 @@ struct UserProfile: Codable, Equatable, Sendable {
     let isBanned: Bool?
     let totalTopupVnd: Int?
     let balanceVnd: Int?
+    var realBalanceVnd: Int? = nil
+    var bonusBalanceVnd: Int? = nil
     let unlockedFeatures: [String]?
     let leaderboardAnonymous: Bool?
     let equippedFrameId: Int?
@@ -2354,6 +2368,8 @@ struct UserProfile: Codable, Equatable, Sendable {
         isBanned: Bool?,
         totalTopupVnd: Int? = nil,
         balanceVnd: Int? = nil,
+        realBalanceVnd: Int? = nil,
+        bonusBalanceVnd: Int? = nil,
         unlockedFeatures: [String]? = nil,
         leaderboardAnonymous: Bool? = nil,
         equippedFrameId: Int? = nil,
@@ -2383,6 +2399,8 @@ struct UserProfile: Codable, Equatable, Sendable {
         self.isBanned = isBanned
         self.totalTopupVnd = totalTopupVnd
         self.balanceVnd = balanceVnd
+        self.realBalanceVnd = realBalanceVnd
+        self.bonusBalanceVnd = bonusBalanceVnd
         self.unlockedFeatures = unlockedFeatures
         self.leaderboardAnonymous = leaderboardAnonymous
         self.equippedFrameId = equippedFrameId
@@ -2411,6 +2429,8 @@ struct UserProfile: Codable, Equatable, Sendable {
         case isBanned = "is_banned"
         case totalTopupVnd = "total_topup_vnd"
         case balanceVnd = "balance_vnd"
+        case realBalanceVnd = "real_balance_vnd"
+        case bonusBalanceVnd = "bonus_balance_vnd"
         case unlockedFeatures = "unlocked_features"
         case leaderboardAnonymous = "leaderboard_anonymous"
         case equippedFrameId = "equipped_frame_id"
@@ -2457,6 +2477,21 @@ struct UserProfile: Codable, Equatable, Sendable {
         hasActivePlan && (maxUses == -1 || remainingUses == -1)
     }
 
+    var resolvedBalanceVnd: Int {
+        max(0, balanceVnd ?? 0)
+    }
+
+    var resolvedBonusBalanceVnd: Int {
+        max(0, min(resolvedBalanceVnd, bonusBalanceVnd ?? 0))
+    }
+
+    var resolvedRealBalanceVnd: Int {
+        if let realBalanceVnd {
+            return max(0, realBalanceVnd)
+        }
+        return max(0, resolvedBalanceVnd - resolvedBonusBalanceVnd)
+    }
+
     func withVerifiedUDID(_ verifiedUDID: String) -> UserProfile {
         UserProfile(
             id: id,
@@ -2474,6 +2509,8 @@ struct UserProfile: Codable, Equatable, Sendable {
             isBanned: isBanned,
             totalTopupVnd: totalTopupVnd,
             balanceVnd: balanceVnd,
+            realBalanceVnd: realBalanceVnd,
+            bonusBalanceVnd: bonusBalanceVnd,
             unlockedFeatures: unlockedFeatures,
             leaderboardAnonymous: leaderboardAnonymous,
             equippedFrameId: equippedFrameId,
@@ -2647,6 +2684,7 @@ struct PurchasePlanResponse: Decodable, Equatable, Sendable {
     let packageId: String
     let packageName: String
     let paidVnd: Int
+    var bonusVnd: Int? = nil
     let daysAdded: Int
 
     private enum CodingKeys: String, CodingKey {
@@ -2654,6 +2692,7 @@ struct PurchasePlanResponse: Decodable, Equatable, Sendable {
         case packageId = "package_id"
         case packageName = "package_name"
         case paidVnd = "paid_vnd"
+        case bonusVnd = "bonus_vnd"
         case daysAdded = "days_added"
     }
 }
@@ -2955,6 +2994,10 @@ struct AOVHeroCatalogItem: Identifiable, Codable, Equatable, Sendable {
 
     var id: Int { heroID }
 
+    var resolvedIconURL: URL? {
+        APIService.resolveMediaURL(iconURL)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case heroID = "hero_id"
         case name
@@ -3049,6 +3092,14 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     var effectiveSkinIconURL: String? {
         let primary = skinIconURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return primary.isEmpty ? nil : primary
+    }
+
+    var resolvedSkinIconURL: URL? {
+        APIService.resolveMediaURL(effectiveSkinIconURL)
+    }
+
+    var rawCategoryKey: String {
+        category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     var normalizedCategory: String {
@@ -4502,13 +4553,19 @@ extension APIService {
         let skinID: Int
         let skinName: String
         let isDefault: Bool
+        let iconURL: String?
 
         var id: Int { skinID }
+
+        var resolvedIconURL: URL? {
+            APIService.resolveMediaURL(iconURL)
+        }
 
         private enum CodingKeys: String, CodingKey {
             case skinID = "skin_id"
             case skinName = "skin_name"
             case isDefault = "is_default"
+            case iconURL = "icon_url"
         }
     }
 
@@ -4547,6 +4604,8 @@ extension APIService {
         let heroName: String
         let skinName: String
         let frameEffect: String
+        let skinIconURL: String?
+        let heroIconURL: String?
         let requires3sTier: Bool
         let isLockedByTier: Bool
         let requiredTopupVnd: Int?
@@ -4560,12 +4619,32 @@ extension APIService {
             isLockedByTier
         }
 
+        var effectiveIconURL: String? {
+            if let s = skinIconURL?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                return s
+            }
+            if let h = heroIconURL?.trimmingCharacters(in: .whitespacesAndNewlines), !h.isEmpty {
+                return h
+            }
+            return nil
+        }
+
+        var resolvedIconURL: URL? {
+            APIService.resolveMediaURL(skinIconURL) ?? APIService.resolveMediaURL(heroIconURL)
+        }
+
+        var resolvedHeroIconURL: URL? {
+            APIService.resolveMediaURL(heroIconURL)
+        }
+
         private enum CodingKeys: String, CodingKey {
             case skinID = "skin_id"
             case heroID = "hero_id"
             case heroName = "hero_name"
             case skinName = "skin_name"
             case frameEffect = "frame_effect"
+            case skinIconURL = "skin_icon_url"
+            case heroIconURL = "hero_icon_url"
             case requires3sTier = "requires_3s_tier"
             case isLockedByTier = "is_locked_by_tier"
             case requiredTopupVnd = "required_topup_vnd"

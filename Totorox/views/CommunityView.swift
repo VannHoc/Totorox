@@ -258,12 +258,12 @@ struct CommunityView: View {
         .tint(TotoroxTheme.mintAccent)
         .sheet(isPresented: $showAvatarSheet) {
             customAvatarSheet
-                .presentationDetents([.medium])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(item: $previewingFrame) { frame in
             framePreviewSheet(for: frame)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .onChange(of: selectedAvatarPhoto) { newItem in
@@ -565,6 +565,7 @@ struct CommunityView: View {
                             .font(.system(size: 15, weight: .bold, design: .rounded))
                             .foregroundStyle(TotoroxTheme.textPrimary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         if let frame = me.frame {
                             TitleBadgePillView(frame: frame, compact: true, animate: true)
                         }
@@ -751,6 +752,7 @@ struct CommunityView: View {
                         .font(.system(size: rowTitleSize, weight: .semibold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     if let frame = entry.frame {
                         TitleBadgePillView(frame: frame, compact: true, animate: true)
                     }
@@ -1042,7 +1044,7 @@ struct CommunityView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(TotoroxTheme.textSecondary)
                             .multilineTextAlignment(.leading)
-                            .lineLimit(2)
+                            .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
