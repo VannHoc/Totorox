@@ -224,7 +224,7 @@ struct ForumBoardView: View {
                 .padding(.bottom, 8)
 
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(spacing: 10) {
+                LazyVStack(spacing: 14) {
                     if vm.isLoading && vm.posts.isEmpty {
                         statusState(icon: nil, message: nil, loading: true)
                             .padding(.top, 52)
@@ -522,18 +522,44 @@ struct ForumBoardView: View {
             .padding(.vertical, 11)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(TotoroxTheme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(
+            isDark
+                ? Color(red: 0.125, green: 0.145, blue: 0.155)
+                : Color.white
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .overlay(alignment: .leading) {
+            if post.isPinned {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(TotoroxTheme.mintAccent)
+                    .frame(width: 4)
+                    .padding(.vertical, 12)
+                    .padding(.leading, 3)
+            }
+        }
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
                 .strokeBorder(
                     post.isPinned
-                        ? TotoroxTheme.mintAccent.opacity(isDark ? 0.45 : 0.30)
-                        : TotoroxTheme.cardBorderColor,
-                    lineWidth: post.isPinned ? 1.1 : 0.8
+                        ? TotoroxTheme.mintAccent.opacity(isDark ? 0.68 : 0.55)
+                        : (isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.11)),
+                    lineWidth: post.isPinned ? 1.4 : 1.0
                 )
         )
-        .shadow(color: TotoroxTheme.shadowColor, radius: 5, x: 0, y: 2)
+        .shadow(
+            color: post.isPinned
+                ? TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.12)
+                : Color.black.opacity(isDark ? 0.36 : 0.08),
+            radius: 10,
+            x: 0,
+            y: 4
+        )
+        .shadow(
+            color: Color.black.opacity(isDark ? 0.18 : 0.04),
+            radius: 2,
+            x: 0,
+            y: 1
+        )
     }
 
     @ViewBuilder
