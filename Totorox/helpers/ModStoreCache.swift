@@ -99,7 +99,22 @@ final class ModStoreCache: @unchecked Sendable {
         for item: ModCatalogItem,
         trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys
     ) throws {
-        if item.isTotoPackage || temporaryURL.pathExtension.lowercased() == "toto" {
+        try validateDownloadedArchive(
+            at: temporaryURL,
+            isToto: item.isTotoPackage || temporaryURL.pathExtension.lowercased() == "toto",
+            expectedSHA256: item.sha256,
+            trustedPublicKeys: trustedPublicKeys
+        )
+    }
+
+    /// Shared archive validator for both Kho Mod packages and on-demand custom skin ZIPs.
+    func validateDownloadedArchive(
+        at temporaryURL: URL,
+        isToto: Bool,
+        expectedSHA256: String,
+        trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys
+    ) throws {
+        if isToto || temporaryURL.pathExtension.lowercased() == "toto" {
             guard Self.hasValidTotoSignature(at: temporaryURL, trustedPublicKeys: trustedPublicKeys) else {
                 throw ModStoreCacheError.invalidTotoArchive
             }
@@ -109,7 +124,7 @@ final class ModStoreCache: @unchecked Sendable {
             }
         }
 
-        let cleanExpectedHash = item.sha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let cleanExpectedHash = expectedSHA256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if cleanExpectedHash.count == 64 {
             guard let actualHash = Self.sha256Hex(forFileAt: temporaryURL),
                   actualHash == cleanExpectedHash else {

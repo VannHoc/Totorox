@@ -925,3 +925,29 @@
 "notifications.filter.system" = "System";
 "notifications.filter.forum" = "Forum";
 "notifications.badge.system" = "System";
+
+/* --- On-Demand Custom Skin Override & EVO Frame --- */
+"modstore.tier.evo_badge" = "3S / EVO Tier";
+"modstore.custom.badge" = "Custom";
+"modstore.custom.mode_all" = "Override All";
+"modstore.custom.mode_pick" = "Custom Pick";
+"modstore.custom.sheet_title" = "Skin Override Options";
+"modstore.custom.mode_all_desc" = "Override this skin across all other skins for %@.";
+"modstore.custom.mode_pick_desc" = "Pick destination skins to override. Price = Entry fee + picked skins × step fee.";
+"modstore.custom.entry_fee_label" = "Entry Fee";
+"modstore.custom.step_fee_fmt" = "+%@/skin picked";
+"modstore.custom.selected_count_fmt" = "%lld destination skins selected";
+"modstore.custom.default_slot_tag" = "Default";
+"modstore.custom.total_label" = "Total Price";
+"modstore.custom.already_owned_note" = "This exact setup is active in your 3-day History — open at 0đ.";
+"modstore.custom.open_from_history" = "Open in History (0đ)";
+"modstore.custom.confirm_build_fmt" = "Build Mod (%@)";
+"modstore.custom.confirm_build_free" = "Build Mod (Free)";
+"modstore.custom.building_status" = "Building mod package on server...";
+"modstore.custom.no_charge_note" = "Your wallet is only charged once the ZIP build succeeds 100%.";
+"modstore.custom.pick_empty_error" = "Please select at least 1 destination skin.";
+"modstore.custom.section_kho" = "Mod Store (Manual & EVO)";
+"modstore.custom.section_auto" = "Custom Skin Overrides";
+"modstore.custom.from_fmt" = "From: %@";
+"modstore.custom.timeout_error" = "Server build timed out. If it finished, please check your History tab.";
+"modstore.custom.free_price" = "Free";

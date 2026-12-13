@@ -925,3 +925,29 @@
 "notifications.filter.system" = "Hệ thống";
 "notifications.filter.forum" = "Diễn đàn";
 "notifications.badge.system" = "Hệ thống";
+
+/* --- Tự tạo Mod Skin theo yêu cầu & Khung EVO --- */
+"modstore.tier.evo_badge" = "Cần cấp 3S / EVO";
+"modstore.custom.badge" = "Tự tạo";
+"modstore.custom.mode_all" = "Mod tất cả";
+"modstore.custom.mode_pick" = "Mod tự chọn";
+"modstore.custom.sheet_title" = "Tùy chọn đè Skin";
+"modstore.custom.mode_all_desc" = "Đè skin này lên toàn bộ các trang phục khác của %@.";
+"modstore.custom.mode_pick_desc" = "Chọn các trang phục muốn đè. Giá = Vé vào cổng + số lượng skin × giá lũy tiến.";
+"modstore.custom.entry_fee_label" = "Vé vào cổng";
+"modstore.custom.step_fee_fmt" = "+%@/skin đã chọn";
+"modstore.custom.selected_count_fmt" = "Đã chọn %lld trang phục đích";
+"modstore.custom.default_slot_tag" = "Mặc định";
+"modstore.custom.total_label" = "Tổng thanh toán";
+"modstore.custom.already_owned_note" = "Cấu hình này đang còn hạn lưu 3 ngày trong Lịch sử — mở lại 0đ.";
+"modstore.custom.open_from_history" = "Mở trong Lịch sử (0đ)";
+"modstore.custom.confirm_build_fmt" = "Tạo gói Mod (%@)";
+"modstore.custom.confirm_build_free" = "Tạo gói Mod (0đ)";
+"modstore.custom.building_status" = "Đang build gói mod trên máy chủ...";
+"modstore.custom.no_charge_note" = "Chỉ trừ tiền ví sau khi máy chủ tạo tệp ZIP thành công 100%.";
+"modstore.custom.pick_empty_error" = "Vui lòng chọn ít nhất 1 trang phục đích.";
+"modstore.custom.section_kho" = "Kho Mod (Thủ công & EVO)";
+"modstore.custom.section_auto" = "Tự tạo đè Skin";
+"modstore.custom.from_fmt" = "Từ: %@";
+"modstore.custom.timeout_error" = "Máy chủ xử lý quá lâu. Nếu gói đã xong, vui lòng kiểm tra lại trong Lịch sử.";
+"modstore.custom.free_price" = "Miễn phí";

@@ -1217,6 +1217,223 @@ final class APIServiceLicenseTests: XCTestCase {
             XCTFail("Unlock phải thành công: \(err.localizedDescription)")
         }
     }
+
+    func testMembershipTierDecodesCustomSkinPricesAndLegacyFallback() throws {
+        let legacyJSON = #"""
+        {
+          "tier_id": 1,
+          "tier_name": "VIP 3S",
+          "badge_color": "#f59e0b",
+          "total_topup_vnd": 30000,
+          "min_topup_vnd": 30000,
+          "mod_price_vnd": 300,
+          "allow_3s_skins": true,
+          "min_3s_topup_vnd": 30000,
+          "next_tier": {
+            "id": 2,
+            "name": "SVIP",
+            "min_topup_vnd": 50000,
+            "mod_price_vnd": 100,
+            "allow_3s_skins": true,
+            "remaining_topup_vnd": 20000
+          }
+        }
+        """#
+        let legacy = try JSONDecoder().decode(MembershipTierSummary.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(legacy.tierName, "VIP 3S")
+        XCTAssertNil(legacy.modAllPriceVnd)
+        XCTAssertNil(legacy.nextTier?.customPickBasePriceVnd)
+
+        let fullJSON = #"""
+        {
+          "tier_id": 1,
+          "tier_name": "VIP 3S",
+          "badge_color": "#f59e0b",
+          "total_topup_vnd": 30000,
+          "min_topup_vnd": 30000,
+          "mod_price_vnd": 500,
+          "mod_all_price_vnd": 500,
+          "custom_pick_base_price_vnd": 300,
+          "custom_pick_step_price_vnd": 100,
+          "allow_3s_skins": true,
+          "min_3s_topup_vnd": 30000,
+          "next_tier": {
+            "id": 2,
+            "name": "SVIP",
+            "min_topup_vnd": 50000,
+            "mod_price_vnd": 300,
+            "mod_all_price_vnd": 300,
+            "custom_pick_base_price_vnd": 200,
+            "custom_pick_step_price_vnd": 50,
+            "allow_3s_skins": true,
+            "remaining_topup_vnd": 20000
+          }
+        }
+        """#
+        let full = try JSONDecoder().decode(MembershipTierSummary.self, from: Data(fullJSON.utf8))
+        XCTAssertEqual(full.modAllPriceVnd, 500)
+        XCTAssertEqual(full.customPickBasePriceVnd, 300)
+        XCTAssertEqual(full.customPickStepPriceVnd, 100)
+        XCTAssertEqual(full.nextTier?.modAllPriceVnd, 300)
+        XCTAssertEqual(full.nextTier?.customPickBasePriceVnd, 200)
+        XCTAssertEqual(full.nextTier?.customPickStepPriceVnd, 50)
+    }
+
+    func testCustomSkinCatalogOrderJobAndPurchasesFlow() async {
+        let session = StubURLProtocol.makeSession(statusCode: 200, body: "{}")
+        StubURLProtocol.handler = { req in
+            switch req.url?.path {
+            case "/api/v1/custom-skins":
+                return StubURLProtocol.Stub(
+                    statusCode: 200,
+                    body: #"""
+                    {
+                      "ok": true,
+                      "custom_skins": [
+                        {
+                          "skin_id": 15009,
+                          "hero_id": 150,
+                          "hero_name": "Nakroth",
+                          "skin_name": "Thứ Nguyên Vệ Thần",
+                          "frame_effect": "evo",
+                          "requires_3s_tier": true,
+                          "is_locked_by_tier": false,
+                          "required_topup_vnd": null,
+                          "mod_all_price_vnd": 500,
+                          "custom_pick_base_price_vnd": 300,
+                          "custom_pick_step_price_vnd": 100
+                        }
+                      ],
+                      "hero_target_skins": {
+                        "150": [
+                          {"skin_id": 15000, "skin_name": "Mặc định", "is_default": true},
+                          {"skin_id": 15001, "skin_name": "Bboy Công Nghệ", "is_default": false}
+                        ]
+                      },
+                      "pricing": {
+                        "mod_all_price_vnd": 500,
+                        "custom_pick_base_price_vnd": 300,
+                        "custom_pick_step_price_vnd": 100
+                      },
+                      "resources": {"has_active": true, "game_version": "1.64.1.15"},
+                      "storage_days": 3
+                    }
+                    """#
+                )
+            case "/api/v1/custom-skins/order":
+                return StubURLProtocol.Stub(
+                    statusCode: 200,
+                    body: #"""
+                    {
+                      "ok": true,
+                      "job_id": "abc123def456",
+                      "status": "queued",
+                      "estimated_price_vnd": 500,
+                      "message": "Đang tạo gói mod skin..."
+                    }
+                    """#
+                )
+            case "/api/v1/custom-skins/jobs":
+                return StubURLProtocol.Stub(
+                    statusCode: 200,
+                    body: #"""
+                    {
+                      "ok": true,
+                      "job_id": "abc123def456",
+                      "status": "completed",
+                      "price_paid_vnd": 500,
+                      "purchase": {
+                        "id": 91,
+                        "hero_id": 150,
+                        "hero_name": "Nakroth",
+                        "source_skin_id": 15009,
+                        "source_skin_name": "Thứ Nguyên Vệ Thần",
+                        "frame_effect": "evo",
+                        "override_mode": "pick",
+                        "target_skin_ids": [15000, 15001],
+                        "target_summary": "Đè: Mặc định, Bboy Công Nghệ",
+                        "resource_version": "1.64.1.15",
+                        "price_paid_vnd": 500,
+                        "file_name": "Nakroth_Pick2.zip",
+                        "file_size": 12345,
+                        "sha256": "deadbeef",
+                        "purchased_at": 1796500000,
+                        "expires_at": 4102444800
+                      }
+                    }
+                    """#
+                )
+            case "/api/v1/custom-skins/purchases":
+                return StubURLProtocol.Stub(
+                    statusCode: 200,
+                    body: #"""
+                    {
+                      "ok": true,
+                      "purchases": [],
+                      "storage_days": 3
+                    }
+                    """#
+                )
+            default:
+                return StubURLProtocol.Stub(statusCode: 404, body: #"{"detail":"Not Found"}"#)
+            }
+        }
+
+        let api = APIService(baseURL: URL(string: "https://example.test")!, session: session)
+        let cat = await api.fetchCustomSkinsCatalog(token: "tok", hwid: "UDID-1")
+        switch cat {
+        case .success(let resp):
+            XCTAssertEqual(resp.customSkins.count, 1)
+            XCTAssertEqual(resp.customSkins[0].frameEffect, "evo")
+            XCTAssertEqual(resp.pricing.totalPrice(mode: "all", targetCount: 0), 500)
+            XCTAssertEqual(resp.pricing.totalPrice(mode: "pick", targetCount: 2), 500)
+            XCTAssertEqual(resp.heroTargetSkins["150"]?.count, 2)
+        case .failure(let err):
+            XCTFail("Catalog custom decode thất bại: \(err.localizedDescription)")
+        }
+
+        let order = await api.submitCustomSkinOrder(
+            heroID: 150,
+            sourceSkinID: 15009,
+            overrideMode: "pick",
+            targetSkinIDs: [15000, 15001],
+            token: "tok",
+            hwid: "UDID-1"
+        )
+        switch order {
+        case .success(let resp):
+            XCTAssertEqual(resp.status, "queued")
+            XCTAssertEqual(resp.jobID, "abc123def456")
+        case .failure(let err):
+            XCTFail("Order custom thất bại: \(err.localizedDescription)")
+        }
+
+        let job = await api.fetchCustomSkinJob(jobID: "abc123def456", token: "tok", hwid: "UDID-1")
+        switch job {
+        case .success(let resp):
+            XCTAssertEqual(resp.status, "completed")
+            XCTAssertEqual(resp.purchase?.id, 91)
+            XCTAssertEqual(resp.purchase?.isPurchasedActive, true)
+            XCTAssertEqual(resp.purchase?.exportFileName, "Nakroth - Thứ Nguyên Vệ Thần (Pick2).zip")
+        case .failure(let err):
+            XCTFail("Poll job custom thất bại: \(err.localizedDescription)")
+        }
+
+        let hist = await api.fetchCustomSkinPurchases(token: "tok", hwid: "UDID-1")
+        if case .failure(let err) = hist {
+            XCTFail("Lấy lịch sử custom thất bại: \(err.localizedDescription)")
+        }
+    }
+
+    func testSkinFrameEffectResolvesEVOAndStandardTiers() {
+        XCTAssertEqual(SkinFrameEffect.resolve(forRaw: "evo"), .tierEVO)
+        XCTAssertEqual(SkinFrameEffect.resolve(forRaw: " EVO "), .tierEVO)
+        XCTAssertEqual(SkinFrameEffect.resolve(forRaw: "3s+"), .tier3SPlus)
+        XCTAssertEqual(SkinFrameEffect.resolve(forRaw: "3s_plus"), .tier3SPlus)
+        XCTAssertEqual(SkinFrameEffect.resolve(forRaw: "3s"), .tier3S)
+        XCTAssertEqual(SkinFrameEffect.resolve(forRaw: "2s"), .tier2S)
+        XCTAssertEqual(SkinFrameEffect.resolve(forRaw: ""), .standard)
+    }
 }
 
 // MARK: - URLProtocol stub

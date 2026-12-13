@@ -1506,7 +1506,59 @@ final class APIService {
         gateID: String? = nil,
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async -> Result<URL, APIServiceError> {
-        var request = URLRequest(url: baseURL.appendingPathComponent(ObfuscatedStrings.modsDownload))
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        var payload: [String: Any] = ["mod_id": modId]
+        if !cleanHWID.isEmpty {
+            payload["udid"] = cleanHWID
+        }
+        return await performArchiveDownload(
+            path: ObfuscatedStrings.modsDownload,
+            payload: payload,
+            fileName: fileName,
+            expectedBytes: expectedBytes,
+            token: token,
+            hwid: cleanHWID,
+            gateID: gateID,
+            onProgress: onProgress
+        )
+    }
+
+    func downloadCustomSkinPurchase(
+        purchaseID: Int,
+        fileName: String,
+        expectedBytes: Int64 = 0,
+        token: String,
+        hwid: String,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+    ) async -> Result<URL, APIServiceError> {
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        var payload: [String: Any] = ["purchase_id": purchaseID]
+        if !cleanHWID.isEmpty {
+            payload["udid"] = cleanHWID
+        }
+        return await performArchiveDownload(
+            path: "api/v1/custom-skins/download",
+            payload: payload,
+            fileName: fileName,
+            expectedBytes: expectedBytes,
+            token: token,
+            hwid: cleanHWID,
+            gateID: nil,
+            onProgress: onProgress
+        )
+    }
+
+    private func performArchiveDownload(
+        path: String,
+        payload: [String: Any],
+        fileName: String,
+        expectedBytes: Int64 = 0,
+        token: String,
+        hwid: String,
+        gateID: String? = nil,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+    ) async -> Result<URL, APIServiceError> {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/zip, application/octet-stream, application/json", forHTTPHeaderField: "Accept")
@@ -1517,11 +1569,6 @@ final class APIService {
         request.timeoutInterval = APIService.mergeTimeout
         signRequest(&request)
 
-        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
-        var payload: [String: Any] = ["mod_id": modId]
-        if !cleanHWID.isEmpty {
-            payload["udid"] = cleanHWID
-        }
         guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
             return .failure(.invalidConfiguration)
         }
@@ -2213,6 +2260,9 @@ struct NextMembershipTierSummary: Codable, Equatable, Sendable {
     let name: String
     let minTopupVnd: Int
     let modPriceVnd: Int?
+    let modAllPriceVnd: Int?
+    let customPickBasePriceVnd: Int?
+    let customPickStepPriceVnd: Int?
     let allow3sSkins: Bool
     let remainingTopupVnd: Int
 
@@ -2220,6 +2270,9 @@ struct NextMembershipTierSummary: Codable, Equatable, Sendable {
         case id, name
         case minTopupVnd = "min_topup_vnd"
         case modPriceVnd = "mod_price_vnd"
+        case modAllPriceVnd = "mod_all_price_vnd"
+        case customPickBasePriceVnd = "custom_pick_base_price_vnd"
+        case customPickStepPriceVnd = "custom_pick_step_price_vnd"
         case allow3sSkins = "allow_3s_skins"
         case remainingTopupVnd = "remaining_topup_vnd"
     }
@@ -2232,6 +2285,9 @@ struct MembershipTierSummary: Codable, Equatable, Sendable {
     let totalTopupVnd: Int
     let minTopupVnd: Int
     let modPriceVnd: Int?
+    let modAllPriceVnd: Int?
+    let customPickBasePriceVnd: Int?
+    let customPickStepPriceVnd: Int?
     let allow3sSkins: Bool
     let min3sTopupVnd: Int?
     let nextTier: NextMembershipTierSummary?
@@ -2243,6 +2299,9 @@ struct MembershipTierSummary: Codable, Equatable, Sendable {
         case totalTopupVnd = "total_topup_vnd"
         case minTopupVnd = "min_topup_vnd"
         case modPriceVnd = "mod_price_vnd"
+        case modAllPriceVnd = "mod_all_price_vnd"
+        case customPickBasePriceVnd = "custom_pick_base_price_vnd"
+        case customPickStepPriceVnd = "custom_pick_step_price_vnd"
         case allow3sSkins = "allow_3s_skins"
         case min3sTopupVnd = "min_3s_topup_vnd"
         case nextTier = "next_tier"
@@ -4435,5 +4494,356 @@ extension APIService {
         }
         let body = Body(items: items.map { Entry(source: $0.source, id: $0.id) }, markAll: markAll)
         return await postJSON("api/v1/notifications/read", body: body, token: token, hwid: hwid)
+    }
+
+    // MARK: - On-Demand Custom Skin Override
+
+    struct HeroTargetSkinOption: Identifiable, Codable, Equatable, Hashable, Sendable {
+        let skinID: Int
+        let skinName: String
+        let isDefault: Bool
+
+        var id: Int { skinID }
+
+        private enum CodingKeys: String, CodingKey {
+            case skinID = "skin_id"
+            case skinName = "skin_name"
+            case isDefault = "is_default"
+        }
+    }
+
+    struct CustomSkinPricing: Codable, Equatable, Sendable {
+        let modAllPriceVnd: Int
+        let customPickBasePriceVnd: Int
+        let customPickStepPriceVnd: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case modAllPriceVnd = "mod_all_price_vnd"
+            case customPickBasePriceVnd = "custom_pick_base_price_vnd"
+            case customPickStepPriceVnd = "custom_pick_step_price_vnd"
+        }
+
+        func totalPrice(mode: String, targetCount: Int) -> Int {
+            if mode == "all" {
+                return max(0, modAllPriceVnd)
+            }
+            return max(0, customPickBasePriceVnd) + max(0, targetCount) * max(0, customPickStepPriceVnd)
+        }
+    }
+
+    struct CustomSkinResourcesSummary: Codable, Equatable, Sendable {
+        let hasActive: Bool
+        let gameVersion: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case hasActive = "has_active"
+            case gameVersion = "game_version"
+        }
+    }
+
+    struct CustomSkinCatalogItem: Identifiable, Codable, Equatable, Sendable {
+        let skinID: Int
+        let heroID: Int
+        let heroName: String
+        let skinName: String
+        let frameEffect: String
+        let requires3sTier: Bool
+        let isLockedByTier: Bool
+        let requiredTopupVnd: Int?
+        let modAllPriceVnd: Int
+        let customPickBasePriceVnd: Int
+        let customPickStepPriceVnd: Int
+
+        var id: Int { skinID }
+
+        var isTierLocked: Bool {
+            isLockedByTier
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case skinID = "skin_id"
+            case heroID = "hero_id"
+            case heroName = "hero_name"
+            case skinName = "skin_name"
+            case frameEffect = "frame_effect"
+            case requires3sTier = "requires_3s_tier"
+            case isLockedByTier = "is_locked_by_tier"
+            case requiredTopupVnd = "required_topup_vnd"
+            case modAllPriceVnd = "mod_all_price_vnd"
+            case customPickBasePriceVnd = "custom_pick_base_price_vnd"
+            case customPickStepPriceVnd = "custom_pick_step_price_vnd"
+        }
+    }
+
+    struct CustomSkinsCatalogResponse: Decodable, Sendable {
+        let ok: Bool
+        let customSkins: [CustomSkinCatalogItem]
+        let heroTargetSkins: [String: [HeroTargetSkinOption]]
+        let pricing: CustomSkinPricing
+        let membershipTier: MembershipTierSummary?
+        let resources: CustomSkinResourcesSummary?
+        let storageDays: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok
+            case customSkins = "custom_skins"
+            case heroTargetSkins = "hero_target_skins"
+            case pricing
+            case membershipTier = "membership_tier"
+            case resources
+            case storageDays = "storage_days"
+        }
+    }
+
+    struct CustomSkinPurchaseItem: Identifiable, Codable, Equatable, Sendable {
+        let id: Int
+        let heroID: Int
+        let heroName: String
+        let sourceSkinID: Int
+        let sourceSkinName: String
+        let frameEffect: String?
+        let overrideMode: String
+        let targetSkinIDs: [Int]
+        let targetSummary: String
+        let resourceVersion: String
+        let pricePaidVnd: Int
+        let fileName: String
+        let fileSize: Int64
+        let sha256: String
+        let purchasedAt: Int
+        let expiresAt: Int
+
+        var isPurchasedActive: Bool {
+            Double(expiresAt) > Date().timeIntervalSince1970
+        }
+
+        var purchaseRemainingSeconds: TimeInterval? {
+            guard isPurchasedActive else { return nil }
+            return max(0, Double(expiresAt) - Date().timeIntervalSince1970)
+        }
+
+        var displayTitle: String {
+            let h = heroName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = sourceSkinName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !h.isEmpty && !s.isEmpty {
+                return "\(h) - \(s)"
+            }
+            return s.isEmpty ? (h.isEmpty ? "Custom Mod #\(sourceSkinID)" : h) : s
+        }
+
+        var exportFileName: String {
+            let h = heroName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = sourceSkinName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let modeSuffix = overrideMode == "all" ? "ModAll" : "Pick\(max(1, targetSkinIDs.count))"
+            let title = (!h.isEmpty && !s.isEmpty) ? "\(h) - \(s) (\(modeSuffix))" : "\(displayTitle) (\(modeSuffix))"
+            let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:*?\"<>|"))
+            var stem = title.components(separatedBy: forbidden).joined(separator: "_")
+                .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            if stem.lowercased().hasSuffix(".zip") { stem = String(stem.dropLast(4)) }
+            let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))
+            stem = stem.trimmingCharacters(in: trim)
+            while stem.utf8.count > 240 { stem.removeLast() }
+            stem = stem.trimmingCharacters(in: trim)
+            return "\(stem.isEmpty ? "CustomMod" : stem).zip"
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case heroID = "hero_id"
+            case heroName = "hero_name"
+            case sourceSkinID = "source_skin_id"
+            case sourceSkinName = "source_skin_name"
+            case frameEffect = "frame_effect"
+            case overrideMode = "override_mode"
+            case targetSkinIDs = "target_skin_ids"
+            case targetSummary = "target_summary"
+            case resourceVersion = "resource_version"
+            case pricePaidVnd = "price_paid_vnd"
+            case fileName = "file_name"
+            case fileSize = "file_size"
+            case sha256
+            case purchasedAt = "purchased_at"
+            case expiresAt = "expires_at"
+        }
+    }
+
+    struct CustomSkinOrderResponse: Decodable, Sendable {
+        let ok: Bool
+        let jobID: String?
+        let status: String
+        let alreadyOwned: Bool?
+        let purchase: CustomSkinPurchaseItem?
+        let user: UserProfile?
+        let pricePaidVnd: Int?
+        let estimatedPriceVnd: Int?
+        let message: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok
+            case jobID = "job_id"
+            case status
+            case alreadyOwned = "already_owned"
+            case purchase
+            case user
+            case pricePaidVnd = "price_paid_vnd"
+            case estimatedPriceVnd = "estimated_price_vnd"
+            case message
+        }
+    }
+
+    struct CustomSkinJobResponse: Decodable, Sendable {
+        let ok: Bool
+        let jobID: String?
+        let status: String
+        let error: String?
+        let alreadyOwned: Bool?
+        let purchase: CustomSkinPurchaseItem?
+        let user: UserProfile?
+        let pricePaidVnd: Int?
+        let message: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok
+            case jobID = "job_id"
+            case status
+            case error
+            case alreadyOwned = "already_owned"
+            case purchase
+            case user
+            case pricePaidVnd = "price_paid_vnd"
+            case message
+        }
+    }
+
+    struct CustomSkinPurchasesResponse: Decodable, Sendable {
+        let ok: Bool
+        let purchases: [CustomSkinPurchaseItem]
+        let storageDays: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok, purchases
+            case storageDays = "storage_days"
+        }
+    }
+
+    func fetchCustomSkinsCatalog(
+        token: String,
+        hwid: String
+    ) async -> Result<CustomSkinsCatalogResponse, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/custom-skins"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        return await sendJSON(url: url, method: "GET", token: token, hwid: cleanHWID)
+    }
+
+    func submitCustomSkinOrder(
+        heroID: Int,
+        sourceSkinID: Int,
+        overrideMode: String,
+        targetSkinIDs: [Int],
+        token: String,
+        hwid: String
+    ) async -> Result<CustomSkinOrderResponse, APIServiceError> {
+        struct OrderBody: Encodable {
+            let heroID: Int
+            let sourceSkinID: Int
+            let overrideMode: String
+            let targetSkinIDs: [Int]
+            let udid: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case heroID = "hero_id"
+                case sourceSkinID = "source_skin_id"
+                case overrideMode = "override_mode"
+                case targetSkinIDs = "target_skin_ids"
+                case udid
+            }
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = OrderBody(
+            heroID: heroID,
+            sourceSkinID: sourceSkinID,
+            overrideMode: overrideMode,
+            targetSkinIDs: targetSkinIDs,
+            udid: cleanHWID.isEmpty ? nil : cleanHWID
+        )
+        guard let bodyData = try? JSONEncoder().encode(body) else {
+            return .failure(.invalidConfiguration)
+        }
+        let url = baseURL.appendingPathComponent("api/v1/custom-skins/order")
+        let res: Result<CustomSkinOrderResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "POST",
+            token: token,
+            hwid: cleanHWID,
+            bodyData: bodyData,
+            timeout: 35
+        )
+        if case .success(let resp) = res, let user = resp.user {
+            notifyUserProfileUpdated(user)
+        }
+        return res
+    }
+
+    func fetchCustomSkinJob(
+        jobID: String,
+        token: String,
+        hwid: String
+    ) async -> Result<CustomSkinJobResponse, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/custom-skins/jobs"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        var items = [URLQueryItem(name: "job_id", value: jobID)]
+        if !cleanHWID.isEmpty {
+            items.append(URLQueryItem(name: "udid", value: cleanHWID))
+        }
+        components.queryItems = items
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        let res: Result<CustomSkinJobResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "GET",
+            token: token,
+            hwid: cleanHWID
+        )
+        if case .success(let resp) = res, let user = resp.user {
+            notifyUserProfileUpdated(user)
+        }
+        return res
+    }
+
+    func fetchCustomSkinPurchases(
+        token: String,
+        hwid: String
+    ) async -> Result<[CustomSkinPurchaseItem], APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/custom-skins/purchases"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        let res: Result<CustomSkinPurchasesResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "GET",
+            token: token,
+            hwid: cleanHWID
+        )
+        return res.map(\.purchases)
     }
 }

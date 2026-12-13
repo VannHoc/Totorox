@@ -63,13 +63,54 @@ private struct ModShareItem: Identifiable {
     let url: URL
 }
 
+private enum ModStoreDownloadEntry: Identifiable, Hashable {
+    case catalog(ModCatalogItem)
+    case custom(APIService.CustomSkinPurchaseItem)
+
+    var id: String {
+        switch self {
+        case .catalog(let item): return "mod:\(item.id)"
+        case .custom(let item): return "custom:\(item.id)"
+        }
+    }
+
+    static func == (lhs: ModStoreDownloadEntry, rhs: ModStoreDownloadEntry) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+
+    var displayName: String {
+        switch self {
+        case .catalog(let item): return item.name
+        case .custom(let item): return item.displayTitle
+        }
+    }
+
+    var fileSize: Int64 {
+        switch self {
+        case .catalog(let item): return item.fileSize
+        case .custom(let item): return item.fileSize
+        }
+    }
+
+    var isTotoPackage: Bool {
+        switch self {
+        case .catalog(let item): return item.isTotoPackage
+        case .custom: return false
+        }
+    }
+}
+
 private struct DownloadedCatalogMod: Identifiable {
     let id = UUID()
     let url: URL?
     let name: String
     let isSuccess: Bool
     let errorMessage: String?
-    let retryItems: [ModCatalogItem]
+    let retryEntries: [ModStoreDownloadEntry]
     let retryDestination: ModDestinationAction
 }
 
@@ -142,6 +183,17 @@ struct ModStoreView: View {
     @State private var noticePrompt: ModStoreNoticePrompt? = nil
     @State private var isPurchasing: Bool = false
 
+    // Custom On-Demand Skin Overrides (Resources.zip) & 3-Day Custom History
+    @State private var customSkins: [APIService.CustomSkinCatalogItem] = []
+    @State private var heroTargetSkins: [Int: [APIService.HeroTargetSkinOption]] = [:]
+    @State private var customPricing = APIService.CustomSkinPricing(
+        modAllPriceVnd: 500,
+        customPickBasePriceVnd: 300,
+        customPickStepPriceVnd: 100
+    )
+    @State private var customPurchases: [APIService.CustomSkinPurchaseItem] = []
+    @State private var activeCustomOverrideSkin: APIService.CustomSkinCatalogItem? = nil
+
     @State private var isLoading: Bool = false
     @State private var errorMessage: String? = nil
     @State private var alertMessage: String? = nil
@@ -157,9 +209,43 @@ struct ModStoreView: View {
     @State private var downloadFraction: Double = 0.0
     @State private var activeDownloadTask: Task<Void, Never>? = nil
 
+    private var customCountByHero: [Int: Int] {
+        var counts: [Int: Int] = [:]
+        for item in customSkins {
+            counts[item.heroID, default: 0] += 1
+        }
+        return counts
+    }
+
     private var filteredHeroes: [AOVHeroCatalogItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let matched = aovHeroes.filter { hero in
+        let customCounts = customCountByHero
+        var heroMap: [Int: AOVHeroCatalogItem] = [:]
+        var orderedHeroes: [AOVHeroCatalogItem] = []
+        for hero in aovHeroes {
+            let combinedCount = hero.modCount + (customCounts[hero.heroID] ?? 0)
+            let updated = AOVHeroCatalogItem(
+                heroID: hero.heroID,
+                name: hero.name,
+                iconURL: hero.iconURL,
+                modCount: combinedCount
+            )
+            heroMap[hero.heroID] = updated
+            orderedHeroes.append(updated)
+        }
+        for cSkin in customSkins where heroMap[cSkin.heroID] == nil {
+            let fallbackName = cSkin.heroName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let synth = AOVHeroCatalogItem(
+                heroID: cSkin.heroID,
+                name: fallbackName.isEmpty ? "#\(cSkin.heroID)" : fallbackName,
+                iconURL: nil,
+                modCount: customCounts[cSkin.heroID] ?? 1
+            )
+            heroMap[cSkin.heroID] = synth
+            orderedHeroes.append(synth)
+        }
+
+        let matched = orderedHeroes.filter { hero in
             if aovHeroFilter == .withMods, hero.modCount == 0 {
                 return false
             }
@@ -171,6 +257,27 @@ struct ModStoreView: View {
                 return lhs.modCount > 0
             }
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    private var filteredCustomSkins: [APIService.CustomSkinCatalogItem] {
+        guard isAOVCatalog else { return [] }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return customSkins.filter { item in
+            if let selectedHero {
+                guard item.heroID == selectedHero.heroID else { return false }
+            }
+            guard !query.isEmpty else { return true }
+            return item.skinName.lowercased().contains(query)
+                || item.heroName.lowercased().contains(query)
+                || "\(item.skinID)".contains(query)
+                || "#\(item.skinID)".contains(query)
+                || "\(item.heroID)" == query
+                || "#\(item.heroID)" == query
+        }
+        .sorted { lhs, rhs in
+            if lhs.skinID != rhs.skinID { return lhs.skinID < rhs.skinID }
+            return lhs.skinName.localizedCaseInsensitiveCompare(rhs.skinName) == .orderedAscending
         }
     }
 
@@ -280,6 +387,7 @@ struct ModStoreView: View {
             AOVModCartSheet(
                 cartMods: cartMods,
                 purchasedMods: purchasedMods,
+                customPurchases: customPurchases,
                 balanceVnd: license.balanceVnd,
                 palette: config.palette,
                 isDark: isDarkMode,
@@ -300,25 +408,60 @@ struct ModStoreView: View {
                 onConfirmPurchase: { req in
                     performPurchase(items: req.items, autoDownload: req.autoDownloadAfterPurchase)
                 },
-                onDownloadMod: { mod in
+                onDownloadEntry: { entry in
                     showCartSheet = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        executeBatch(items: [mod], destination: .download)
+                        executeBatch(entries: [entry], destination: .download)
                     }
                 },
-                onOverwriteMod: { mod in
+                onOverwriteEntry: { entry in
                     showCartSheet = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        executeBatch(items: [mod], destination: .overwrite)
+                        executeBatch(entries: [entry], destination: .overwrite)
                     }
                 },
-                onMergeMods: { items in
+                onMergeEntries: { entries in
                     showCartSheet = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        executeBatch(items: items, destination: .merge)
+                        executeBatch(entries: entries, destination: .merge)
                     }
                 },
                 onRefreshPurchased: {
+                    Task { await refreshPurchasedOnly() }
+                }
+            )
+            .preferredColorScheme(themeManager.mode.colorScheme)
+        }
+        .sheet(item: $activeCustomOverrideSkin) { skin in
+            CustomSkinOverrideSheet(
+                skin: skin,
+                targetSkins: heroTargetSkins[skin.heroID] ?? [],
+                pricing: APIService.CustomSkinPricing(
+                    modAllPriceVnd: skin.modAllPriceVnd,
+                    customPickBasePriceVnd: skin.customPickBasePriceVnd,
+                    customPickStepPriceVnd: skin.customPickStepPriceVnd
+                ),
+                balanceVnd: license.balanceVnd,
+                existingPurchases: customPurchases,
+                palette: config.palette,
+                isDark: isDarkMode,
+                token: license.authToken,
+                hwid: license.deviceIdentifier,
+                onOpenHistory: {
+                    activeCustomOverrideSkin = nil
+                    cartSheetInitialTab = 1
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        showCartSheet = true
+                    }
+                },
+                onPurchaseCompleted: { newPurchase in
+                    customPurchases.removeAll { $0.id == newPurchase.id }
+                    customPurchases.insert(newPurchase, at: 0)
+                    activeCustomOverrideSkin = nil
+                    cartSheetInitialTab = 1
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        showCartSheet = true
+                    }
                     Task { await refreshPurchasedOnly() }
                 }
             )
@@ -377,10 +520,10 @@ struct ModStoreView: View {
                         }
                     },
                     onRetry: {
-                        let retryItems = resultItem.retryItems
+                        let retryEntries = resultItem.retryEntries
                         let retryDest = resultItem.retryDestination
                         dismissDownloadResult(overwrite: false)
-                        executeBatch(items: retryItems, destination: retryDest)
+                        executeBatch(entries: retryEntries, destination: retryDest)
                     },
                     onClose: {
                         dismissDownloadResult(overwrite: false)
@@ -580,8 +723,9 @@ struct ModStoreView: View {
                     Spacer(minLength: 0)
 
                     // Cart Button on the exact same row as Tất cả & Có mod
+                    let totalOwnedCount = purchasedMods.count + customPurchases.count
                     Button {
-                        cartSheetInitialTab = (cartMods.isEmpty && !purchasedMods.isEmpty) ? 1 : 0
+                        cartSheetInitialTab = (cartMods.isEmpty && totalOwnedCount > 0) ? 1 : 0
                         showCartSheet = true
                     } label: {
                         HStack(spacing: 5) {
@@ -597,8 +741,8 @@ struct ModStoreView: View {
                                     .padding(.vertical, 1.5)
                                     .background(Color.white.opacity(0.26))
                                     .clipShape(Capsule())
-                            } else if !purchasedMods.isEmpty {
-                                Text("\(purchasedMods.count)")
+                            } else if totalOwnedCount > 0 {
+                                Text("\(totalOwnedCount)")
                                     .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1.5)
@@ -717,9 +861,9 @@ struct ModStoreView: View {
                 }
             }
 
-            if isLoading && mods.isEmpty && aovHeroes.isEmpty {
+            if isLoading && mods.isEmpty && customSkins.isEmpty && aovHeroes.isEmpty {
                 loadingSkeletonState
-            } else if let errorMessage, mods.isEmpty && aovHeroes.isEmpty {
+            } else if let errorMessage, mods.isEmpty && customSkins.isEmpty && aovHeroes.isEmpty {
                 errorStateView(message: errorMessage)
             } else if isAOVCatalog && selectedHero == nil {
                 if filteredHeroes.isEmpty {
@@ -749,11 +893,20 @@ struct ModStoreView: View {
                         }
                     }
                 }
-            } else if filteredMods.isEmpty {
+            } else if filteredMods.isEmpty && (!isAOVCatalog || filteredCustomSkins.isEmpty) {
                 emptyStateView
             } else {
                 LazyVStack(spacing: 10) {
+                    if isAOVCatalog && !filteredMods.isEmpty && !filteredCustomSkins.isEmpty {
+                        Text(language.text("modstore.custom.section_kho"))
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(cardTextSecondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 2)
+                    }
+
                     ForEach(filteredMods) { item in
+                        let cardEffect = isAOVCatalog ? SkinFrameEffect.resolve(for: item) : .standard
                         ModStoreItemRow(
                             item: item,
                             isAOVCatalog: isAOVCatalog,
@@ -786,6 +939,40 @@ struct ModStoreView: View {
                                 refreshCachedState()
                             }
                         )
+                        .padding(.vertical, cardEffect == .tierEVO ? 5 : 0)
+                        .padding(.horizontal, cardEffect == .tierEVO ? 3 : 0)
+                    }
+
+                    if isAOVCatalog && !filteredCustomSkins.isEmpty {
+                        if !filteredMods.isEmpty {
+                            Text(language.text("modstore.custom.section_auto"))
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(cardTextSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 6)
+                        }
+
+                        ForEach(filteredCustomSkins) { cSkin in
+                            let cardEffect = SkinFrameEffect.resolve(forRaw: cSkin.frameEffect)
+                            CustomSkinCatalogRow(
+                                item: cSkin,
+                                palette: config.palette,
+                                isDark: isDarkMode,
+                                isDisabled: isDownloading || isPurchasing,
+                                onBuy: {
+                                    if cSkin.isTierLocked {
+                                        presentTierLockedAlert(
+                                            frameEffect: cSkin.frameEffect,
+                                            requiredTopupVnd: cSkin.requiredTopupVnd
+                                        )
+                                    } else {
+                                        activeCustomOverrideSkin = cSkin
+                                    }
+                                }
+                            )
+                            .padding(.vertical, cardEffect == .tierEVO ? 5 : 0)
+                            .padding(.horizontal, cardEffect == .tierEVO ? 3 : 0)
+                        }
                     }
                 }
             }
@@ -1119,6 +1306,8 @@ struct ModStoreView: View {
 
         var heroesResult: Result<[AOVHeroCatalogItem], APIServiceError>? = nil
         var purchasedResult: Result<[ModCatalogItem], APIServiceError>? = nil
+        var customCatalogResult: Result<APIService.CustomSkinsCatalogResponse, APIServiceError>? = nil
+        var customPurchasedResult: Result<[APIService.CustomSkinPurchaseItem], APIServiceError>? = nil
         if isAOVCatalog {
             async let heroesFetch = APIService.shared.fetchAOVHeroes(
                 token: license.authToken,
@@ -1128,8 +1317,18 @@ struct ModStoreView: View {
                 token: license.authToken,
                 hwid: license.deviceIdentifier
             )
+            async let customCatalogFetch = APIService.shared.fetchCustomSkinsCatalog(
+                token: license.authToken,
+                hwid: license.deviceIdentifier
+            )
+            async let customPurchasedFetch = APIService.shared.fetchCustomSkinPurchases(
+                token: license.authToken,
+                hwid: license.deviceIdentifier
+            )
             heroesResult = await heroesFetch
             purchasedResult = await purchasedFetch
+            customCatalogResult = await customCatalogFetch
+            customPurchasedResult = await customPurchasedFetch
         }
         let result = await catalogTask
 
@@ -1150,6 +1349,28 @@ struct ModStoreView: View {
             if !mods.isEmpty {
                 alertMessage = error.localizedDescription
             }
+        }
+
+        if isAOVCatalog, let customCatalogResult, case .success(let customCat) = customCatalogResult {
+            customSkins = customCat.customSkins
+            customPricing = customCat.pricing
+            var parsedTargets: [Int: [APIService.HeroTargetSkinOption]] = [:]
+            for (hidStr, opts) in customCat.heroTargetSkins {
+                if let hid = Int(hidStr) {
+                    parsedTargets[hid] = opts.sorted { lhs, rhs in
+                        if lhs.isDefault != rhs.isDefault { return lhs.isDefault }
+                        return lhs.skinID < rhs.skinID
+                    }
+                }
+            }
+            heroTargetSkins = parsedTargets
+            if !customCat.customSkins.isEmpty {
+                errorMessage = nil
+            }
+        }
+
+        if isAOVCatalog, let customPurchasedResult, case .success(let customOwned) = customPurchasedResult {
+            customPurchases = customOwned
         }
 
         if isAOVCatalog, let purchasedResult, case .success(let owned) = purchasedResult {
@@ -1219,12 +1440,6 @@ struct ModStoreView: View {
                 .padding(.vertical, 3.5)
                 .background(tierTint.opacity(0.15), in: Capsule())
 
-                if let price = tier.modPriceVnd {
-                    Text(language.text("modstore.tier.price_fmt", TotoroxCurrency.formatVND(price)))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(cardTextPrimary)
-                }
-
                 Spacer(minLength: 4)
 
                 HStack(spacing: 4) {
@@ -1267,10 +1482,15 @@ struct ModStoreView: View {
     }
 
     private func presentTierLockedAlert(for item: ModCatalogItem) {
+        presentTierLockedAlert(frameEffect: item.frameEffect, requiredTopupVnd: item.requiredTopupVnd)
+    }
+
+    private func presentTierLockedAlert(frameEffect: String?, requiredTopupVnd: Int?) {
         let tierName = license.membershipTier?.tierName ?? language.text("modstore.tier.basic")
-        let frameLabel = (item.frameEffect ?? "3S").uppercased()
+        let cleanEffect = (frameEffect ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let frameLabel = cleanEffect.isEmpty ? "3S" : cleanEffect
         let msg: String
-        if let minTopup = item.requiredTopupVnd ?? license.membershipTier?.min3sTopupVnd {
+        if let minTopup = requiredTopupVnd ?? license.membershipTier?.min3sTopupVnd {
             msg = language.text(
                 "modstore.tier.locked_3s_fmt",
                 tierName,
@@ -1377,13 +1597,21 @@ struct ModStoreView: View {
     }
 
     private func refreshPurchasedOnly() async {
-        let res = await APIService.shared.fetchPurchasedMods(
+        async let modsFetch = APIService.shared.fetchPurchasedMods(
             token: license.authToken,
             hwid: license.deviceIdentifier
         )
-        if case .success(let owned) = res {
-            await MainActor.run {
+        async let customFetch = APIService.shared.fetchCustomSkinPurchases(
+            token: license.authToken,
+            hwid: license.deviceIdentifier
+        )
+        let (res, customRes) = await (modsFetch, customFetch)
+        await MainActor.run {
+            if case .success(let owned) = res {
                 self.purchasedMods = owned
+            }
+            if case .success(let customOwned) = customRes {
+                self.customPurchases = customOwned
             }
         }
     }
@@ -1397,6 +1625,15 @@ struct ModStoreView: View {
         return "\(hero) - \(name)"
     }
 
+    private func resolvedDisplayName(for entry: ModStoreDownloadEntry) -> String {
+        switch entry {
+        case .catalog(let item):
+            return resolvedDisplayName(for: item)
+        case .custom(let custom):
+            return custom.displayTitle
+        }
+    }
+
     private func resolvedDownloadFileName(for item: ModCatalogItem) -> String {
         guard isAOVCatalog else { return item.fileName }
         let baseName = resolvedDisplayName(for: item)
@@ -1406,8 +1643,12 @@ struct ModStoreView: View {
     }
 
     private func executeBatch(items: [ModCatalogItem], destination: ModDestinationAction) {
-        guard !items.isEmpty, !isDownloading else { return }
-        if destination == .merge, items.contains(where: \.isTotoPackage) {
+        executeBatch(entries: items.map(ModStoreDownloadEntry.catalog), destination: destination)
+    }
+
+    private func executeBatch(entries: [ModStoreDownloadEntry], destination: ModDestinationAction) {
+        guard !entries.isEmpty, !isDownloading else { return }
+        if destination == .merge, entries.contains(where: \.isTotoPackage) {
             alertMessage = language.text("modstore.error.toto_merge_unsupported")
             return
         }
@@ -1416,7 +1657,7 @@ struct ModStoreView: View {
         isDownloading = true
         downloadFraction = 0.02
         downloadByteSummary = ""
-        downloadTitle = activeLanguage.text("modstore.downloading_item", 1, items.count, items[0].name)
+        downloadTitle = activeLanguage.text("modstore.downloading_item", 1, entries.count, entries[0].displayName)
 
         let task = Task {
             var resolvedURLs: [URL] = []
@@ -1428,13 +1669,13 @@ struct ModStoreView: View {
                 }
             }
 
-            for (index, item) in items.enumerated() {
+            for (index, entry) in entries.enumerated() {
                 if Task.isCancelled { return }
 
-                if !isAOVCatalog, let localURL = ModStoreCache.shared.cachedFileURL(for: item) {
+                if case .catalog(let item) = entry, !isAOVCatalog, let localURL = ModStoreCache.shared.cachedFileURL(for: item) {
                     resolvedURLs.append(localURL)
                     await MainActor.run {
-                        self.downloadFraction = Double(index + 1) / Double(items.count)
+                        self.downloadFraction = Double(index + 1) / Double(entries.count)
                     }
                     continue
                 }
@@ -1443,27 +1684,26 @@ struct ModStoreView: View {
                     self.downloadTitle = activeLanguage.text(
                         "modstore.downloading_item",
                         index + 1,
-                        items.count,
-                        item.name
+                        entries.count,
+                        entry.displayName
                     )
-                    let baseFrac = Double(index) / Double(items.count)
+                    let baseFrac = Double(index) / Double(entries.count)
                     self.downloadFraction = max(0.03, baseFrac)
-                    self.downloadByteSummary = ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file)
+                    self.downloadByteSummary = ByteCountFormatter.string(fromByteCount: entry.fileSize, countStyle: .file)
                 }
 
-                let itemTotal = max(Int64(1), item.fileSize)
-                let totalCount = items.count
+                let itemTotal = max(Int64(1), entry.fileSize)
+                let totalCount = entries.count
                 let itemIndex = index
 
                 let verifiedGateID: String?
                 if isAOVCatalog {
-                    // Mod Skin AOV không yêu cầu vượt link lấy file
                     verifiedGateID = nil
                 } else {
                     do {
                         verifiedGateID = try await CatalogLinkGateManager.shared.requireVerifiedGate(
                             action: .modDownload,
-                            featureTitle: item.name,
+                            featureTitle: entry.displayName,
                             accentColor: accentColor
                         )
                     } catch CatalogGateError.cancelled {
@@ -1477,8 +1717,8 @@ struct ModStoreView: View {
                         await MainActor.run {
                             self.finishDownloadFlow()
                             self.presentDownloadFailure(
-                                items: items,
-                                failedItem: item,
+                                entries: entries,
+                                failedEntry: entry,
                                 destination: destination,
                                 message: error.localizedDescription
                             )
@@ -1488,14 +1728,7 @@ struct ModStoreView: View {
                 }
 
                 guard !Task.isCancelled else { return }
-                let downloadResult = await APIService.shared.downloadModFile(
-                    modId: item.id,
-                    fileName: resolvedDownloadFileName(for: item),
-                    expectedBytes: item.fileSize,
-                    token: license.authToken,
-                    hwid: license.deviceIdentifier,
-                    gateID: verifiedGateID
-                ) { completed, expected in
+                let progressHandler: @Sendable (Int64, Int64) -> Void = { completed, expected in
                     let effectiveTotal = expected > 0 ? expected : itemTotal
                     let itemPct = min(max(Double(completed) / Double(max(1, effectiveTotal)), 0.0), 1.0)
                     let overallPct = (Double(itemIndex) + itemPct) / Double(max(1, totalCount))
@@ -1508,6 +1741,29 @@ struct ModStoreView: View {
                     }
                 }
 
+                let downloadResult: Result<URL, APIServiceError>
+                switch entry {
+                case .catalog(let item):
+                    downloadResult = await APIService.shared.downloadModFile(
+                        modId: item.id,
+                        fileName: resolvedDownloadFileName(for: item),
+                        expectedBytes: item.fileSize,
+                        token: license.authToken,
+                        hwid: license.deviceIdentifier,
+                        gateID: verifiedGateID,
+                        onProgress: progressHandler
+                    )
+                case .custom(let customItem):
+                    downloadResult = await APIService.shared.downloadCustomSkinPurchase(
+                        purchaseID: customItem.id,
+                        fileName: customItem.exportFileName,
+                        expectedBytes: customItem.fileSize,
+                        token: license.authToken,
+                        hwid: license.deviceIdentifier,
+                        onProgress: progressHandler
+                    )
+                }
+
                 if Task.isCancelled {
                     if case .success(let stagedURL) = downloadResult, isAOVCatalog {
                         try? FileManager.default.removeItem(at: stagedURL)
@@ -1517,10 +1773,67 @@ struct ModStoreView: View {
 
                 switch downloadResult {
                 case .success(let stagedURL):
-                    if isAOVCatalog {
+                    switch entry {
+                    case .catalog(let item):
+                        if isAOVCatalog {
+                            didConsumeRemoteQuota = true
+                            do {
+                                try ModStoreCache.shared.validateDownloadedFile(at: stagedURL, for: item)
+                                resolvedURLs.append(stagedURL)
+                            } catch {
+                                try? FileManager.default.removeItem(at: stagedURL)
+                                await LicenseManager.shared.refresh()
+                                await MainActor.run {
+                                    self.finishDownloadFlow()
+                                    self.presentDownloadFailure(
+                                        entries: entries,
+                                        failedEntry: entry,
+                                        destination: destination,
+                                        message: error.localizedDescription
+                                    )
+                                }
+                                return
+                            }
+                            await MainActor.run {
+                                if let idx = self.mods.firstIndex(where: { $0.id == item.id }) {
+                                    self.mods[idx].downloadCount += 1
+                                }
+                            }
+                        } else {
+                            do {
+                                let cachedURL = try ModStoreCache.shared.storeDownloadedFile(from: stagedURL, for: item)
+                                resolvedURLs.append(cachedURL)
+                                didConsumeRemoteQuota = true
+                                await MainActor.run {
+                                    if let idx = self.mods.firstIndex(where: { $0.id == item.id }) {
+                                        self.mods[idx].downloadCount += 1
+                                    }
+                                    self.refreshCachedState()
+                                }
+                            } catch {
+                                if didConsumeRemoteQuota {
+                                    await LicenseManager.shared.refresh()
+                                }
+                                await MainActor.run {
+                                    self.finishDownloadFlow()
+                                    self.presentDownloadFailure(
+                                        entries: entries,
+                                        failedEntry: entry,
+                                        destination: destination,
+                                        message: error.localizedDescription
+                                    )
+                                }
+                                return
+                            }
+                        }
+                    case .custom(let customItem):
                         didConsumeRemoteQuota = true
                         do {
-                            try ModStoreCache.shared.validateDownloadedFile(at: stagedURL, for: item)
+                            try ModStoreCache.shared.validateDownloadedArchive(
+                                at: stagedURL,
+                                isToto: false,
+                                expectedSHA256: customItem.sha256
+                            )
                             resolvedURLs.append(stagedURL)
                         } catch {
                             try? FileManager.default.removeItem(at: stagedURL)
@@ -1528,39 +1841,8 @@ struct ModStoreView: View {
                             await MainActor.run {
                                 self.finishDownloadFlow()
                                 self.presentDownloadFailure(
-                                    items: items,
-                                    failedItem: item,
-                                    destination: destination,
-                                    message: error.localizedDescription
-                                )
-                            }
-                            return
-                        }
-                        await MainActor.run {
-                            if let idx = self.mods.firstIndex(where: { $0.id == item.id }) {
-                                self.mods[idx].downloadCount += 1
-                            }
-                        }
-                    } else {
-                        do {
-                            let cachedURL = try ModStoreCache.shared.storeDownloadedFile(from: stagedURL, for: item)
-                            resolvedURLs.append(cachedURL)
-                            didConsumeRemoteQuota = true
-                            await MainActor.run {
-                                if let idx = self.mods.firstIndex(where: { $0.id == item.id }) {
-                                    self.mods[idx].downloadCount += 1
-                                }
-                                self.refreshCachedState()
-                            }
-                        } catch {
-                            if didConsumeRemoteQuota {
-                                await LicenseManager.shared.refresh()
-                            }
-                            await MainActor.run {
-                                self.finishDownloadFlow()
-                                self.presentDownloadFailure(
-                                    items: items,
-                                    failedItem: item,
+                                    entries: entries,
+                                    failedEntry: entry,
                                     destination: destination,
                                     message: error.localizedDescription
                                 )
@@ -1576,8 +1858,8 @@ struct ModStoreView: View {
                         self.finishDownloadFlow()
                         if !wasCancelled {
                             self.presentDownloadFailure(
-                                items: items,
-                                failedItem: item,
+                                entries: entries,
+                                failedEntry: entry,
                                 destination: destination,
                                 message: error.localizedDescription
                             )
@@ -1605,10 +1887,10 @@ struct ModStoreView: View {
                         self.overwriteDownloadedFile = false
                         self.downloadedMod = DownloadedCatalogMod(
                             url: first,
-                            name: self.resolvedDisplayName(for: items[0]),
+                            name: self.resolvedDisplayName(for: entries[0]),
                             isSuccess: true,
                             errorMessage: nil,
-                            retryItems: items,
+                            retryEntries: entries,
                             retryDestination: destination
                         )
                     }
@@ -1648,8 +1930,8 @@ struct ModStoreView: View {
 
     @MainActor
     private func presentDownloadFailure(
-        items: [ModCatalogItem],
-        failedItem: ModCatalogItem,
+        entries: [ModStoreDownloadEntry],
+        failedEntry: ModStoreDownloadEntry,
         destination: ModDestinationAction,
         message: String
     ) {
@@ -1657,10 +1939,10 @@ struct ModStoreView: View {
         overwriteDownloadedFile = false
         downloadedMod = DownloadedCatalogMod(
             url: nil,
-            name: resolvedDisplayName(for: failedItem),
+            name: resolvedDisplayName(for: failedEntry),
             isSuccess: false,
             errorMessage: message,
-            retryItems: items,
+            retryEntries: entries,
             retryDestination: destination
         )
     }
@@ -2499,17 +2781,24 @@ private struct AOVActionPressStyle: ButtonStyle {
 // MARK: - Skin Tier Animated Sunlight & Water Ripple Frame (3S+, 3S, 2S)
 
 enum SkinFrameEffect: String, CaseIterable {
+    case tierEVO    = "evo"   // Đỏ thuần đậm + Lửa ngoài viền + Aurora vàng trong thẻ
     case tier3SPlus = "3s+"   // Tím - Xanh
     case tier3S     = "3s"    // Đỏ - Hồng
     case tier2S     = "2s"    // Vàng - Cam
     case standard   = ""      // Không hiệu ứng
 
     static func resolve(for item: ModCatalogItem) -> SkinFrameEffect {
-        let raw = (item.frameEffect ?? "")
+        resolve(forRaw: item.frameEffect)
+    }
+
+    static func resolve(forRaw rawEffect: String?) -> SkinFrameEffect {
+        let raw = (rawEffect ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
 
         switch raw {
+        case "evo":
+            return .tierEVO
         case "3s+", "sss+", "3s_plus", "sss_plus":
             return .tier3SPlus
         case "3s", "sss":
@@ -2523,6 +2812,14 @@ enum SkinFrameEffect: String, CaseIterable {
 
     var rimColors: [Color] {
         switch self {
+        case .tierEVO:
+            return [
+                Color(red: 0.54, green: 0.00, blue: 0.02),
+                Color(red: 0.88, green: 0.05, blue: 0.05),
+                Color(red: 0.40, green: 0.00, blue: 0.01),
+                Color(red: 0.96, green: 0.14, blue: 0.06),
+                Color(red: 0.54, green: 0.00, blue: 0.02)
+            ]
         case .tier3SPlus:
             return [
                 Color(red: 0.48, green: 0.24, blue: 1.00),
@@ -2555,6 +2852,7 @@ enum SkinFrameEffect: String, CaseIterable {
     /// Màu sóng nước chủ đạo (3 lớp đậm -> nhạt)
     var wavePrimary: Color {
         switch self {
+        case .tierEVO:    return Color(red: 0.86, green: 0.06, blue: 0.06)
         case .tier3SPlus: return Color(red: 0.34, green: 0.52, blue: 1.00)
         case .tier3S:     return Color(red: 0.98, green: 0.24, blue: 0.44)
         case .tier2S:     return Color(red: 1.00, green: 0.62, blue: 0.10)
@@ -2564,6 +2862,7 @@ enum SkinFrameEffect: String, CaseIterable {
 
     var waveSecondary: Color {
         switch self {
+        case .tierEVO:    return Color(red: 0.98, green: 0.76, blue: 0.18)
         case .tier3SPlus: return Color(red: 0.18, green: 0.84, blue: 1.00)
         case .tier3S:     return Color(red: 1.00, green: 0.54, blue: 0.76)
         case .tier2S:     return Color(red: 1.00, green: 0.86, blue: 0.30)
@@ -2574,6 +2873,7 @@ enum SkinFrameEffect: String, CaseIterable {
     /// Màu ánh nắng chiếu xiên
     var sunRayColor: Color {
         switch self {
+        case .tierEVO:    return Color(red: 1.00, green: 0.91, blue: 0.60)
         case .tier3SPlus: return Color(red: 0.82, green: 0.94, blue: 1.00)
         case .tier3S:     return Color(red: 1.00, green: 0.88, blue: 0.92)
         case .tier2S:     return Color(red: 1.00, green: 0.96, blue: 0.76)
@@ -2585,6 +2885,7 @@ enum SkinFrameEffect: String, CaseIterable {
 
     var spinSpeed: Double {
         switch self {
+        case .tierEVO:    return 84
         case .tier3SPlus: return 90
         case .tier3S:     return 75
         case .tier2S:     return 60
@@ -2618,15 +2919,19 @@ private struct AnimatedSkinCardFrame: ViewModifier {
                 let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
                 let pulse = 0.5 + 0.5 * sin(t * 2.2)
 
-                content
+                let cardBody = content
                     .background(
                         ZStack {
                             baseFill
-                            SunlightWaterRippleBackground(
-                                effect: effect,
-                                time: t,
-                                isDark: isDark
-                            )
+                            if effect == .tierEVO {
+                                GoldenAuroraCardBackground(time: t, isDark: isDark)
+                            } else {
+                                SunlightWaterRippleBackground(
+                                    effect: effect,
+                                    time: t,
+                                    isDark: isDark
+                                )
+                            }
                         }
                     )
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -2638,15 +2943,277 @@ private struct AnimatedSkinCardFrame: ViewModifier {
                                     center: .center,
                                     angle: .degrees(angle)
                                 ),
-                                lineWidth: 2.0
+                                lineWidth: effect == .tierEVO ? 2.3 : 2.0
                             )
                     )
-                    .shadow(
-                        color: effect.glowColor.opacity((isDark ? 0.36 : 0.24) + 0.16 * pulse),
-                        radius: 7 + 5 * pulse,
-                        x: 0,
-                        y: 3
+
+                if effect == .tierEVO {
+                    cardBody
+                        .overlay(
+                            OuterCardFireAuraView(
+                                cornerRadius: cornerRadius,
+                                time: t,
+                                isDark: isDark
+                            )
+                            .padding(-9)
+                            .allowsHitTesting(false)
+                        )
+                        .shadow(
+                            color: Color(red: 0.72, green: 0.02, blue: 0.04)
+                                .opacity((isDark ? 0.44 : 0.30) + 0.14 * pulse),
+                            radius: 8 + 4 * pulse,
+                            x: 0,
+                            y: 3
+                        )
+                } else {
+                    cardBody
+                        .shadow(
+                            color: effect.glowColor.opacity((isDark ? 0.36 : 0.24) + 0.16 * pulse),
+                            radius: 7 + 5 * pulse,
+                            x: 0,
+                            y: 3
+                        )
+                }
+            }
+        }
+    }
+}
+
+/// Nền Aurora vàng ấm chảy mượt bên trong khung EVO (không vẽ sóng nước).
+private struct GoldenAuroraCardBackground: View {
+    let time: Double
+    let isDark: Bool
+
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width
+            let h = size.height
+            guard w > 0, h > 0 else { return }
+
+            let wash = Gradient(colors: [
+                Color(red: 1.00, green: 0.86, blue: 0.30).opacity(isDark ? 0.20 : 0.22),
+                Color(red: 0.96, green: 0.64, blue: 0.08).opacity(isDark ? 0.12 : 0.11),
+                Color(red: 0.66, green: 0.04, blue: 0.04).opacity(isDark ? 0.08 : 0.04)
+            ])
+            ctx.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .linearGradient(wash, startPoint: .zero, endPoint: CGPoint(x: w, y: h))
+            )
+
+            let curtains: [(baseY: CGFloat, amp: CGFloat, freq: CGFloat, speed: Double, thickness: CGFloat, topColor: Color, botColor: Color)] = [
+                (
+                    0.26, 9.0, 0.018, 1.35, h * 0.44,
+                    Color(red: 1.00, green: 0.95, blue: 0.64).opacity(isDark ? 0.30 : 0.38),
+                    Color(red: 0.96, green: 0.66, blue: 0.08).opacity(0.02)
+                ),
+                (
+                    0.50, 11.0, 0.015, -1.05, h * 0.48,
+                    Color(red: 1.00, green: 0.82, blue: 0.22).opacity(isDark ? 0.28 : 0.34),
+                    Color(red: 0.84, green: 0.44, blue: 0.02).opacity(0.02)
+                ),
+                (
+                    0.74, 7.5, 0.022, 1.65, h * 0.38,
+                    Color(red: 1.00, green: 0.90, blue: 0.44).opacity(isDark ? 0.24 : 0.30),
+                    Color.clear
+                )
+            ]
+
+            let step: CGFloat = 8
+            for curtain in curtains {
+                var p = Path()
+                let yMid = h * curtain.baseY
+                var x: CGFloat = -step
+                var topPts: [CGPoint] = []
+                while x <= w + step {
+                    let wave = CGFloat(sin(Double(x * curtain.freq) + time * curtain.speed)) * curtain.amp
+                        + CGFloat(cos(Double(x * curtain.freq * 1.7) - time * curtain.speed * 0.6)) * (curtain.amp * 0.42)
+                    topPts.append(CGPoint(x: x, y: yMid + wave - curtain.thickness * 0.45))
+                    x += step
+                }
+                guard let first = topPts.first else { continue }
+                p.move(to: first)
+                for pt in topPts.dropFirst() {
+                    p.addLine(to: pt)
+                }
+                for pt in topPts.reversed() {
+                    p.addLine(to: CGPoint(x: pt.x, y: pt.y + curtain.thickness))
+                }
+                p.closeSubpath()
+
+                let g = Gradient(colors: [curtain.topColor, curtain.botColor])
+                ctx.fill(
+                    p,
+                    with: .linearGradient(
+                        g,
+                        startPoint: CGPoint(x: 0, y: max(0, yMid - curtain.thickness * 0.6)),
+                        endPoint: CGPoint(x: 0, y: min(h, yMid + curtain.thickness * 0.6))
                     )
+                )
+            }
+
+            let sparkles: [(CGFloat, CGFloat, Double, CGFloat)] = [
+                (0.22, 0.28, 0.5, 1.8),
+                (0.42, 0.64, 2.1, 2.2),
+                (0.66, 0.34, 3.6, 1.9),
+                (0.84, 0.58, 5.0, 2.1)
+            ]
+            for (rx, ry, phase, radius) in sparkles {
+                let driftY = CGFloat(sin(time * 1.8 + phase)) * 4.5
+                let alpha = 0.28 + 0.55 * (0.5 + 0.5 * sin(time * 2.5 + phase))
+                let c = CGPoint(x: rx * w, y: ry * h + driftY)
+                let rect = CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)
+                ctx.fill(Path(ellipseIn: rect), with: .color(Color(red: 1.0, green: 0.94, blue: 0.65).opacity(alpha)))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Ngọn lửa đỏ đậm tỏa nhẹ ra ngoài viền khung EVO (~5–8pt, không che nội dung hay bấm nhầm).
+private struct OuterCardFireAuraView: View {
+    let cornerRadius: CGFloat
+    let time: Double
+    let isDark: Bool
+
+    var body: some View {
+        Canvas { ctx, size in
+            let pad: CGFloat = 9
+            let rw = size.width - pad * 2
+            let rh = size.height - pad * 2
+            guard rw > 20, rh > 20 else { return }
+
+            let cr = min(cornerRadius, min(rw, rh) * 0.5)
+            let cardRect = CGRect(x: pad, y: pad, width: rw, height: rh)
+            let borderPath = RoundedRectangle(cornerRadius: cr, style: .continuous).path(in: cardRect)
+
+            ctx.stroke(
+                borderPath,
+                with: .color(Color(red: 0.84, green: 0.04, blue: 0.04).opacity(isDark ? 0.38 : 0.28)),
+                lineWidth: 4.5
+            )
+
+            let topLen = max(0, rw - 2 * cr)
+            let sideLen = max(0, rh - 2 * cr)
+            let arcLen = CGFloat.pi * 0.5 * cr
+            let totalLen = 2 * topLen + 2 * sideLen + 4 * arcLen
+            guard totalLen > 0 else { return }
+
+            func samplePerimeter(_ dist: CGFloat) -> (point: CGPoint, normal: CGPoint) {
+                var d = dist.truncatingRemainder(dividingBy: totalLen)
+                if d < 0 { d += totalLen }
+
+                if d < topLen {
+                    return (CGPoint(x: pad + cr + d, y: pad), CGPoint(x: 0, y: -1))
+                }
+                d -= topLen
+                if d < arcLen {
+                    let a = -CGFloat.pi * 0.5 + (d / max(1, cr))
+                    let cx = pad + rw - cr
+                    let cy = pad + cr
+                    let nx = cos(a), ny = sin(a)
+                    return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
+                }
+                d -= arcLen
+                if d < sideLen {
+                    return (CGPoint(x: pad + rw, y: pad + cr + d), CGPoint(x: 1, y: 0))
+                }
+                d -= sideLen
+                if d < arcLen {
+                    let a = d / max(1, cr)
+                    let cx = pad + rw - cr
+                    let cy = pad + rh - cr
+                    let nx = cos(a), ny = sin(a)
+                    return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
+                }
+                d -= arcLen
+                if d < topLen {
+                    return (CGPoint(x: pad + rw - cr - d, y: pad + rh), CGPoint(x: 0, y: 1))
+                }
+                d -= topLen
+                if d < arcLen {
+                    let a = CGFloat.pi * 0.5 + (d / max(1, cr))
+                    let cx = pad + cr
+                    let cy = pad + rh - cr
+                    let nx = cos(a), ny = sin(a)
+                    return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
+                }
+                d -= arcLen
+                if d < sideLen {
+                    return (CGPoint(x: pad, y: pad + rh - cr - d), CGPoint(x: -1, y: 0))
+                }
+                d -= sideLen
+                let a = CGFloat.pi + (d / max(1, cr))
+                let cx = pad + cr
+                let cy = pad + cr
+                let nx = cos(a), ny = sin(a)
+                return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
+            }
+
+            let flameCount = 32
+            for idx in 0..<flameCount {
+                let frac = CGFloat(idx) / CGFloat(flameCount)
+                let slide = CGFloat((time * 18.0).truncatingRemainder(dividingBy: Double(totalLen)))
+                let sample = samplePerimeter(frac * totalLen + slide * 0.12)
+                let phase = Double(idx) * 1.17
+                let flicker = 0.5 + 0.5 * sin(time * 5.2 + phase)
+                let reach: CGFloat = 4.2 + 3.6 * CGFloat(flicker)
+                let halfBase: CGFloat = 4.4 + 1.4 * CGFloat(flicker)
+                let sway = CGFloat(sin(time * 4.1 + phase)) * 1.6
+
+                let pt = sample.point
+                let n = sample.normal
+                let tx = -n.y
+                let ty = n.x
+
+                let baseL = CGPoint(x: pt.x - tx * halfBase, y: pt.y - ty * halfBase)
+                let baseR = CGPoint(x: pt.x + tx * halfBase, y: pt.y + ty * halfBase)
+                let tip = CGPoint(
+                    x: pt.x + n.x * reach + tx * sway,
+                    y: pt.y + n.y * reach + ty * sway - 1.2
+                )
+                let ctrlL = CGPoint(
+                    x: pt.x + n.x * (reach * 0.55) - tx * (halfBase * 0.65),
+                    y: pt.y + n.y * (reach * 0.55) - ty * (halfBase * 0.65)
+                )
+                let ctrlR = CGPoint(
+                    x: pt.x + n.x * (reach * 0.55) + tx * (halfBase * 0.65),
+                    y: pt.y + n.y * (reach * 0.55) + ty * (halfBase * 0.65)
+                )
+
+                var flame = Path()
+                flame.move(to: baseL)
+                flame.addQuadCurve(to: tip, control: ctrlL)
+                flame.addQuadCurve(to: baseR, control: ctrlR)
+                flame.closeSubpath()
+
+                let flameGrad = Gradient(stops: [
+                    .init(color: Color(red: 1.00, green: 0.34, blue: 0.12).opacity(isDark ? 0.85 : 0.78), location: 0.0),
+                    .init(color: Color(red: 0.82, green: 0.03, blue: 0.04).opacity(isDark ? 0.72 : 0.62), location: 0.45),
+                    .init(color: Color(red: 0.55, green: 0.00, blue: 0.02).opacity(0.0), location: 1.0)
+                ])
+                ctx.fill(
+                    flame,
+                    with: .linearGradient(flameGrad, startPoint: pt, endPoint: tip)
+                )
+            }
+
+            let emberCount = 12
+            for idx in 0..<emberCount {
+                let baseDist = (CGFloat(idx) + 0.35) / CGFloat(emberCount) * totalLen
+                let drift = CGFloat((time * 24.0 + Double(idx) * 19.0).truncatingRemainder(dividingBy: 5.5))
+                let sample = samplePerimeter(baseDist)
+                let outDist: CGFloat = 2.8 + drift
+                let radius: CGFloat = 1.6 - (drift / 5.5) * 0.8
+                let alpha = max(0.0, 0.85 - Double(drift / 5.5) * 0.82)
+                let c = CGPoint(
+                    x: sample.point.x + sample.normal.x * outDist,
+                    y: sample.point.y + sample.normal.y * outDist - drift * 0.35
+                )
+                let rect = CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)
+                ctx.fill(
+                    Path(ellipseIn: rect),
+                    with: .color(Color(red: 1.00, green: 0.72, blue: 0.24).opacity(alpha))
+                )
             }
         }
     }
@@ -2794,6 +3361,7 @@ private struct SunlightWaterRippleBackground: View {
 private struct AOVModCartSheet: View {
     let cartMods: [ModCatalogItem]
     let purchasedMods: [ModCatalogItem]
+    let customPurchases: [APIService.CustomSkinPurchaseItem]
     let balanceVnd: Int
     let palette: CatalogScreenPalette
     let isDark: Bool
@@ -2806,19 +3374,22 @@ private struct AOVModCartSheet: View {
     let onClearCart: () -> Void
     let onCheckoutCart: () -> Void
     let onConfirmPurchase: (PendingModPurchase) -> Void
-    let onDownloadMod: (ModCatalogItem) -> Void
-    let onOverwriteMod: (ModCatalogItem) -> Void
-    let onMergeMods: ([ModCatalogItem]) -> Void
+    let onDownloadEntry: (ModStoreDownloadEntry) -> Void
+    let onOverwriteEntry: (ModStoreDownloadEntry) -> Void
+    let onMergeEntries: ([ModStoreDownloadEntry]) -> Void
     let onRefreshPurchased: () -> Void
 
     @Environment(\.appLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTab: Int = 0
-    @State private var selectedPurchasedForMerge: Set<Int> = []
+    @State private var selectedPurchasedForMerge: Set<String> = []
 
     private var accentColor: Color { palette.accent(isDark: isDark) }
     private var totalCartVnd: Int {
         cartMods.reduce(0) { $0 + $1.resolvedPriceVnd }
+    }
+    private var totalPurchasedCount: Int {
+        purchasedMods.count + customPurchases.count
     }
 
     var body: some View {
@@ -2856,7 +3427,7 @@ private struct AOVModCartSheet: View {
                 // Segmented Switch: Cart vs Purchased (3 days)
                 Picker("", selection: $selectedTab) {
                     Text(language.text("modstore.cart.tab_cart_fmt", Int64(cartMods.count))).tag(0)
-                    Text(language.text("modstore.cart.tab_purchased_fmt", Int64(purchasedMods.count))).tag(1)
+                    Text(language.text("modstore.cart.tab_purchased_fmt", Int64(totalPurchasedCount))).tag(1)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -3037,7 +3608,7 @@ private struct AOVModCartSheet: View {
 
     @ViewBuilder
     private var purchasedContent: some View {
-        if purchasedMods.isEmpty {
+        if purchasedMods.isEmpty && customPurchases.isEmpty {
             Spacer()
             VStack(spacing: 12) {
                 Image(systemName: "tray")
@@ -3051,18 +3622,88 @@ private struct AOVModCartSheet: View {
             }
             Spacer()
         } else {
+            let allMergeableEntries: [ModStoreDownloadEntry] =
+                customPurchases.map(ModStoreDownloadEntry.custom)
+                + purchasedMods.filter { !$0.isTotoPackage }.map(ModStoreDownloadEntry.catalog)
+
             ScrollView {
                 LazyVStack(spacing: 10) {
+                    ForEach(customPurchases) { cItem in
+                        let entry = ModStoreDownloadEntry.custom(cItem)
+                        let checked = selectedPurchasedForMerge.contains(entry.id)
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 10) {
+                                Button {
+                                    if checked {
+                                        selectedPurchasedForMerge.remove(entry.id)
+                                    } else {
+                                        selectedPurchasedForMerge.insert(entry.id)
+                                    }
+                                } label: {
+                                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 20, weight: .semibold))
+                                        .foregroundStyle(checked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
+                                }
+                                .buttonStyle(.plain)
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(cItem.displayTitle)
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(TotoroxTheme.textPrimary)
+                                        .lineLimit(2)
+
+                                    HStack(spacing: 6) {
+                                        Text(
+                                            cItem.overrideMode == "all"
+                                                ? language.text("modstore.custom.mode_all")
+                                                : language.text("modstore.custom.mode_pick")
+                                        )
+                                        .font(.system(size: 10, weight: .heavy))
+                                        .foregroundStyle(accentColor)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(accentColor.opacity(0.14), in: Capsule())
+
+                                        if !cItem.targetSummary.isEmpty {
+                                            Text(cItem.targetSummary)
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+
+                                    HStack(spacing: 6) {
+                                        if !cItem.resourceVersion.isEmpty {
+                                            Text("v\(cItem.resourceVersion)")
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                        }
+                                        Text(remainingExpiryLabel(forRemaining: cItem.purchaseRemainingSeconds))
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundStyle(Color.orange)
+                                    }
+                                }
+                                Spacer()
+                            }
+
+                            purchasedActionButtons(for: entry)
+                        }
+                        .padding(12)
+                        .background(TotoroxTheme.cardBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
                     ForEach(purchasedMods) { item in
-                        let checked = selectedPurchasedForMerge.contains(item.id)
+                        let entry = ModStoreDownloadEntry.catalog(item)
+                        let checked = selectedPurchasedForMerge.contains(entry.id)
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 10) {
                                 Button {
                                     guard !item.isTotoPackage else { return }
                                     if checked {
-                                        selectedPurchasedForMerge.remove(item.id)
+                                        selectedPurchasedForMerge.remove(entry.id)
                                     } else {
-                                        selectedPurchasedForMerge.insert(item.id)
+                                        selectedPurchasedForMerge.insert(entry.id)
                                     }
                                 } label: {
                                     Image(systemName: item.isTotoPackage
@@ -3098,7 +3739,7 @@ private struct AOVModCartSheet: View {
                                                 .padding(.vertical, 1.5)
                                                 .background(accentColor.opacity(0.14), in: Capsule())
                                         }
-                                        Text(remainingExpiryLabel(for: item))
+                                        Text(remainingExpiryLabel(forRemaining: item.purchaseRemainingSeconds))
                                             .font(.system(size: 11, weight: .bold))
                                             .foregroundStyle(Color.orange)
                                     }
@@ -3106,33 +3747,7 @@ private struct AOVModCartSheet: View {
                                 Spacer()
                             }
 
-                            HStack(spacing: 8) {
-                                Button {
-                                    onDownloadMod(item)
-                                } label: {
-                                    Label(language.text("modstore.action.download_short"), systemImage: "arrow.down.to.line")
-                                        .font(.system(size: 12.5, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 36)
-                                        .background(palette.primaryButtonGradient)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-
-                                Button {
-                                    onOverwriteMod(item)
-                                } label: {
-                                    Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
-                                        .font(.system(size: 12.5, weight: .bold))
-                                        .foregroundStyle(accentColor)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 36)
-                                        .background(accentColor.opacity(0.12))
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                            }
+                            purchasedActionButtons(for: entry)
                         }
                         .padding(12)
                         .background(TotoroxTheme.cardBackground)
@@ -3144,30 +3759,62 @@ private struct AOVModCartSheet: View {
             }
 
             if selectedPurchasedForMerge.count >= 2 {
-                let mergeItems = purchasedMods.filter { selectedPurchasedForMerge.contains($0.id) }
-                Button {
-                    onMergeMods(mergeItems)
-                } label: {
-                    Label(
-                        language.text("modstore.purchased.merge_selected_fmt", Int64(mergeItems.count)),
-                        systemImage: "square.stack.3d.up.fill"
-                    )
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(palette.primaryButtonGradient)
-                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                let mergeEntries = allMergeableEntries.filter { selectedPurchasedForMerge.contains($0.id) }
+                if mergeEntries.count >= 2 {
+                    Button {
+                        onMergeEntries(mergeEntries)
+                    } label: {
+                        Label(
+                            language.text("modstore.purchased.merge_selected_fmt", Int64(mergeEntries.count)),
+                            systemImage: "square.stack.3d.up.fill"
+                        )
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(palette.primaryButtonGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(16)
+                    .background(TotoroxTheme.cardBackground)
                 }
-                .buttonStyle(.plain)
-                .padding(16)
-                .background(TotoroxTheme.cardBackground)
             }
         }
     }
 
-    private func remainingExpiryLabel(for item: ModCatalogItem) -> String {
-        guard let rem = item.purchaseRemainingSeconds, rem > 0 else {
+    private func purchasedActionButtons(for entry: ModStoreDownloadEntry) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                onDownloadEntry(entry)
+            } label: {
+                Label(language.text("modstore.action.download_short"), systemImage: "arrow.down.to.line")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .background(palette.primaryButtonGradient)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                onOverwriteEntry(entry)
+            } label: {
+                Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(accentColor)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+                    .background(accentColor.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func remainingExpiryLabel(forRemaining rem: TimeInterval?) -> String {
+        guard let rem, rem > 0 else {
             return language.text("modstore.purchased.expires_soon")
         }
         let totalHours = Int(rem / 3600)
@@ -3180,5 +3827,559 @@ private struct AOVModCartSheet: View {
             return language.text("modstore.purchased.expires_hours", Int64(hours))
         }
         return language.text("modstore.purchased.expires_soon")
+    }
+}
+
+// MARK: - Thẻ Custom Skin & Hộp thoại chọn Mod tất cả / Mod tự chọn
+
+private struct CustomSkinCatalogRow: View {
+    @Environment(\.appLanguage) private var language
+
+    let item: APIService.CustomSkinCatalogItem
+    let palette: CatalogScreenPalette
+    let isDark: Bool
+    let isDisabled: Bool
+    let onBuy: () -> Void
+
+    private var accentColor: Color { palette.accent(isDark: isDark) }
+    private var primaryTextColor: Color { palette.cardTextPrimary(isDark: isDark) }
+    private var secondaryTextColor: Color { palette.cardTextSecondary(isDark: isDark) }
+    private var frameEffect: SkinFrameEffect { SkinFrameEffect.resolve(forRaw: item.frameEffect) }
+
+    private var initialLetter: String {
+        let s = item.skinName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.first.map { String($0).uppercased() } ?? "S"
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(accentColor.opacity(0.16))
+                    .frame(width: 64, height: 64)
+                Text(initialLetter)
+                    .font(.system(size: 23, weight: .bold, design: .rounded))
+                    .foregroundStyle(accentColor)
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.white.opacity(isDark ? 0.24 : 0.78), lineWidth: 0.8)
+            )
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(item.skinName)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(primaryTextColor)
+                    .lineLimit(2)
+
+                HStack(spacing: 6) {
+                    if !item.heroName.isEmpty {
+                        Text(item.heroName)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(accentColor)
+                            .lineLimit(1)
+                    }
+
+                    Text(language.text("modstore.custom.badge"))
+                        .font(.system(size: 9.5, weight: .heavy))
+                        .foregroundStyle(accentColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(accentColor.opacity(0.14), in: Capsule())
+
+                    if frameEffect != .standard {
+                        Text(frameEffect.rawValue.uppercased())
+                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(frameEffect == .tierEVO ? Color(red: 0.94, green: 0.16, blue: 0.12) : accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                (frameEffect == .tierEVO ? Color.red : accentColor).opacity(0.14),
+                                in: Capsule()
+                            )
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    if item.isTierLocked {
+                        HStack(spacing: 3) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(language.text(frameEffect == .tierEVO ? "modstore.tier.evo_badge" : "modstore.tier.3s_badge"))
+                                .font(.system(size: 10.5, weight: .bold))
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.16), in: Capsule())
+                        .foregroundStyle(Color.orange)
+                    } else {
+                        Text("\(language.text("modstore.custom.mode_all")): \(item.modAllPriceVnd == 0 ? language.text("modstore.custom.free_price") : TotoroxCurrency.formatVND(item.modAllPriceVnd))")
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(secondaryTextColor)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Button(action: onBuy) {
+                        HStack(spacing: 4) {
+                            Image(systemName: item.isTierLocked ? "lock.fill" : "bag.fill")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(language.text(item.isTierLocked ? "modstore.tier.locked_action" : "modstore.action.buy_short"))
+                                .font(.system(size: 11.5, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(palette.primaryButtonGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .buttonStyle(AOVActionPressStyle())
+                    .disabled(isDisabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .modifier(
+            AnimatedSkinCardFrame(
+                effect: frameEffect,
+                baseFill: palette.glassCardFill(isDark: isDark),
+                baseStroke: accentColor.opacity(0.28),
+                baseStrokeWidth: 1.0,
+                cornerRadius: 16,
+                isDark: isDark
+            )
+        )
+        .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.09), radius: 10, y: 4)
+    }
+}
+
+private struct CustomSkinOverrideSheet: View {
+    let skin: APIService.CustomSkinCatalogItem
+    let targetSkins: [APIService.HeroTargetSkinOption]
+    let pricing: APIService.CustomSkinPricing
+    let balanceVnd: Int
+    let existingPurchases: [APIService.CustomSkinPurchaseItem]
+    let palette: CatalogScreenPalette
+    let isDark: Bool
+    let token: String
+    let hwid: String
+    let onOpenHistory: () -> Void
+    let onPurchaseCompleted: (APIService.CustomSkinPurchaseItem) -> Void
+
+    @Environment(\.appLanguage) private var language
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var selectedMode: String = "all"
+    @State private var selectedTargetIDs: Set<Int> = []
+    @State private var isSubmitting: Bool = false
+    @State private var statusText: String = ""
+    @State private var errorMessage: String? = nil
+    @State private var buildTask: Task<Void, Never>? = nil
+
+    private var accentColor: Color { palette.accent(isDark: isDark) }
+    private var selectableTargets: [APIService.HeroTargetSkinOption] {
+        let nonSelf = targetSkins.filter { $0.skinID != skin.skinID }
+        return nonSelf.isEmpty ? targetSkins : nonSelf
+    }
+
+    private var estimatedPriceVnd: Int {
+        pricing.totalPrice(mode: selectedMode, targetCount: selectedTargetIDs.count)
+    }
+
+    private var matchingActivePurchase: APIService.CustomSkinPurchaseItem? {
+        existingPurchases.first { item in
+            guard item.isPurchasedActive,
+                  item.heroID == skin.heroID,
+                  item.sourceSkinID == skin.skinID,
+                  item.overrideMode == selectedMode else {
+                return false
+            }
+            if selectedMode == "all" {
+                return true
+            }
+            return Set(item.targetSkinIDs) == selectedTargetIDs
+        }
+    }
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 12) {
+                // Header: Skin nguồn + Số dư ví
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(skin.skinName)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                .lineLimit(2)
+                            Text("\(skin.heroName) • #\(skin.skinID)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(accentColor)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(language.text("account.wallet_balance_label"))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                            Text(TotoroxCurrency.formatVND(balanceVnd))
+                                .font(.system(size: 13.5, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(accentColor)
+                        }
+                    }
+
+                    Text(language.text("modstore.purchase.storage_notice"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .background(TotoroxTheme.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+                Picker("", selection: $selectedMode) {
+                    Text(language.text("modstore.custom.mode_all")).tag("all")
+                    Text(language.text("modstore.custom.mode_pick")).tag("pick")
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .disabled(isSubmitting)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if selectedMode == "all" {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Label(language.text("modstore.custom.mode_all"), systemImage: "square.stack.3d.up.fill")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(TotoroxTheme.textPrimary)
+                                    Spacer()
+                                    Text(
+                                        pricing.modAllPriceVnd == 0
+                                            ? language.text("modstore.custom.free_price")
+                                            : TotoroxCurrency.formatVND(pricing.modAllPriceVnd)
+                                    )
+                                    .font(.system(size: 14.5, weight: .heavy, design: .monospaced))
+                                    .foregroundStyle(accentColor)
+                                }
+
+                                Text(language.text("modstore.custom.mode_all_desc", skin.heroName))
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(14)
+                            .background(TotoroxTheme.cardBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        } else {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(language.text("modstore.custom.mode_pick_desc"))
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+
+                                HStack(spacing: 8) {
+                                    Text("\(language.text("modstore.custom.entry_fee_label")): \(TotoroxCurrency.formatVND(pricing.customPickBasePriceVnd))")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(TotoroxTheme.textPrimary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(accentColor.opacity(0.12), in: Capsule())
+
+                                    Text(language.text("modstore.custom.step_fee_fmt", TotoroxCurrency.formatVND(pricing.customPickStepPriceVnd)))
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(accentColor)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(accentColor.opacity(0.12), in: Capsule())
+                                }
+
+                                Text(language.text("modstore.custom.selected_count_fmt", Int64(selectedTargetIDs.count)))
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(accentColor)
+
+                                LazyVStack(spacing: 8) {
+                                    ForEach(selectableTargets) { target in
+                                        let isChecked = selectedTargetIDs.contains(target.skinID)
+                                        Button {
+                                            toggleTargetSkin(target.skinID)
+                                        } label: {
+                                            HStack(spacing: 10) {
+                                                Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                                                    .font(.system(size: 19, weight: .semibold))
+                                                    .foregroundStyle(isChecked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
+
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(target.skinName)
+                                                        .font(.system(size: 13.5, weight: .bold))
+                                                        .foregroundStyle(TotoroxTheme.textPrimary)
+                                                        .lineLimit(1)
+                                                    Text("#\(target.skinID)")
+                                                        .font(.system(size: 11, design: .monospaced))
+                                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                                }
+                                                Spacer()
+                                                if target.isDefault {
+                                                    Text(language.text("modstore.custom.default_slot_tag"))
+                                                        .font(.system(size: 10, weight: .bold))
+                                                        .foregroundStyle(accentColor)
+                                                        .padding(.horizontal, 7)
+                                                        .padding(.vertical, 3)
+                                                        .background(accentColor.opacity(0.14), in: Capsule())
+                                                }
+                                            }
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 9)
+                                            .background(isChecked ? accentColor.opacity(0.08) : TotoroxTheme.pageBackground)
+                                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(isSubmitting)
+                                    }
+                                }
+                            }
+                            .padding(14)
+                            .background(TotoroxTheme.cardBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+
+                        if let err = errorMessage {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(Color.red)
+                                Text(err)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(Color.red)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.red.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+
+                        if isSubmitting {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                    .tint(accentColor)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(statusText.isEmpty ? language.text("modstore.custom.building_status") : statusText)
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(TotoroxTheme.textPrimary)
+                                    Text(language.text("modstore.custom.no_charge_note"))
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                }
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(accentColor.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
+
+                // Footer CTA
+                VStack(spacing: 10) {
+                    if matchingActivePurchase != nil {
+                        Text(language.text("modstore.custom.already_owned_note"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Button {
+                            onOpenHistory()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "clock.arrow.circlepath")
+                                Text(language.text("modstore.custom.open_from_history"))
+                            }
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(palette.primaryButtonGradient)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        let pickInvalid = selectedMode == "pick" && selectedTargetIDs.isEmpty
+                        let shortAmount = max(0, estimatedPriceVnd - balanceVnd)
+
+                        HStack {
+                            Text(language.text("modstore.custom.total_label"))
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                            Spacer()
+                            Text(estimatedPriceVnd == 0 ? language.text("modstore.custom.free_price") : TotoroxCurrency.formatVND(estimatedPriceVnd))
+                                .font(.system(size: 17, weight: .black, design: .monospaced))
+                                .foregroundStyle(accentColor)
+                        }
+
+                        if shortAmount > 0 {
+                            Text(language.text("modstore.purchase.insufficient_fmt", TotoroxCurrency.formatVND(shortAmount)))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Color.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        Button {
+                            submitOrder()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isSubmitting {
+                                    ProgressView()
+                                        .tint(.white)
+                                } else {
+                                    Image(systemName: "wand.and.stars")
+                                }
+                                Text(
+                                    estimatedPriceVnd == 0
+                                        ? language.text("modstore.custom.confirm_build_free")
+                                        : language.text("modstore.custom.confirm_build_fmt", TotoroxCurrency.formatVND(estimatedPriceVnd))
+                                )
+                            }
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(palette.primaryButtonGradient)
+                            .opacity((isSubmitting || pickInvalid || shortAmount > 0) ? 0.55 : 1.0)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSubmitting || pickInvalid || shortAmount > 0)
+                    }
+                }
+                .padding(16)
+                .background(TotoroxTheme.cardBackground)
+            }
+            .background(TotoroxTheme.pageBackground.ignoresSafeArea())
+            .navigationTitle(language.text("modstore.custom.sheet_title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(isSubmitting)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(language.text("common.cancel")) {
+                        buildTask?.cancel()
+                        dismiss()
+                    }
+                    .disabled(isSubmitting)
+                }
+            }
+            .onAppear {
+                if selectedTargetIDs.isEmpty {
+                    if let def = selectableTargets.first(where: \.isDefault) ?? selectableTargets.first {
+                        selectedTargetIDs = [def.skinID]
+                    }
+                }
+            }
+            .onDisappear {
+                buildTask?.cancel()
+            }
+        }
+    }
+
+    private func toggleTargetSkin(_ skinID: Int) {
+        if selectedTargetIDs.contains(skinID) {
+            if selectedTargetIDs.count <= 1 {
+                errorMessage = language.text("modstore.custom.pick_empty_error")
+                return
+            }
+            selectedTargetIDs.remove(skinID)
+            errorMessage = nil
+        } else {
+            selectedTargetIDs.insert(skinID)
+            errorMessage = nil
+        }
+    }
+
+    private func submitOrder() {
+        guard !isSubmitting else { return }
+        if selectedMode == "pick" && selectedTargetIDs.isEmpty {
+            errorMessage = language.text("modstore.custom.pick_empty_error")
+            return
+        }
+        errorMessage = nil
+        isSubmitting = true
+        statusText = language.text("modstore.custom.building_status")
+        let targetIDs = selectedMode == "pick" ? selectedTargetIDs.sorted() : []
+
+        buildTask?.cancel()
+        buildTask = Task {
+            let orderRes = await APIService.shared.submitCustomSkinOrder(
+                heroID: skin.heroID,
+                sourceSkinID: skin.skinID,
+                overrideMode: selectedMode,
+                targetSkinIDs: targetIDs,
+                token: token,
+                hwid: hwid
+            )
+            if Task.isCancelled { return }
+
+            switch orderRes {
+            case .failure(let err):
+                await MainActor.run {
+                    isSubmitting = false
+                    errorMessage = err.localizedDescription
+                }
+            case .success(let resp):
+                if resp.status == "completed", let purchase = resp.purchase {
+                    await MainActor.run {
+                        isSubmitting = false
+                        onPurchaseCompleted(purchase)
+                    }
+                    return
+                }
+                guard let jobID = resp.jobID, !jobID.isEmpty else {
+                    await MainActor.run {
+                        isSubmitting = false
+                        errorMessage = resp.message ?? language.text("modstore.custom.timeout_error")
+                    }
+                    return
+                }
+
+                for _ in 0..<100 {
+                    if Task.isCancelled { return }
+                    try? await Task.sleep(nanoseconds: 900_000_000)
+                    if Task.isCancelled { return }
+                    let jobRes = await APIService.shared.fetchCustomSkinJob(
+                        jobID: jobID,
+                        token: token,
+                        hwid: hwid
+                    )
+                    switch jobRes {
+                    case .success(let job):
+                        if job.status == "completed", let purchase = job.purchase {
+                            await MainActor.run {
+                                isSubmitting = false
+                                onPurchaseCompleted(purchase)
+                            }
+                            return
+                        } else if job.status == "failed" {
+                            await MainActor.run {
+                                isSubmitting = false
+                                errorMessage = job.error ?? job.message ?? language.text("modstore.custom.timeout_error")
+                            }
+                            return
+                        }
+                    case .failure:
+                        continue
+                    }
+                }
+
+                await MainActor.run {
+                    isSubmitting = false
+                    errorMessage = language.text("modstore.custom.timeout_error")
+                }
+            }
+        }
     }
 }
