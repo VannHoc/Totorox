@@ -1412,6 +1412,7 @@ private struct ForumImageGallerySheet: View {
     let initialIndex: Int
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appLanguage) private var language
     @State private var currentIndex: Int = 0
 
     var body: some View {
@@ -1427,16 +1428,34 @@ private struct ForumImageGallerySheet: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea()
 
+            VStack(spacing: 0) {
+                LinearGradient(
+                    colors: [Color.black.opacity(0.68), Color.black.opacity(0.28), .clear],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 120)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+
+                Spacer()
+            }
+
             VStack {
                 HStack {
                     if urls.count > 1 {
                         Text("\(currentIndex + 1) / \(urls.count)")
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .font(.system(size: 13.5, weight: .bold, design: .monospaced))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Color.white.opacity(0.16))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .background(Color.black.opacity(0.74))
                             .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.38), lineWidth: 1.0)
+                            )
+                            .shadow(color: Color.black.opacity(0.45), radius: 6, y: 2)
                     }
 
                     Spacer()
@@ -1445,17 +1464,29 @@ private struct ForumImageGallerySheet: View {
                         TotoroxHaptics.lightTap()
                         dismiss()
                     } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.18))
-                            .clipShape(Circle())
+                        HStack(spacing: 5) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13.5, weight: .heavy))
+                            Text(language.text("common.close"))
+                                .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 40)
+                        .background(Color.black.opacity(0.78))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.48), lineWidth: 1.15)
+                        )
+                        .shadow(color: Color.black.opacity(0.5), radius: 8, y: 2)
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(language.text("common.close"))
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 14)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
 
                 Spacer()
             }
