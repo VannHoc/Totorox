@@ -1742,8 +1742,8 @@ struct ModStoreView: View {
                         self.customPurchases.insert(newPurchase, at: 0)
                         self.customCartItems.removeAll { $0.id == cItem.id }
                     }
-                case .failure(let err):
-                    customFailureMsg = err.localizedDescription
+                case .failure(let msg):
+                    customFailureMsg = msg
                 }
                 if customFailureMsg != nil {
                     break
@@ -1781,9 +1781,14 @@ struct ModStoreView: View {
         }
     }
 
+    private enum CustomSkinCartBuildOutcome {
+        case success(APIService.CustomSkinPurchaseItem)
+        case failure(String)
+    }
+
     private func submitAndPollCustomSkinItem(
         _ cartItem: CustomSkinCartItem
-    ) async -> Result<APIService.CustomSkinPurchaseItem, APIServiceError> {
+    ) async -> CustomSkinCartBuildOutcome {
         let orderRes = await APIService.shared.submitCustomSkinOrder(
             heroID: cartItem.skin.heroID,
             sourceSkinID: cartItem.skin.skinID,
@@ -1794,17 +1799,17 @@ struct ModStoreView: View {
         )
         switch orderRes {
         case .failure(let err):
-            return .failure(err)
+            return .failure(err.localizedDescription)
         case .success(let resp):
             if resp.status == "completed", let purchase = resp.purchase {
                 return .success(purchase)
             }
             guard let jobID = resp.jobID, !jobID.isEmpty else {
-                return .failure(.serverError(resp.message ?? language.text("modstore.custom.timeout_error")))
+                return .failure(resp.message ?? language.text("modstore.custom.timeout_error"))
             }
             for _ in 0..<100 {
                 if Task.isCancelled {
-                    return .failure(.serverError(language.text("modstore.cancelled")))
+                    return .failure(language.text("modstore.cancelled"))
                 }
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 let jobRes = await APIService.shared.fetchCustomSkinJob(
@@ -1816,11 +1821,11 @@ struct ModStoreView: View {
                     if job.status == "completed", let purchase = job.purchase {
                         return .success(purchase)
                     } else if job.status == "failed" {
-                        return .failure(.serverError(job.error ?? job.message ?? language.text("modstore.custom.timeout_error")))
+                        return .failure(job.error ?? job.message ?? language.text("modstore.custom.timeout_error"))
                     }
                 }
             }
-            return .failure(.serverError(language.text("modstore.custom.timeout_error")))
+            return .failure(language.text("modstore.custom.timeout_error"))
         }
     }
 
