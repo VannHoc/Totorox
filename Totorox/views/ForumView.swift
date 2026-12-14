@@ -620,6 +620,12 @@ struct ForumPostDetailView: View {
     @State private var editingComment: ForumComment? = nil
     @State private var editingCommentText: String = ""
     @State private var deletingComment: ForumComment? = nil
+    @FocusState private var isCommentFocused: Bool
+
+    private func dismissKeyboard() {
+        isCommentFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
 
     private var isDark: Bool { colorScheme == .dark }
     private var isVietnamese: Bool {
@@ -637,6 +643,7 @@ struct ForumPostDetailView: View {
 
             VStack(spacing: 0) {
                 header
+                Divider().overlay(TotoroxTheme.dividerColor)
 
                 Group {
                     if isLoading && post == nil {
@@ -790,6 +797,11 @@ struct ForumPostDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .background(TotoroxTheme.cardBackground.opacity(0.96))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            dismissKeyboard()
+        }
     }
 
     private func content(_ post: ForumPostDetail) -> some View {
@@ -968,9 +980,15 @@ struct ForumPostDetailView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 4)
+            .padding(.top, 8)
             .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                dismissKeyboard()
+            }
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func commentRow(_ comment: ForumComment, isReply: Bool) -> some View {
@@ -1025,6 +1043,22 @@ struct ForumPostDetailView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(TotoroxTheme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    TotoroxHaptics.lightTap()
+                    replyTarget = comment
+                    isCommentFocused = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrowshape.turn.up.left")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(language.text("forum.reply"))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .padding(.vertical, 2)
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(.leading, isReply ? 26 : 0)
@@ -1054,6 +1088,7 @@ struct ForumPostDetailView: View {
             }
 
             HStack(spacing: 8) {
+                let canSendComment = !isSendingComment && !commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 TextField(
                     language.text("forum.comment_placeholder"),
                     text: $commentDraft,
@@ -1063,6 +1098,7 @@ struct ForumPostDetailView: View {
                 .lineLimit(1...4)
                 .foregroundStyle(TotoroxTheme.textPrimary)
                 .tint(TotoroxTheme.mintAccent)
+                .focused($isCommentFocused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(TotoroxTheme.searchBackground)
@@ -1082,13 +1118,16 @@ struct ForumPostDetailView: View {
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 34, height: 34)
-                            .background(TotoroxTheme.mintAccent)
+                            .background(
+                                canSendComment
+                                    ? TotoroxTheme.mintAccent
+                                    : TotoroxTheme.textSecondary.opacity(0.38)
+                            )
                             .clipShape(Circle())
                     }
                 }
                 .buttonStyle(.plain)
-                .disabled(isSendingComment || commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .opacity(commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
+                .disabled(!canSendComment)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
@@ -1169,6 +1208,7 @@ struct ForumPostDetailView: View {
             applyComments(resp.comments)
             commentDraft = ""
             replyTarget = nil
+            dismissKeyboard()
             TotoroxHaptics.success()
         case .failure(let err):
             composeError = err.localizedDescription
@@ -1274,34 +1314,31 @@ private struct ForumImageGrid: View {
             .buttonStyle(.plain)
         } else if urls.count == 3 {
             VStack(spacing: 6) {
-                gridTile(url: urls[0], index: 0, height: 190)
+                gridTile(url: urls[0], index: 0, maxHeight: 220)
                 HStack(spacing: 6) {
-                    gridTile(url: urls[1], index: 1, height: 145)
-                    gridTile(url: urls[2], index: 2, height: 145)
+                    gridTile(url: urls[1], index: 1, maxHeight: 200)
+                    gridTile(url: urls[2], index: 2, maxHeight: 200)
                 }
             }
         } else {
             let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)
             LazyVGrid(columns: columns, spacing: 6) {
                 ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
-                    gridTile(url: url, index: index, height: urls.count == 2 ? 175 : 148)
+                    gridTile(url: url, index: index, maxHeight: urls.count == 2 ? 220 : 180)
                 }
             }
         }
     }
 
-    private func gridTile(url: URL, index: Int, height: CGFloat) -> some View {
+    private func gridTile(url: URL, index: Int, maxHeight: CGFloat) -> some View {
         Button {
             TotoroxHaptics.lightTap()
             onTap(index)
         } label: {
-            Color.clear
-                .frame(height: height)
+            ForumRemoteImageView(url: url, contentMode: .fit)
                 .frame(maxWidth: .infinity)
-                .overlay {
-                    ForumRemoteImageView(url: url, contentMode: .fill)
-                }
-                .clipped()
+                .frame(height: maxHeight)
+                .background(TotoroxTheme.searchBackground.opacity(0.45))
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -1602,8 +1639,10 @@ struct ForumComposeView: View {
                     .padding(.top, 6)
                     .padding(.bottom, 32)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .onTapGesture {
                     activeField = nil
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
             }
         }

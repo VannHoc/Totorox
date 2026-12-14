@@ -977,7 +977,7 @@ struct CatalogView: View {
         return VStack(spacing: 0) {
             compactSubheader(
                 backTitle: CatalogGameID.aov.title(for: language),
-                trailingGame: nil,
+                trailingGame: .aov,
                 isOnVibrantBackground: true,
                 vibrantLightAccent: CatalogScreenPalette.crimsonRed.accent(isDark: isDark)
             ) {

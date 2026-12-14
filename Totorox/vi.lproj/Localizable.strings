@@ -626,6 +626,10 @@
 "modstore.cancelled" = "Đã hủy tải gói mod.";
 "modstore.action.download_overwrite" = "Tải & Đè file ngay";
 "modstore.action.cached_overwrite" = "Đè file ngay (Đã lưu)";
+"modstore.action.download_save" = "Tải & Lưu / Chia sẻ";
+"modstore.action.cached_save" = "Lưu / Chia sẻ (Đã lưu)";
+"modstore.action.download_n_files" = "Tải %lld gói Mod";
+"modstore.action.merge_and_download" = "Gộp & Tải %lld gói Mod";
 "modstore.action.download_short" = "Tải file";
 "modstore.download_complete" = "Tải thành công";
 "modstore.download_failed" = "Tải không thành công";
@@ -877,6 +881,8 @@
 "modstore.cart.empty" = "Giỏ hàng đang trống. Bấm biểu tượng giỏ trên gói mod skin để thêm vào đây.";
 "modstore.cart.total_label" = "Tổng thanh toán";
 "modstore.cart.checkout_fmt" = "Mua tất cả %lld gói (%@)";
+"modstore.cart.section_catalog" = "Mod Skin có sẵn";
+"modstore.cart.section_custom" = "Skin Tự tạo";
 "modstore.purchased_badge" = "Đã mua";
 "modstore.tier.basic" = "Cơ bản";
 "modstore.tier.price_fmt" = "Giá cấp: %@/skin";
@@ -950,6 +956,13 @@
 "modstore.custom.open_from_history" = "Mở trong Lịch sử (0đ)";
 "modstore.custom.confirm_build_fmt" = "Tạo gói Mod (%@)";
 "modstore.custom.confirm_build_free" = "Tạo gói Mod (0đ)";
+"modstore.custom.build_now_fmt" = "Tạo & Tải (%@)";
+"modstore.custom.build_now_free" = "Tạo & Tải (0đ)";
+"modstore.custom.add_to_cart" = "Thêm vào giỏ";
+"modstore.custom.in_cart_badge" = "Trong giỏ";
+"modstore.custom.all_targets_short" = "Tất cả trang phục";
+"modstore.custom.building_cart_item_fmt" = "Đang tạo %lld/%lld: %@...";
+"modstore.custom.pick_hint_short" = "Có Tự chọn";
 "modstore.custom.building_status" = "Đang build gói mod trên máy chủ...";
 "modstore.custom.no_charge_note" = "Chỉ trừ tiền ví sau khi máy chủ tạo tệp ZIP thành công 100%.";
 "modstore.custom.pick_empty_error" = "Vui lòng chọn ít nhất 1 trang phục đích.";

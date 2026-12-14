@@ -626,6 +626,10 @@
 "modstore.cancelled" = "Mod download cancelled.";
 "modstore.action.download_overwrite" = "Download & Overwrite Now";
 "modstore.action.cached_overwrite" = "Overwrite Now (Saved)";
+"modstore.action.download_save" = "Download & Save / Share";
+"modstore.action.cached_save" = "Save / Share (Saved)";
+"modstore.action.download_n_files" = "Download %lld Mods";
+"modstore.action.merge_and_download" = "Merge & Download %lld Mods";
 "modstore.action.download_short" = "Download";
 "modstore.download_complete" = "Download complete";
 "modstore.download_failed" = "Download failed";
@@ -877,6 +881,8 @@
 "modstore.cart.empty" = "Your cart is empty. Tap the cart icon on any mod skin to add it.";
 "modstore.cart.total_label" = "Total";
 "modstore.cart.checkout_fmt" = "Buy %lld Mods (%@)";
+"modstore.cart.section_catalog" = "Store Mods";
+"modstore.cart.section_custom" = "Custom Skins";
 "modstore.purchased_badge" = "Owned";
 "modstore.tier.basic" = "Basic";
 "modstore.tier.price_fmt" = "Tier price: %@/skin";
@@ -950,6 +956,13 @@
 "modstore.custom.open_from_history" = "Open in History (0đ)";
 "modstore.custom.confirm_build_fmt" = "Build Mod (%@)";
 "modstore.custom.confirm_build_free" = "Build Mod (Free)";
+"modstore.custom.build_now_fmt" = "Create & Get (%@)";
+"modstore.custom.build_now_free" = "Create & Get (Free)";
+"modstore.custom.add_to_cart" = "Add to Cart";
+"modstore.custom.in_cart_badge" = "In Cart";
+"modstore.custom.all_targets_short" = "All skins";
+"modstore.custom.building_cart_item_fmt" = "Building %lld/%lld: %@...";
+"modstore.custom.pick_hint_short" = "Custom Pick";
 "modstore.custom.building_status" = "Building mod package on server...";
 "modstore.custom.no_charge_note" = "Your wallet is only charged once the ZIP build succeeds 100%.";
 "modstore.custom.pick_empty_error" = "Please select at least 1 destination skin.";
