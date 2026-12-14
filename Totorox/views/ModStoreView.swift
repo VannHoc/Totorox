@@ -792,38 +792,36 @@ struct ModStoreView: View {
                     let totalCartCount = cartMods.count + customCartItems.count
                     let hasCartItems = totalCartCount > 0
                     let totalOwnedCount = purchasedMods.count + customPurchases.count
+                    let badgeCount = hasCartItems ? totalCartCount : totalOwnedCount
                     Button {
                         cartSheetInitialTab = (!hasCartItems && totalOwnedCount > 0) ? 1 : 0
                         showCartSheet = true
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 6) {
                             Image(systemName: "cart.fill")
                                 .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
                             Text(language.text("modstore.cart.button"))
                                 .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
-                            if hasCartItems {
-                                Text("\(totalCartCount)")
-                                    .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
-                                    .foregroundStyle(accentColor)
-                                    .padding(.horizontal, 6.5)
-                                    .padding(.vertical, 1.5)
-                                    .background(Color.white)
-                                    .clipShape(Capsule())
-                            } else if totalOwnedCount > 0 {
-                                Text("\(totalOwnedCount)")
-                                    .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 6.5)
-                                    .padding(.vertical, 1.5)
-                                    .background(accentColor)
-                                    .clipShape(Capsule())
+                            if badgeCount > 0 {
+                                Text(verbatim: "\(badgeCount)")
+                                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                    .foregroundColor(hasCartItems ? accentColor : .white)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .padding(.horizontal, 6)
+                                    .frame(minWidth: 19, minHeight: 19)
+                                    .background(
+                                        Capsule()
+                                            .fill(hasCartItems ? Color.white : accentColor)
+                                    )
                             }
                         }
-                        .foregroundStyle(hasCartItems ? .white : cardTextPrimary)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 7)
                         .background {
                             if hasCartItems {
                                 config.palette.primaryButtonGradient
@@ -3274,19 +3272,19 @@ private struct AnimatedSkinCardFrame: ViewModifier {
 
                 if effect == .tierEVO {
                     cardBody
-                        .overlay(
+                        .background(
                             OuterCardFireAuraView(
                                 cornerRadius: cornerRadius,
                                 time: t,
                                 isDark: isDark
                             )
-                            .padding(-9)
+                            .padding(-14)
                             .allowsHitTesting(false)
                         )
                         .shadow(
                             color: Color(red: 0.72, green: 0.02, blue: 0.04)
-                                .opacity((isDark ? 0.44 : 0.30) + 0.14 * pulse),
-                            radius: 8 + 4 * pulse,
+                                .opacity((isDark ? 0.42 : 0.26) + 0.12 * pulse),
+                            radius: 9 + 4 * pulse,
                             x: 0,
                             y: 3
                         )
@@ -3394,7 +3392,7 @@ private struct GoldenAuroraCardBackground: View {
     }
 }
 
-/// Ngọn lửa đỏ đậm tỏa nhẹ ra ngoài viền khung EVO (~5–8pt, không che nội dung hay bấm nhầm).
+/// Hào quang lửa đỏ đậm tỏa mượt ra ngoài viền khung EVO (đa lớp blur hữu cơ + tàn lửa bay lên).
 private struct OuterCardFireAuraView: View {
     let cornerRadius: CGFloat
     let time: Double
@@ -3402,7 +3400,7 @@ private struct OuterCardFireAuraView: View {
 
     var body: some View {
         Canvas { ctx, size in
-            let pad: CGFloat = 9
+            let pad: CGFloat = 14
             let rw = size.width - pad * 2
             let rh = size.height - pad * 2
             guard rw > 20, rh > 20 else { return }
@@ -3410,12 +3408,6 @@ private struct OuterCardFireAuraView: View {
             let cr = min(cornerRadius, min(rw, rh) * 0.5)
             let cardRect = CGRect(x: pad, y: pad, width: rw, height: rh)
             let borderPath = RoundedRectangle(cornerRadius: cr, style: .continuous).path(in: cardRect)
-
-            ctx.stroke(
-                borderPath,
-                with: .color(Color(red: 0.84, green: 0.04, blue: 0.04).opacity(isDark ? 0.38 : 0.28)),
-                lineWidth: 4.5
-            )
 
             let topLen = max(0, rw - 2 * cr)
             let sideLen = max(0, rh - 2 * cr)
@@ -3474,71 +3466,119 @@ private struct OuterCardFireAuraView: View {
                 return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
             }
 
-            let flameCount = 32
-            for idx in 0..<flameCount {
-                let frac = CGFloat(idx) / CGFloat(flameCount)
-                let slide = CGFloat((time * 18.0).truncatingRemainder(dividingBy: Double(totalLen)))
-                let sample = samplePerimeter(frac * totalLen + slide * 0.12)
-                let phase = Double(idx) * 1.17
-                let flicker = 0.5 + 0.5 * sin(time * 5.2 + phase)
-                let reach: CGFloat = 4.2 + 3.6 * CGFloat(flicker)
-                let halfBase: CGFloat = 4.4 + 1.4 * CGFloat(flicker)
-                let sway = CGFloat(sin(time * 4.1 + phase)) * 1.6
-
-                let pt = sample.point
-                let n = sample.normal
-                let tx = -n.y
-                let ty = n.x
-
-                let baseL = CGPoint(x: pt.x - tx * halfBase, y: pt.y - ty * halfBase)
-                let baseR = CGPoint(x: pt.x + tx * halfBase, y: pt.y + ty * halfBase)
-                let tip = CGPoint(
-                    x: pt.x + n.x * reach + tx * sway,
-                    y: pt.y + n.y * reach + ty * sway - 1.2
+            // Hàm tạo dải sóng lửa liền mạch bao quanh viền (không vẽ gai nhọn rời rạc)
+            func buildFireEnvelope(baseReach: CGFloat, amp: CGFloat, speedScale: Double, phaseShift: Double) -> Path {
+                let steps = 110
+                var pts: [CGPoint] = []
+                pts.reserveCapacity(steps)
+                for i in 0..<steps {
+                    let frac = CGFloat(i) / CGFloat(steps)
+                    let theta = Double(frac) * .pi * 2.0
+                    let sample = samplePerimeter(frac * totalLen)
+                    let upwardBias: CGFloat = sample.normal.y < 0 ? 1.32 : (sample.normal.y > 0 ? 0.72 : 0.95)
+                    let wave =
+                        0.45 * sin(theta * 5.0 + time * 3.1 * speedScale + phaseShift)
+                        + 0.35 * sin(theta * 9.0 - time * 4.4 * speedScale + phaseShift * 1.7)
+                        + 0.20 * cos(theta * 14.0 + time * 5.8 * speedScale - phaseShift * 0.9)
+                    let reach = max(1.0, (baseReach + amp * CGFloat(0.5 + 0.5 * wave)) * upwardBias)
+                    let liftY: CGFloat = sample.normal.y < 0 ? -1.4 : -0.4
+                    pts.append(
+                        CGPoint(
+                            x: sample.point.x + sample.normal.x * reach,
+                            y: sample.point.y + sample.normal.y * reach + liftY
+                        )
+                    )
+                }
+                var path = Path()
+                guard pts.count >= 3 else { return path }
+                let firstMid = CGPoint(
+                    x: (pts[pts.count - 1].x + pts[0].x) * 0.5,
+                    y: (pts[pts.count - 1].y + pts[0].y) * 0.5
                 )
-                let ctrlL = CGPoint(
-                    x: pt.x + n.x * (reach * 0.55) - tx * (halfBase * 0.65),
-                    y: pt.y + n.y * (reach * 0.55) - ty * (halfBase * 0.65)
-                )
-                let ctrlR = CGPoint(
-                    x: pt.x + n.x * (reach * 0.55) + tx * (halfBase * 0.65),
-                    y: pt.y + n.y * (reach * 0.55) + ty * (halfBase * 0.65)
-                )
+                path.move(to: firstMid)
+                for i in 0..<pts.count {
+                    let curr = pts[i]
+                    let next = pts[(i + 1) % pts.count]
+                    let mid = CGPoint(x: (curr.x + next.x) * 0.5, y: (curr.y + next.y) * 0.5)
+                    path.addQuadCurve(to: mid, control: curr)
+                }
+                path.closeSubpath()
+                return path
+            }
 
-                var flame = Path()
-                flame.move(to: baseL)
-                flame.addQuadCurve(to: tip, control: ctrlL)
-                flame.addQuadCurve(to: baseR, control: ctrlR)
-                flame.closeSubpath()
+            let pulse = 0.5 + 0.5 * sin(time * 2.4)
 
-                let flameGrad = Gradient(stops: [
-                    .init(color: Color(red: 1.00, green: 0.34, blue: 0.12).opacity(isDark ? 0.85 : 0.78), location: 0.0),
-                    .init(color: Color(red: 0.82, green: 0.03, blue: 0.04).opacity(isDark ? 0.72 : 0.62), location: 0.45),
-                    .init(color: Color(red: 0.55, green: 0.00, blue: 0.02).opacity(0.0), location: 1.0)
+            // Lớp 1: Quầng nhiệt đỏ thẫm tỏa mềm ngoài viền
+            ctx.drawLayer { layer in
+                layer.addFilter(.blur(radius: 6.5))
+                let outerPath = buildFireEnvelope(baseReach: 4.5, amp: 4.2, speedScale: 0.85, phaseShift: 0.0)
+                let outerGrad = Gradient(colors: [
+                    Color(red: 0.78, green: 0.02, blue: 0.03).opacity((isDark ? 0.82 : 0.62) + 0.12 * pulse),
+                    Color(red: 0.52, green: 0.00, blue: 0.02).opacity(isDark ? 0.68 : 0.48),
+                    Color(red: 0.86, green: 0.06, blue: 0.04).opacity((isDark ? 0.76 : 0.56) + 0.10 * pulse)
                 ])
-                ctx.fill(
-                    flame,
-                    with: .linearGradient(flameGrad, startPoint: pt, endPoint: tip)
+                layer.fill(
+                    outerPath,
+                    with: .linearGradient(
+                        outerGrad,
+                        startPoint: CGPoint(x: 0, y: 0),
+                        endPoint: CGPoint(x: size.width, y: size.height)
+                    )
                 )
             }
 
-            let emberCount = 12
-            for idx in 0..<emberCount {
-                let baseDist = (CGFloat(idx) + 0.35) / CGFloat(emberCount) * totalLen
-                let drift = CGFloat((time * 24.0 + Double(idx) * 19.0).truncatingRemainder(dividingBy: 5.5))
-                let sample = samplePerimeter(baseDist)
-                let outDist: CGFloat = 2.8 + drift
-                let radius: CGFloat = 1.6 - (drift / 5.5) * 0.8
-                let alpha = max(0.0, 0.85 - Double(drift / 5.5) * 0.82)
-                let c = CGPoint(
-                    x: sample.point.x + sample.normal.x * outDist,
-                    y: sample.point.y + sample.normal.y * outDist - drift * 0.35
+            // Lớp 2: Dải lửa đỏ rực chuyển cam uốn lượn mềm sát viền
+            ctx.drawLayer { layer in
+                layer.addFilter(.blur(radius: 2.8))
+                let midPath = buildFireEnvelope(baseReach: 2.4, amp: 3.4, speedScale: 1.15, phaseShift: 2.1)
+                let midGrad = Gradient(stops: [
+                    .init(color: Color(red: 1.00, green: 0.42, blue: 0.08).opacity(isDark ? 0.88 : 0.72), location: 0.0),
+                    .init(color: Color(red: 0.88, green: 0.05, blue: 0.05).opacity(isDark ? 0.82 : 0.68), location: 0.5),
+                    .init(color: Color(red: 0.68, green: 0.01, blue: 0.03).opacity(isDark ? 0.78 : 0.62), location: 1.0)
+                ])
+                layer.fill(
+                    midPath,
+                    with: .linearGradient(
+                        midGrad,
+                        startPoint: CGPoint(x: size.width * 0.5, y: 0),
+                        endPoint: CGPoint(x: size.width * 0.5, y: size.height)
+                    )
                 )
-                let rect = CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)
-                ctx.fill(
-                    Path(ellipseIn: rect),
-                    with: .color(Color(red: 1.00, green: 0.72, blue: 0.24).opacity(alpha))
+            }
+
+            // Lớp 3: Viền lõi lửa rực sát mép thẻ
+            ctx.drawLayer { layer in
+                layer.addFilter(.blur(radius: 1.2))
+                layer.stroke(
+                    borderPath,
+                    with: .color(Color(red: 1.00, green: 0.52, blue: 0.14).opacity(isDark ? 0.85 : 0.68)),
+                    lineWidth: 2.4
                 )
+            }
+
+            // Lớp 4: Tàn lửa vàng-cam nhỏ bay lên mềm mại quanh viền
+            ctx.drawLayer { layer in
+                layer.addFilter(.blur(radius: 0.6))
+                let emberCount = 14
+                for idx in 0..<emberCount {
+                    let baseDist = (CGFloat(idx) + 0.37) / CGFloat(emberCount) * totalLen
+                    let cycle = 2.6 + Double(idx % 3) * 0.7
+                    let prog = (time * 0.85 + Double(idx) * 0.43).truncatingRemainder(dividingBy: cycle) / cycle
+                    let sample = samplePerimeter(baseDist)
+                    let outDist: CGFloat = 2.0 + CGFloat(prog) * 7.5
+                    let swayX = CGFloat(sin(prog * .pi * 2.0 + Double(idx))) * 2.2
+                    let radius: CGFloat = 1.7 * (1.0 - CGFloat(prog) * 0.55)
+                    let alpha = sin(prog * .pi) * (isDark ? 0.92 : 0.78)
+                    let c = CGPoint(
+                        x: sample.point.x + sample.normal.x * outDist + swayX,
+                        y: sample.point.y + sample.normal.y * outDist - CGFloat(prog) * 5.0
+                    )
+                    let rect = CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)
+                    layer.fill(
+                        Path(ellipseIn: rect),
+                        with: .color(Color(red: 1.00, green: 0.78, blue: 0.28).opacity(alpha))
+                    )
+                }
             }
         }
     }
