@@ -4710,6 +4710,10 @@ extension APIService {
             return s.isEmpty ? (h.isEmpty ? "Custom Mod #\(sourceSkinID)" : h) : s
         }
 
+        var isTotoPackage: Bool {
+            fileName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix(".toto")
+        }
+
         var exportFileName: String {
             let h = heroName.trimmingCharacters(in: .whitespacesAndNewlines)
             let s = sourceSkinName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4718,12 +4722,15 @@ extension APIService {
             let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:*?\"<>|"))
             var stem = title.components(separatedBy: forbidden).joined(separator: "_")
                 .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-            if stem.lowercased().hasSuffix(".zip") { stem = String(stem.dropLast(4)) }
+            if stem.lowercased().hasSuffix(".zip") || stem.lowercased().hasSuffix(".toto") {
+                stem = String(stem.dropLast(stem.lowercased().hasSuffix(".toto") ? 5 : 4))
+            }
             let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))
             stem = stem.trimmingCharacters(in: trim)
             while stem.utf8.count > 240 { stem.removeLast() }
             stem = stem.trimmingCharacters(in: trim)
-            return "\(stem.isEmpty ? "CustomMod" : stem).zip"
+            let ext = isTotoPackage ? "toto" : "zip"
+            return "\(stem.isEmpty ? "CustomMod" : stem).\(ext)"
         }
 
         private enum CodingKeys: String, CodingKey {

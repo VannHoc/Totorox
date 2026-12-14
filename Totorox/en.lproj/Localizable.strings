@@ -644,7 +644,7 @@
 "modstore.action.cached_merge" = "Send %lld Saved Mods to Merge";
 "modstore.error.invalid_zip" = "Downloaded file is not a valid .zip archive.";
 "modstore.error.invalid_toto" = "Downloaded file is not a valid .toto package.";
-"modstore.error.toto_merge_unsupported" = "Signed .toto packages only support direct Overwrite and cannot be merged like .zip mods.";
+"modstore.error.toto_merge_unsupported" = "Cannot mix .toto and .zip files in the same merge. Please select files of the same format.";
 "modstore.error.checksum_mismatch" = "Downloaded file failed SHA-256 verification. Please retry.";
 
 /* --- Files Document Picker & Live Overwrite Progress --- */
@@ -963,11 +963,11 @@
 "modstore.custom.all_targets_short" = "All skins";
 "modstore.custom.building_cart_item_fmt" = "Building %lld/%lld: %@...";
 "modstore.custom.pick_hint_short" = "Custom Pick";
-"modstore.custom.building_status" = "Building mod package on server...";
-"modstore.custom.no_charge_note" = "Your wallet is only charged once the ZIP build succeeds 100%.";
+"modstore.custom.building_status" = "Creating mod package...";
+"modstore.custom.no_charge_note" = "You are only charged when the mod package is created successfully.";
 "modstore.custom.pick_empty_error" = "Please select at least 1 destination skin.";
-"modstore.custom.section_kho" = "Mod Store (Manual & EVO)";
-"modstore.custom.section_auto" = "Custom Skin Overrides";
+"modstore.custom.section_kho" = "Premium Admin-Edited Skins";
+"modstore.custom.section_auto" = "Custom Skins";
 "modstore.custom.from_fmt" = "From: %@";
 "modstore.custom.timeout_error" = "Server build timed out. If it finished, please check your History tab.";
 "modstore.custom.free_price" = "Free";

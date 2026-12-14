@@ -112,7 +112,7 @@ private enum ModStoreDownloadEntry: Identifiable, Hashable {
     var isTotoPackage: Bool {
         switch self {
         case .catalog(let item): return item.isTotoPackage
-        case .custom: return false
+        case .custom(let item): return item.isTotoPackage
         }
     }
 }
@@ -1278,28 +1278,27 @@ struct ModStoreView: View {
                         }
                         .buttonStyle(.plain)
 
-                        if !single.isTotoPackage {
-                            Button {
-                                executeBatch(items: [single], destination: .merge)
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "square.stack.3d.up.fill")
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                    Text(language.text("modstore.action.send_to_merge_short"))
-                                        .font(.system(size: 12.5, weight: .bold))
-                                        .lineLimit(1)
-                                }
-                                .foregroundStyle(cardTextPrimary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 38)
-                                .background(cardInnerSurface)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Button {
+                            executeBatch(items: [single], destination: .merge)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "square.stack.3d.up.fill")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(language.text("modstore.action.send_to_merge_short"))
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .lineLimit(1)
                             }
-                            .buttonStyle(.plain)
+                            .foregroundStyle(cardTextPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 38)
+                            .background(cardInnerSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
+                        .buttonStyle(.plain)
                     }
                 } else if count >= 2 {
                     let hasToto = selectedItems.contains(where: \.isTotoPackage)
+                    let hasZip = selectedItems.contains(where: { !$0.isTotoPackage })
                     Button {
                         executeBatch(items: selectedItems, destination: .share)
                     } label: {
@@ -1318,7 +1317,7 @@ struct ModStoreView: View {
                     }
                     .buttonStyle(.plain)
 
-                    if !hasToto {
+                    if !(hasToto && hasZip) {
                         Button {
                             executeBatch(items: selectedItems, destination: .merge)
                         } label: {
@@ -1879,7 +1878,9 @@ struct ModStoreView: View {
 
     private func executeBatch(entries: [ModStoreDownloadEntry], destination: ModDestinationAction) {
         guard !entries.isEmpty, !isDownloading else { return }
-        if destination == .merge, entries.contains(where: \.isTotoPackage) {
+        let hasToto = entries.contains(where: \.isTotoPackage)
+        let hasZip = entries.contains(where: { !$0.isTotoPackage })
+        if destination == .merge, hasToto, hasZip {
             noticePrompt = ModStoreNoticePrompt(
                 icon: "info.circle.fill",
                 tone: .warning,
@@ -2067,7 +2068,7 @@ struct ModStoreView: View {
                         do {
                             try ModStoreCache.shared.validateDownloadedArchive(
                                 at: stagedURL,
-                                isToto: false,
+                                isToto: customItem.isTotoPackage,
                                 expectedSHA256: customItem.sha256
                             )
                             resolvedURLs.append(stagedURL)
@@ -2634,16 +2635,6 @@ private struct ModStoreItemRow: View {
                     .foregroundStyle(secondaryTextColor)
                     .fixedSize(horizontal: true, vertical: false)
 
-                if item.isTotoPackage {
-                    Text("TOTO")
-                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                        .foregroundStyle(accentColor)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(accentColor.opacity(0.14), in: Capsule())
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-
                 Text("• \(sizeText)")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(secondaryTextColor)
@@ -2678,16 +2669,6 @@ private struct ModStoreItemRow: View {
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(secondaryTextColor)
                         .fixedSize(horizontal: true, vertical: false)
-
-                    if item.isTotoPackage {
-                        Text("TOTO")
-                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                            .foregroundStyle(accentColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(accentColor.opacity(0.14), in: Capsule())
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
                 }
 
                 HStack(spacing: 8) {
@@ -2782,16 +2763,6 @@ private struct ModStoreItemRow: View {
                             .minimumScaleFactor(0.75)
                     }
 
-                    if item.isTotoPackage {
-                        Text("TOTO")
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(accentColor.opacity(0.16), in: Capsule())
-                            .foregroundStyle(accentColor)
-                            .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-
                     aovHeaderPriceOrStatusPill
                         .fixedSize(horizontal: true, vertical: false)
 
@@ -2854,21 +2825,25 @@ private struct ModStoreItemRow: View {
     }
 
     private var aovMetadataChips: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text("v\(item.displayVersion)")
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 2.5)
                 .background(accentColor.opacity(0.12), in: Capsule())
                 .foregroundStyle(accentColor)
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .fixedSize(horizontal: true, vertical: false)
 
             Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 2.5)
                 .background(innerSurfaceColor, in: Capsule())
                 .foregroundStyle(secondaryTextColor)
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .fixedSize(horizontal: true, vertical: false)
         }
     }
@@ -2882,21 +2857,21 @@ private struct ModStoreItemRow: View {
                 action: onDownload
             )
         } else if !item.isPurchasedActive && item.resolvedPriceVnd > 0 {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Button {
                     TotoroxHaptics.lightTap()
                     onToggleCart()
                 } label: {
                     Image(systemName: isInCart ? "checkmark.circle.fill" : "cart.badge.plus")
-                        .font(.system(size: 13.5, weight: .bold))
+                        .font(.system(size: 12.5, weight: .bold))
                         .foregroundStyle(isInCart ? .white : accentColor)
-                        .frame(width: 34, height: 30)
+                        .frame(width: 28, height: 28)
                         .background(
                             isInCart
                                 ? AnyShapeStyle(palette.primaryButtonGradient)
                                 : AnyShapeStyle(innerSurfaceColor)
                         )
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .stroke(accentColor.opacity(0.35), lineWidth: 0.9)
@@ -3005,18 +2980,18 @@ private struct ModStoreItemRow: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: 3.5) {
                 Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 10.5, weight: .bold))
                 Text(title)
-                    .font(.system(size: 11.5, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .lineLimit(1)
             }
             .foregroundStyle(Color.white)
-            .padding(.horizontal, 10)
-            .frame(height: 30)
+            .padding(.horizontal, 8.5)
+            .frame(height: 28)
             .background(palette.primaryButtonGradient)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .stroke(Color.white.opacity(0.24), lineWidth: 0.8)
@@ -4115,7 +4090,7 @@ private struct AOVModCartSheet: View {
         } else {
             let allMergeableEntries: [ModStoreDownloadEntry] =
                 customPurchases.map(ModStoreDownloadEntry.custom)
-                + purchasedMods.filter { !$0.isTotoPackage }.map(ModStoreDownloadEntry.catalog)
+                + purchasedMods.map(ModStoreDownloadEntry.catalog)
 
             ScrollView {
                 LazyVStack(spacing: 10) {
@@ -4191,25 +4166,17 @@ private struct AOVModCartSheet: View {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 10) {
                                 Button {
-                                    guard !item.isTotoPackage else { return }
                                     if checked {
                                         selectedPurchasedForMerge.remove(entry.id)
                                     } else {
                                         selectedPurchasedForMerge.insert(entry.id)
                                     }
                                 } label: {
-                                    Image(systemName: item.isTotoPackage
-                                        ? "lock.shield.fill"
-                                        : (checked ? "checkmark.circle.fill" : "circle"))
-                                        .font(.system(size: item.isTotoPackage ? 18 : 20, weight: .semibold))
-                                        .foregroundStyle(
-                                            item.isTotoPackage
-                                                ? accentColor.opacity(0.65)
-                                                : (checked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
-                                        )
+                                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 20, weight: .semibold))
+                                        .foregroundStyle(checked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(item.isTotoPackage)
 
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.name)
@@ -4222,14 +4189,6 @@ private struct AOVModCartSheet: View {
                                             Text(item.heroName)
                                                 .font(.system(size: 11.5, weight: .semibold))
                                                 .foregroundStyle(accentColor)
-                                        }
-                                        if item.isTotoPackage {
-                                            Text("TOTO")
-                                                .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                                                .foregroundStyle(accentColor)
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1.5)
-                                                .background(accentColor.opacity(0.14), in: Capsule())
                                         }
                                         Text(remainingExpiryLabel(forRemaining: item.purchaseRemainingSeconds))
                                             .font(.system(size: 11, weight: .bold))
@@ -4370,29 +4329,44 @@ private struct CustomSkinCatalogRow: View {
                     .strokeBorder(Color.white.opacity(isDark ? 0.24 : 0.78), lineWidth: 0.8)
             )
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(item.skinName)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 15.5, weight: .bold))
                     .foregroundStyle(primaryTextColor)
                     .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 6) {
+                HStack(alignment: .center, spacing: 6) {
                     if !item.heroName.isEmpty {
                         Text(item.heroName)
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(accentColor)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .minimumScaleFactor(0.75)
                     }
 
-                    Text(language.text("modstore.custom.badge"))
-                        .font(.system(size: 9.5, weight: .heavy))
-                        .foregroundStyle(accentColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(accentColor.opacity(0.14), in: Capsule())
+                    if item.isTierLocked {
+                        HStack(spacing: 3) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(language.text(frameEffect == .tierEVO ? "modstore.tier.evo_badge" : "modstore.tier.3s_badge"))
+                                .font(.system(size: 10.5, weight: .bold))
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.orange.opacity(0.16), in: Capsule())
+                        .foregroundStyle(Color.orange)
                         .fixedSize(horizontal: true, vertical: false)
+                    } else {
+                        Text(item.modAllPriceVnd == 0 ? language.text("modstore.custom.free_price") : TotoroxCurrency.formatVND(item.modAllPriceVnd))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(accentColor.opacity(0.14), in: Capsule())
+                            .foregroundStyle(accentColor)
+                            .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
 
                     if frameEffect != .standard {
                         Text(frameEffect.rawValue.uppercased())
@@ -4416,45 +4390,34 @@ private struct CustomSkinCatalogRow: View {
                             .background(TotoroxTheme.mintAccent, in: Capsule())
                             .fixedSize(horizontal: true, vertical: false)
                     }
+
+                    Spacer(minLength: 0)
                 }
 
                 HStack(spacing: 6) {
-                    if item.isTierLocked {
-                        HStack(spacing: 3) {
-                            Image(systemName: "lock.fill")
-                                .font(.system(size: 9.5, weight: .bold))
-                            Text(language.text(frameEffect == .tierEVO ? "modstore.tier.evo_badge" : "modstore.tier.3s_badge"))
-                                .font(.system(size: 10.5, weight: .bold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.16), in: Capsule())
-                        .foregroundStyle(Color.orange)
-                    } else {
-                        Text("\(language.text("modstore.custom.mode_all")): \(item.modAllPriceVnd == 0 ? language.text("modstore.custom.free_price") : TotoroxCurrency.formatVND(item.modAllPriceVnd))")
-                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .foregroundStyle(secondaryTextColor)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
+                    Text(language.text("modstore.custom.mode_all"))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2.5)
+                        .background(accentColor.opacity(0.12), in: Capsule())
+                        .foregroundStyle(accentColor)
+                        .font(.system(size: 10, weight: .bold))
+                        .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
 
                     Button(action: onBuy) {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3.5) {
                             Image(systemName: item.isTierLocked ? "lock.fill" : "bag.fill")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 10.5, weight: .bold))
                             Text(language.text(item.isTierLocked ? "modstore.tier.locked_action" : "modstore.action.buy_short"))
-                                .font(.system(size: 11.5, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                                 .lineLimit(1)
                         }
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
                         .background(palette.primaryButtonGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .fixedSize(horizontal: true, vertical: false)
                     .buttonStyle(AOVActionPressStyle())
