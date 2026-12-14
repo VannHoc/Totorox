@@ -992,31 +992,33 @@ struct ForumPostDetailView: View {
     }
 
     private func commentRow(_ comment: ForumComment, isReply: Bool) -> some View {
-        HStack(alignment: .top, spacing: 9) {
+        let isReplyingToThis = replyTarget?.id == comment.id
+        return HStack(alignment: .top, spacing: 10) {
             TitleAvatarFrameView(
                 username: comment.username,
                 frame: comment.frame,
-                size: isReply ? 24 : 28,
+                size: isReply ? 28 : 32,
                 avatarUrl: comment.avatarUrl,
                 animate: true
             )
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
                     Text(comment.username)
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     if let frame = comment.frame {
                         TitleBadgePillView(frame: frame, compact: true, animate: true)
                     }
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 4)
                     Text(comment.createdAtVn)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                     Menu {
                         Button(language.text("forum.reply")) {
                             replyTarget = comment
+                            isCommentFocused = true
                         }
                         Button(language.text("forum.report")) {
                             reportCommentTarget = comment
@@ -1033,15 +1035,17 @@ struct ForumPostDetailView: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(TotoroxTheme.textSecondary)
-                            .padding(.leading, 4)
+                            .frame(width: 34, height: 28)
+                            .contentShape(Rectangle())
                     }
                 }
 
                 Text(comment.content)
-                    .font(.system(size: 13))
+                    .font(.system(size: 13.5))
                     .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineSpacing(2.5)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button {
@@ -1049,41 +1053,84 @@ struct ForumPostDetailView: View {
                     replyTarget = comment
                     isCommentFocused = true
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrowshape.turn.up.left")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(language.text("forum.reply"))
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrowshape.turn.up.left.fill")
                             .font(.system(size: 11, weight: .semibold))
+                        Text(language.text("forum.reply"))
+                            .font(.system(size: 12, weight: .semibold))
                     }
-                    .foregroundStyle(TotoroxTheme.textSecondary)
-                    .padding(.vertical, 2)
+                    .foregroundStyle(isReplyingToThis ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(
+                        isReplyingToThis
+                            ? TotoroxTheme.mintAccent.opacity(isDark ? 0.22 : 0.14)
+                            : TotoroxTheme.searchBackground
+                    )
+                    .clipShape(Capsule())
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .padding(.top, 2)
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            isReplyingToThis
+                ? TotoroxTheme.mintAccent.opacity(isDark ? 0.14 : 0.08)
+                : TotoroxTheme.cardBackground.opacity(0.65)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    isReplyingToThis ? TotoroxTheme.mintAccent.opacity(0.45) : TotoroxTheme.cardBorderColor.opacity(0.6),
+                    lineWidth: isReplyingToThis ? 1.0 : 0.6
+                )
+        )
         .padding(.leading, isReply ? 26 : 0)
-        .padding(.vertical, 4)
     }
 
     private var commentComposer: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             if let replyTarget {
-                HStack(spacing: 6) {
-                    Text("\(language.text("forum.reply")) @\(replyTarget.username)")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                    Spacer(minLength: 0)
+                HStack(alignment: .center, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(TotoroxTheme.mintAccent)
+                        .frame(width: 3, height: 34)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(language.text("forum.reply")) @\(replyTarget.username)")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .lineLimit(1)
+
+                        Text(replyTarget.content)
+                            .font(.system(size: 12))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 4)
+
                     Button {
+                        TotoroxHaptics.lightTap()
                         self.replyTarget = nil
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12))
+                            .font(.system(size: 18))
                             .foregroundStyle(TotoroxTheme.textSecondary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(TotoroxTheme.searchBackground.opacity(0.8))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal, 16)
             }
 
@@ -1314,31 +1361,34 @@ private struct ForumImageGrid: View {
             .buttonStyle(.plain)
         } else if urls.count == 3 {
             VStack(spacing: 6) {
-                gridTile(url: urls[0], index: 0, maxHeight: 220)
+                gridTile(url: urls[0], index: 0, height: 190)
                 HStack(spacing: 6) {
-                    gridTile(url: urls[1], index: 1, maxHeight: 200)
-                    gridTile(url: urls[2], index: 2, maxHeight: 200)
+                    gridTile(url: urls[1], index: 1, height: 145)
+                    gridTile(url: urls[2], index: 2, height: 145)
                 }
             }
         } else {
             let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)
             LazyVGrid(columns: columns, spacing: 6) {
                 ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
-                    gridTile(url: url, index: index, maxHeight: urls.count == 2 ? 220 : 180)
+                    gridTile(url: url, index: index, height: urls.count == 2 ? 175 : 148)
                 }
             }
         }
     }
 
-    private func gridTile(url: URL, index: Int, maxHeight: CGFloat) -> some View {
+    private func gridTile(url: URL, index: Int, height: CGFloat) -> some View {
         Button {
             TotoroxHaptics.lightTap()
             onTap(index)
         } label: {
-            ForumRemoteImageView(url: url, contentMode: .fit)
+            Color.clear
+                .frame(height: height)
                 .frame(maxWidth: .infinity)
-                .frame(height: maxHeight)
-                .background(TotoroxTheme.searchBackground.opacity(0.45))
+                .overlay {
+                    ForumRemoteImageView(url: url, contentMode: .fill)
+                }
+                .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
