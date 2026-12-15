@@ -947,7 +947,7 @@
 "modstore.custom.mode_pick" = "Mod tự chọn";
 "modstore.custom.sheet_title" = "Tùy chọn đè Skin";
 "modstore.custom.mode_all_desc" = "Đè skin này lên toàn bộ các trang phục khác của %@.";
-"modstore.custom.mode_pick_desc" = "Chọn các trang phục muốn đè. Giá = Vé vào cổng + số lượng skin × giá lũy tiến.";
+"modstore.custom.mode_pick_desc" = "Chọn các trang phục muốn đè";
 "modstore.custom.entry_fee_label" = "Vé vào cổng";
 "modstore.custom.step_fee_fmt" = "+%@/skin đã chọn";
 "modstore.custom.selected_count_fmt" = "Đã chọn %lld trang phục đích";

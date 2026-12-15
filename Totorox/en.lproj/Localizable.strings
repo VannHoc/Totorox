@@ -947,7 +947,7 @@
 "modstore.custom.mode_pick" = "Custom Pick";
 "modstore.custom.sheet_title" = "Skin Override Options";
 "modstore.custom.mode_all_desc" = "Override this skin across all other skins for %@.";
-"modstore.custom.mode_pick_desc" = "Pick destination skins to override. Price = Entry fee + picked skins × step fee.";
+"modstore.custom.mode_pick_desc" = "Pick destination skins to override";
 "modstore.custom.entry_fee_label" = "Entry Fee";
 "modstore.custom.step_fee_fmt" = "+%@/skin picked";
 "modstore.custom.selected_count_fmt" = "%lld destination skins selected";

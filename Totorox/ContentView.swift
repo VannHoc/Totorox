@@ -73,7 +73,10 @@ struct ContentView: View {
 
         return ZStack {
             if let vibrantPalette {
-                CatalogAmbientBackground(palette: vibrantPalette)
+                CatalogAmbientBackground(
+                    palette: vibrantPalette,
+                    showSparks: vibrantPalette != .crimsonRed
+                )
                     .transition(.opacity)
             } else {
                 TotoroxTheme.pageBackground

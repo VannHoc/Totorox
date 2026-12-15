@@ -1044,11 +1044,18 @@ struct ModStoreView: View {
                             let customInCartCount = customCartItems.filter {
                                 $0.skin.heroID == cSkin.heroID && $0.skin.skinID == cSkin.skinID
                             }.count
+                            let activePurchasesForSkin = customPurchases.filter {
+                                $0.isPurchasedActive && $0.heroID == cSkin.heroID && $0.sourceSkinID == cSkin.skinID
+                            }
+                            let isCustomPurchased = !activePurchasesForSkin.isEmpty
+                            let activeAllPurchase = activePurchasesForSkin.first { $0.overrideMode == "all" }
                             CustomSkinCatalogRow(
                                 item: cSkin,
                                 resourceVersion: customResourceVersion,
                                 fallbackHeroIconURL: cachedHeroIconLookup[cSkin.heroID],
                                 inCartCount: customInCartCount,
+                                isPurchased: isCustomPurchased,
+                                purchasedAllOrder: activeAllPurchase,
                                 palette: config.palette,
                                 isDark: isDarkMode,
                                 isDisabled: isDownloading || isPurchasing,
@@ -1061,6 +1068,9 @@ struct ModStoreView: View {
                                     } else {
                                         activeCustomOverrideSkin = cSkin
                                     }
+                                },
+                                onDownloadPurchased: { order in
+                                    executeBatch(entries: [.custom(order)], destination: .download)
                                 }
                             )
                             .padding(.vertical, cardEffect == .tierEVO ? 5 : 0)
@@ -2783,6 +2793,10 @@ private struct ModStoreItemRow: View {
                     aovHeaderPriceOrStatusPill
                         .fixedSize(horizontal: true, vertical: false)
 
+                    Spacer(minLength: 0)
+                }
+
+                HStack(spacing: 5) {
                     Text("v\(item.displayVersion)")
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 2.5)
@@ -2793,10 +2807,6 @@ private struct ModStoreItemRow: View {
                         .minimumScaleFactor(0.85)
                         .fixedSize(horizontal: true, vertical: false)
 
-                    Spacer(minLength: 0)
-                }
-
-                HStack(spacing: 5) {
                     HStack(spacing: 3) {
                         Image(systemName: "arrow.down.circle")
                             .font(.system(size: 10, weight: .bold))
@@ -3251,7 +3261,7 @@ private struct AnimatedSkinCardBackdrop: View {
     private var reduceMotion: Bool { activity.reduceMotion }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !activity.shouldAnimate)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !activity.shouldAnimate)) { context in
             let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
             let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
 
@@ -4370,10 +4380,13 @@ private struct CustomSkinCatalogRow: View {
     var resourceVersion: String = ""
     var fallbackHeroIconURL: URL? = nil
     var inCartCount: Int = 0
+    var isPurchased: Bool = false
+    var purchasedAllOrder: APIService.CustomSkinPurchaseItem? = nil
     let palette: CatalogScreenPalette
     let isDark: Bool
     let isDisabled: Bool
     let onBuy: () -> Void
+    var onDownloadPurchased: ((APIService.CustomSkinPurchaseItem) -> Void)? = nil
 
     private var accentColor: Color { palette.accent(isDark: isDark) }
     private var primaryTextColor: Color { palette.cardTextPrimary(isDark: isDark) }
@@ -4432,6 +4445,18 @@ private struct CustomSkinCatalogRow: View {
                         .background(Color.orange.opacity(0.16), in: Capsule())
                         .foregroundStyle(Color.orange)
                         .fixedSize(horizontal: true, vertical: false)
+                    } else if isPurchased {
+                        HStack(spacing: 3) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(language.text("modstore.purchased_badge"))
+                                .font(.system(size: 10.5, weight: .bold))
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(TotoroxTheme.mintAccent.opacity(0.15), in: Capsule())
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .fixedSize(horizontal: true, vertical: false)
                     } else {
                         Text(item.modAllPriceVnd == 0 ? language.text("modstore.custom.free_price") : TotoroxCurrency.formatVND(item.modAllPriceVnd))
                             .padding(.horizontal, 8)
@@ -4439,19 +4464,6 @@ private struct CustomSkinCatalogRow: View {
                             .background(accentColor.opacity(0.14), in: Capsule())
                             .foregroundStyle(accentColor)
                             .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-
-                    let cleanVer = resourceVersion.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !cleanVer.isEmpty {
-                        Text("v\(cleanVer)")
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2.5)
-                            .background(accentColor.opacity(0.12), in: Capsule())
-                            .foregroundStyle(accentColor)
-                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
                             .fixedSize(horizontal: true, vertical: false)
                     }
 
@@ -4482,6 +4494,19 @@ private struct CustomSkinCatalogRow: View {
                 }
 
                 HStack(spacing: 5) {
+                    let cleanVer = resourceVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleanVer.isEmpty {
+                        Text("v\(cleanVer)")
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(accentColor.opacity(0.12), in: Capsule())
+                            .foregroundStyle(accentColor)
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+
                     HStack(spacing: 3) {
                         Image(systemName: "arrow.down.circle")
                             .font(.system(size: 10, weight: .bold))
@@ -4496,11 +4521,18 @@ private struct CustomSkinCatalogRow: View {
 
                     Spacer(minLength: 4)
 
-                    Button(action: onBuy) {
+                    Button {
+                        if !item.isTierLocked, let order = purchasedAllOrder, let onDownloadPurchased {
+                            onDownloadPurchased(order)
+                        } else {
+                            onBuy()
+                        }
+                    } label: {
+                        let showDirectDownload = !item.isTierLocked && purchasedAllOrder != nil
                         HStack(spacing: 3.5) {
-                            Image(systemName: item.isTierLocked ? "lock.fill" : "bag.fill")
+                            Image(systemName: item.isTierLocked ? "lock.fill" : (showDirectDownload ? "arrow.down.to.line" : "bag.fill"))
                                 .font(.system(size: 10.5, weight: .bold))
-                            Text(language.text(item.isTierLocked ? "modstore.tier.locked_action" : "modstore.action.buy_short"))
+                            Text(language.text(item.isTierLocked ? "modstore.tier.locked_action" : (showDirectDownload ? "modstore.action.download_short" : "modstore.action.buy_short")))
                                 .font(.system(size: 11, weight: .bold))
                                 .lineLimit(1)
                         }
