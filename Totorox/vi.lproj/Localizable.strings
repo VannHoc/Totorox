@@ -898,6 +898,7 @@
 "modstore.purchased.expires_hours" = "Còn %lld giờ";
 "modstore.purchased.expires_soon" = "Sắp hết hạn lưu (< 1 giờ)";
 "modstore.purchased.merge_selected_fmt" = "Tải & Gộp %lld file";
+"modstore.purchased.share_selected_fmt" = "Tải / Lưu %lld file";
 "modstore.action.buy_short" = "Mua";
 "modstore.purchase.confirm_title" = "Xác nhận mua gói Mod";
 "modstore.purchase.confirm_action" = "Xác nhận mua";

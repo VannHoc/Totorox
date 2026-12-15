@@ -489,6 +489,12 @@ struct ModStoreView: View {
                         executeBatch(entries: entries, destination: .merge)
                     }
                 },
+                onShareEntries: { entries in
+                    showCartSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        executeBatch(entries: entries, destination: .share)
+                    }
+                },
                 onRefreshPurchased: {
                     Task { await refreshPurchasedOnly() }
                 }
@@ -674,7 +680,7 @@ struct ModStoreView: View {
             title: language.text(config.titleKey),
             iconName: config.iconName,
             palette: config.palette,
-            totalCount: mods.count,
+            totalCount: isAOVCatalog ? (mods.count + customSkins.count) : mods.count,
             cachedCount: cachedIDs.count
         )
     }
@@ -3733,6 +3739,7 @@ private struct AOVModCartSheet: View {
     let onDownloadEntry: (ModStoreDownloadEntry) -> Void
     let onOverwriteEntry: (ModStoreDownloadEntry) -> Void
     let onMergeEntries: ([ModStoreDownloadEntry]) -> Void
+    let onShareEntries: ([ModStoreDownloadEntry]) -> Void
     let onRefreshPurchased: () -> Void
 
     @Environment(\.appLanguage) private var language
@@ -4162,6 +4169,18 @@ private struct AOVModCartSheet: View {
                                     }
                                 }
                                 Spacer()
+
+                                Text(
+                                    cItem.pricePaidVnd == 0
+                                        ? language.text("modstore.custom.free_price")
+                                        : TotoroxCurrency.formatVND(cItem.pricePaidVnd)
+                                )
+                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(accentColor)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(accentColor.opacity(0.13), in: Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
                             }
 
                             purchasedActionButtons(for: entry)
@@ -4207,6 +4226,19 @@ private struct AOVModCartSheet: View {
                                     }
                                 }
                                 Spacer()
+
+                                let paidPrice = item.pricePaidVnd ?? item.resolvedPriceVnd
+                                Text(
+                                    paidPrice == 0
+                                        ? language.text("modstore.custom.free_price")
+                                        : TotoroxCurrency.formatVND(paidPrice)
+                                )
+                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(accentColor)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(accentColor.opacity(0.13), in: Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
                             }
 
                             purchasedActionButtons(for: entry)
@@ -4220,24 +4252,61 @@ private struct AOVModCartSheet: View {
                 .padding(.vertical, 4)
             }
 
-            if selectedPurchasedForMerge.count >= 2 {
-                let mergeEntries = allMergeableEntries.filter { selectedPurchasedForMerge.contains($0.id) }
-                if mergeEntries.count >= 2 {
-                    Button {
-                        onMergeEntries(mergeEntries)
-                    } label: {
-                        Label(
-                            language.text("modstore.purchased.merge_selected_fmt", Int64(mergeEntries.count)),
-                            systemImage: "square.stack.3d.up.fill"
-                        )
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(palette.primaryButtonGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            if !selectedPurchasedForMerge.isEmpty {
+                let selectedEntries = allMergeableEntries.filter { selectedPurchasedForMerge.contains($0.id) }
+                if !selectedEntries.isEmpty {
+                    HStack(spacing: 8) {
+                        Button {
+                            onShareEntries(selectedEntries)
+                        } label: {
+                            Label(
+                                language.text("modstore.purchased.share_selected_fmt", Int64(selectedEntries.count)),
+                                systemImage: "square.and.arrow.up"
+                            )
+                            .font(.system(size: 13.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .foregroundStyle(selectedEntries.count >= 2 ? accentColor : .white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background {
+                                if selectedEntries.count >= 2 {
+                                    accentColor.opacity(0.13)
+                                } else {
+                                    palette.primaryButtonGradient
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(
+                                        selectedEntries.count >= 2 ? accentColor.opacity(0.32) : Color.clear,
+                                        lineWidth: 1
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        if selectedEntries.count >= 2 {
+                            Button {
+                                onMergeEntries(selectedEntries)
+                            } label: {
+                                Label(
+                                    language.text("modstore.purchased.merge_selected_fmt", Int64(selectedEntries.count)),
+                                    systemImage: "square.stack.3d.up.fill"
+                                )
+                                .font(.system(size: 13.5, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(palette.primaryButtonGradient)
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .buttonStyle(.plain)
                     .padding(16)
                     .background(TotoroxTheme.cardBackground)
                 }

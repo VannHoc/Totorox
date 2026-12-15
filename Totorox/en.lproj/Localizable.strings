@@ -898,6 +898,7 @@
 "modstore.purchased.expires_hours" = "%lldh left";
 "modstore.purchased.expires_soon" = "Expiring soon (< 1h)";
 "modstore.purchased.merge_selected_fmt" = "Download & Merge %lld";
+"modstore.purchased.share_selected_fmt" = "Download / Save %lld";
 "modstore.action.buy_short" = "Buy";
 "modstore.purchase.confirm_title" = "Confirm Mod Purchase";
 "modstore.purchase.confirm_action" = "Confirm Buy";

@@ -3037,6 +3037,7 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     var downloadCount: Int
     let createdAt: Int
     var purchaseCount: Int? = nil
+    var pricePaidVnd: Int? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -3063,6 +3064,7 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case sha256
         case downloadCount = "download_count"
         case purchaseCount = "purchase_count"
+        case pricePaidVnd = "price_paid_vnd"
         case createdAt = "created_at"
     }
 
