@@ -563,9 +563,10 @@ struct CatalogView: View {
         bottomPadding: CGFloat = 28,
         @ViewBuilder content: () -> Content
     ) -> some View {
+        let builtContent = content()
         GeometryReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                content()
+                builtContent
                     .padding(.horizontal, 16)
                     .padding(.top, topPadding)
                     .padding(.bottom, bottomPadding)
