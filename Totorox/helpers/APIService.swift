@@ -4584,7 +4584,6 @@ extension APIService {
             case modAllPriceVnd = "mod_all_price_vnd"
             case customPickBasePriceVnd = "custom_pick_base_price_vnd"
             case customPickStepPriceVnd = "custom_pick_step_price_vnd"
-            case purchaseCount = "purchase_count"
         }
 
         func totalPrice(mode: String, targetCount: Int) -> Int {
