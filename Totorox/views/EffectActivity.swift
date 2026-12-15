@@ -36,6 +36,8 @@ private struct RepeatingEffect<Value: Equatable>: ViewModifier {
     let autoreverses: Bool
     let enabled: Bool
 
+    @State private var runToken: UUID? = nil
+
     func body(content: Content) -> some View {
         let shouldRun = enabled && activity.shouldAnimate
         return content
@@ -45,9 +47,19 @@ private struct RepeatingEffect<Value: Equatable>: ViewModifier {
     }
 
     private func update(_ running: Bool) {
-        withAnimation(nil) { value = from }
-        if running {
-            withAnimation(animation.repeatForever(autoreverses: autoreverses)) { value = to }
+        let token = UUID()
+        runToken = running ? token : nil
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            value = from
+        }
+        guard running else { return }
+        DispatchQueue.main.async {
+            guard runToken == token else { return }
+            withAnimation(animation.repeatForever(autoreverses: autoreverses)) {
+                value = to
+            }
         }
     }
 }
