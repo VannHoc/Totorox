@@ -1159,7 +1159,7 @@ final class TotoroxImageCache: @unchecked Sendable {
     private let cacheDir: URL
 
     private init() {
-        memoryCache.countLimit = 250
+        memoryCache.countLimit = 500
         memoryCache.totalCostLimit = 32 * 1024 * 1024
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
@@ -1179,9 +1179,9 @@ final class TotoroxImageCache: @unchecked Sendable {
 
     private let loader = RemoteImageLoader()
 
-    func loadImage(from url: URL) async -> UIImage? {
+    func loadImage(from url: URL, maxPixelSize: CGFloat = 220) async -> UIImage? {
         if let cached = cachedImage(for: url) { return cached }
-        let image = await loader.load(url, diskURL: fileURL(for: url))
+        let image = await loader.load(url, diskURL: fileURL(for: url), maxPixelSize: maxPixelSize)
         if let image {
             memoryCache.setObject(image, forKey: url.absoluteString as NSString, cost: image.decodedByteCost)
         }
@@ -1215,6 +1215,9 @@ struct CachedRemoteImage<Placeholder: View>: View {
             }
         }
         .task(id: url) {
+            if loadedURL == url, uiImage != nil {
+                return
+            }
             if let cached = TotoroxImageCache.shared.cachedImage(for: url) {
                 uiImage = cached
                 loadedURL = url

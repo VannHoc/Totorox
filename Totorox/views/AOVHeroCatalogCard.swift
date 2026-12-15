@@ -45,14 +45,26 @@ struct AOVHeroCatalogCard: View {
         return palettes[idx].map { $0.opacity(isDark ? 0.55 : 0.72) }
     }
 
+    private var cardFillColor: Color {
+        if isDark {
+            return hasMods
+                ? Color(red: 0.115, green: 0.128, blue: 0.168)
+                : Color(red: 0.095, green: 0.108, blue: 0.145)
+        }
+        return hasMods
+            ? Color.white
+            : Color(red: 0.975, green: 0.978, blue: 0.985)
+    }
+
     var body: some View {
         HStack(spacing: 11) {
             avatar
+                .opacity(hasMods ? 1.0 : 0.80)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(hero.name)
                     .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(hasMods ? primaryText : secondaryText)
+                    .foregroundStyle(hasMods ? primaryText : secondaryText.opacity(0.82))
                     .lineLimit(2)
                     .minimumScaleFactor(0.78)
                     .fixedSize(horizontal: false, vertical: true)
@@ -73,20 +85,19 @@ struct AOVHeroCatalogCard: View {
         .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(palette.glassCardFill(isDark: isDark))
+                .fill(cardFillColor)
+                .shadow(
+                    color: hasMods ? accent.opacity(isDark ? 0.18 : 0.12) : Color.clear,
+                    radius: hasMods ? 5 : 0,
+                    y: 2
+                )
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
-                    hasMods ? accent.opacity(0.70) : palette.glassCardBorder(isDark: isDark),
+                    hasMods ? accent.opacity(0.70) : palette.glassCardBorder(isDark: isDark).opacity(0.65),
                     lineWidth: hasMods ? 1.3 : 0.8
                 )
-        )
-        .opacity(hasMods ? 1.0 : 0.74)
-        .shadow(
-            color: hasMods ? accent.opacity(isDark ? 0.22 : 0.14) : Color.black.opacity(isDark ? 0.20 : 0.06),
-            radius: hasMods ? 8 : 5,
-            y: 3
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(hero.name), \(accessibilityStatus)")

@@ -234,61 +234,76 @@ struct ModStoreView: View {
     @State private var downloadByteSummary: String = ""
     @State private var downloadFraction: Double = 0.0
     @State private var activeDownloadTask: Task<Void, Never>? = nil
+    @State private var cachedMergedHeroes: [AOVHeroCatalogItem] = []
+    @State private var cachedHeroIconLookup: [Int: URL] = [:]
 
-    private var customCountByHero: [Int: Int] {
+    private func rebuildHeroCatalogCache() {
         var counts: [Int: Int] = [:]
+        var customHeroIcons: [Int: String] = [:]
         for item in customSkins {
             counts[item.heroID, default: 0] += 1
-        }
-        return counts
-    }
-
-    private var filteredHeroes: [AOVHeroCatalogItem] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let customCounts = customCountByHero
-        var heroMap: [Int: AOVHeroCatalogItem] = [:]
-        var orderedHeroes: [AOVHeroCatalogItem] = []
-        var customHeroIcons: [Int: String] = [:]
-        for cSkin in customSkins {
-            if customHeroIcons[cSkin.heroID] == nil, let hIcon = cSkin.heroIconURL, !hIcon.isEmpty {
-                customHeroIcons[cSkin.heroID] = hIcon
+            if customHeroIcons[item.heroID] == nil, let hIcon = item.heroIconURL, !hIcon.isEmpty {
+                customHeroIcons[item.heroID] = hIcon
             }
         }
+
+        var seenHeroIDs = Set<Int>()
+        var orderedHeroes: [AOVHeroCatalogItem] = []
+        orderedHeroes.reserveCapacity(aovHeroes.count + counts.count)
+
         for hero in aovHeroes {
-            let combinedCount = hero.modCount + (customCounts[hero.heroID] ?? 0)
+            let combinedCount = hero.modCount + (counts[hero.heroID] ?? 0)
             let updated = AOVHeroCatalogItem(
                 heroID: hero.heroID,
                 name: hero.name,
                 iconURL: hero.iconURL ?? customHeroIcons[hero.heroID],
                 modCount: combinedCount
             )
-            heroMap[hero.heroID] = updated
+            seenHeroIDs.insert(hero.heroID)
             orderedHeroes.append(updated)
         }
-        for cSkin in customSkins where heroMap[cSkin.heroID] == nil {
+        for cSkin in customSkins where !seenHeroIDs.contains(cSkin.heroID) {
             let fallbackName = cSkin.heroName.trimmingCharacters(in: .whitespacesAndNewlines)
             let synth = AOVHeroCatalogItem(
                 heroID: cSkin.heroID,
                 name: fallbackName.isEmpty ? "Hero \(cSkin.heroID)" : fallbackName,
                 iconURL: cSkin.heroIconURL ?? customHeroIcons[cSkin.heroID],
-                modCount: customCounts[cSkin.heroID] ?? 1
+                modCount: counts[cSkin.heroID] ?? 1
             )
-            heroMap[cSkin.heroID] = synth
+            seenHeroIDs.insert(cSkin.heroID)
             orderedHeroes.append(synth)
         }
 
-        let matched = orderedHeroes.filter { hero in
+        orderedHeroes.sort { lhs, rhs in
+            if (lhs.modCount > 0) != (rhs.modCount > 0) {
+                return lhs.modCount > 0
+            }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+
+        var iconLookup: [Int: URL] = [:]
+        iconLookup.reserveCapacity(orderedHeroes.count)
+        for hero in orderedHeroes {
+            if let url = hero.resolvedIconURL {
+                iconLookup[hero.heroID] = url
+            }
+        }
+
+        cachedMergedHeroes = orderedHeroes
+        cachedHeroIconLookup = iconLookup
+    }
+
+    private var filteredHeroes: [AOVHeroCatalogItem] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if aovHeroFilter == .all && query.isEmpty {
+            return cachedMergedHeroes
+        }
+        return cachedMergedHeroes.filter { hero in
             if aovHeroFilter == .withMods, hero.modCount == 0 {
                 return false
             }
             guard !query.isEmpty else { return true }
             return hero.name.lowercased().contains(query) || String(hero.heroID).contains(query)
-        }
-        return matched.sorted { lhs, rhs in
-            if (lhs.modCount > 0) != (rhs.modCount > 0) {
-                return lhs.modCount > 0
-            }
-            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
     }
 
@@ -626,6 +641,7 @@ struct ModStoreView: View {
                     .padding(.bottom, showBottomDock ? 16 : 32)
                     .frame(width: width > 0 ? width : nil)
                 }
+                .id(selectedHero?.heroID ?? -1)
                 .refreshable {
                     await Task {
                         await fetchCatalogAsync()
@@ -901,9 +917,7 @@ struct ModStoreView: View {
             if isAOVCatalog, let hero = selectedHero {
                 HStack(spacing: 10) {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            selectedHero = nil
-                        }
+                        selectedHero = nil
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "chevron.left")
@@ -947,9 +961,7 @@ struct ModStoreView: View {
                     ) {
                         ForEach(filteredHeroes) { hero in
                             Button {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    selectedHero = hero
-                                }
+                                selectedHero = hero
                             } label: {
                                 AOVHeroCatalogCard(
                                     hero: hero,
@@ -1013,12 +1025,6 @@ struct ModStoreView: View {
                     }
 
                     if isAOVCatalog && !filteredCustomSkins.isEmpty {
-                        let heroIconLookup = Dictionary(
-                            filteredHeroes.compactMap { hero in
-                                hero.resolvedIconURL.map { (hero.heroID, $0) }
-                            },
-                            uniquingKeysWith: { first, _ in first }
-                        )
                         if !filteredMods.isEmpty {
                             Text(language.text("modstore.custom.section_auto"))
                                 .font(.system(size: 11.5, weight: .bold))
@@ -1035,7 +1041,7 @@ struct ModStoreView: View {
                             CustomSkinCatalogRow(
                                 item: cSkin,
                                 resourceVersion: customResourceVersion,
-                                fallbackHeroIconURL: heroIconLookup[cSkin.heroID],
+                                fallbackHeroIconURL: cachedHeroIconLookup[cSkin.heroID],
                                 inCartCount: customInCartCount,
                                 palette: config.palette,
                                 isDark: isDarkMode,
@@ -1500,6 +1506,7 @@ struct ModStoreView: View {
             case .failure(let heroError):
                 let desc = heroError.localizedDescription.lowercased()
                 if Task.isCancelled || desc.contains("cancelled") || desc.contains("đã hủy") {
+                    rebuildHeroCatalogCache()
                     return
                 }
                 if aovHeroes.isEmpty {
@@ -1511,6 +1518,9 @@ struct ModStoreView: View {
                     }
                 }
             }
+            rebuildHeroCatalogCache()
+        } else if isAOVCatalog {
+            rebuildHeroCatalogCache()
         }
     }
 
@@ -2615,10 +2625,16 @@ private struct ModStoreItemRow: View {
         }
     }
 
+    private static let sharedByteFormatter: ByteCountFormatter = {
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        return f
+    }()
+
     @ViewBuilder
     private var rowMetadataLine: some View {
         let verText = "v\(isAOVCatalog ? item.displayVersion : item.resourceVersion)"
-        let sizeText = ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file)
+        let sizeText = Self.sharedByteFormatter.string(fromByteCount: item.fileSize)
 
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 6) {
@@ -2787,7 +2803,7 @@ private struct ModStoreItemRow: View {
                     .foregroundStyle(secondaryTextColor)
                     .fixedSize(horizontal: true, vertical: false)
 
-                    Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
+                    Text(Self.sharedByteFormatter.string(fromByteCount: item.fileSize))
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 2.5)
                         .background(innerSurfaceColor, in: Capsule())
@@ -2919,7 +2935,6 @@ private struct ModStoreItemRow: View {
                 isDark: isDark
             )
         )
-        .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.09), radius: 10, y: 4)
     }
 
     private var legacyActions: some View {
@@ -3193,81 +3208,94 @@ private struct AnimatedSkinCardFrame: ViewModifier {
     let cornerRadius: CGFloat
     let isDark: Bool
 
-    var activity = EffectActivity()
-    private var reduceMotion: Bool { activity.reduceMotion }
-
     func body(content: Content) -> some View {
         if effect == .standard {
             content
-                .background(baseFill)
+                .background(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(baseFill)
+                        .shadow(color: Color.black.opacity(isDark ? 0.20 : 0.07), radius: 6, y: 3)
+                )
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .stroke(baseStroke, lineWidth: baseStrokeWidth)
+                        .strokeBorder(baseStroke, lineWidth: baseStrokeWidth)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !activity.shouldAnimate)) { context in
-                let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
-                let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
-                let pulse = 0.5 + 0.5 * sin(t * 2.2)
-
-                let cardBody = content
-                    .background(
-                        ZStack {
-                            baseFill
-                            if effect == .tierEVO {
-                                GoldenAuroraCardBackground(time: t, isDark: isDark)
-                            } else {
-                                SunlightWaterRippleBackground(
-                                    effect: effect,
-                                    time: t,
-                                    isDark: isDark
-                                )
-                            }
-                        }
+            // Keep `content` outside `TimelineView` so text, icons and buttons never diff at animation rate.
+            content
+                .background(
+                    AnimatedSkinCardBackdrop(
+                        effect: effect,
+                        baseFill: baseFill,
+                        cornerRadius: cornerRadius,
+                        isDark: isDark
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .strokeBorder(
-                                AngularGradient(
-                                    gradient: Gradient(colors: effect.rimColors),
-                                    center: .center,
-                                    angle: .degrees(angle)
-                                ),
-                                lineWidth: effect == .tierEVO ? 2.3 : 2.0
-                            )
-                    )
+                )
+        }
+    }
+}
 
+private struct AnimatedSkinCardBackdrop: View {
+    let effect: SkinFrameEffect
+    let baseFill: Color
+    let cornerRadius: CGFloat
+    let isDark: Bool
+
+    var activity = EffectActivity()
+    private var reduceMotion: Bool { activity.reduceMotion }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !activity.shouldAnimate)) { context in
+            let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
+            let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
+
+            ZStack {
                 if effect == .tierEVO {
-                    cardBody
-                        .background(
-                            OuterCardFireAuraView(
-                                cornerRadius: cornerRadius,
-                                time: t,
-                                isDark: isDark
-                            )
-                            .padding(-14)
-                            .allowsHitTesting(false)
-                        )
-                        .shadow(
-                            color: Color(red: 0.72, green: 0.02, blue: 0.04)
-                                .opacity((isDark ? 0.42 : 0.26) + 0.12 * pulse),
-                            radius: 9 + 4 * pulse,
-                            x: 0,
-                            y: 3
-                        )
-                } else {
-                    cardBody
-                        .shadow(
-                            color: effect.glowColor.opacity((isDark ? 0.36 : 0.24) + 0.16 * pulse),
-                            radius: 7 + 5 * pulse,
-                            x: 0,
-                            y: 3
-                        )
+                    OuterCardFireAuraView(
+                        cornerRadius: cornerRadius,
+                        time: t,
+                        isDark: isDark
+                    )
+                    .padding(-14)
+                    .allowsHitTesting(false)
                 }
+
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(baseFill)
+                    .shadow(
+                        color: effect == .tierEVO
+                            ? Color(red: 0.72, green: 0.02, blue: 0.04).opacity(isDark ? 0.40 : 0.24)
+                            : effect.glowColor.opacity(isDark ? 0.34 : 0.22),
+                        radius: 8,
+                        x: 0,
+                        y: 3
+                    )
+
+                Group {
+                    if effect == .tierEVO {
+                        GoldenAuroraCardBackground(time: t, isDark: isDark)
+                    } else {
+                        SunlightWaterRippleBackground(
+                            effect: effect,
+                            time: t,
+                            isDark: isDark
+                        )
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        AngularGradient(
+                            gradient: Gradient(colors: effect.rimColors),
+                            center: .center,
+                            angle: .degrees(angle)
+                        ),
+                        lineWidth: effect == .tierEVO ? 2.3 : 2.0
+                    )
             }
         }
+        .allowsHitTesting(false)
     }
 }
 
@@ -3310,7 +3338,7 @@ private struct GoldenAuroraCardBackground: View {
                 )
             ]
 
-            let step: CGFloat = 8
+            let step: CGFloat = 16
             for curtain in curtains {
                 var p = Path()
                 let yMid = h * curtain.baseY
@@ -3435,9 +3463,9 @@ private struct OuterCardFireAuraView: View {
                 return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
             }
 
-            // Hàm tạo dải sóng lửa liền mạch bao quanh viền (không vẽ gai nhọn rời rạc)
+            // Hàm tạo dải sóng lửa liền mạch bao quanh viền (giảm số điểm lấy mẫu để cuộn mượt)
             func buildFireEnvelope(baseReach: CGFloat, amp: CGFloat, speedScale: Double, phaseShift: Double) -> Path {
-                let steps = 110
+                let steps = 48
                 var pts: [CGPoint] = []
                 pts.reserveCapacity(steps)
                 for i in 0..<steps {
@@ -3477,79 +3505,68 @@ private struct OuterCardFireAuraView: View {
 
             let pulse = 0.5 + 0.5 * sin(time * 2.4)
 
-            // Lớp 1: Quầng nhiệt đỏ thẫm tỏa mềm ngoài viền
-            ctx.drawLayer { layer in
-                layer.addFilter(.blur(radius: 6.5))
-                let outerPath = buildFireEnvelope(baseReach: 4.5, amp: 4.2, speedScale: 0.85, phaseShift: 0.0)
-                let outerGrad = Gradient(colors: [
-                    Color(red: 0.78, green: 0.02, blue: 0.03).opacity((isDark ? 0.82 : 0.62) + 0.12 * pulse),
-                    Color(red: 0.52, green: 0.00, blue: 0.02).opacity(isDark ? 0.68 : 0.48),
-                    Color(red: 0.86, green: 0.06, blue: 0.04).opacity((isDark ? 0.76 : 0.56) + 0.10 * pulse)
-                ])
-                layer.fill(
-                    outerPath,
-                    with: .linearGradient(
-                        outerGrad,
-                        startPoint: CGPoint(x: 0, y: 0),
-                        endPoint: CGPoint(x: size.width, y: size.height)
-                    )
+            // Lớp 1: Quầng nhiệt đỏ thẫm tỏa mềm ngoài viền (vẽ trực tiếp, tránh drawLayer offscreen)
+            let outerPath = buildFireEnvelope(baseReach: 5.2, amp: 4.4, speedScale: 0.85, phaseShift: 0.0)
+            let outerGrad = Gradient(colors: [
+                Color(red: 0.78, green: 0.02, blue: 0.03).opacity((isDark ? 0.52 : 0.38) + 0.10 * pulse),
+                Color(red: 0.52, green: 0.00, blue: 0.02).opacity(isDark ? 0.42 : 0.28),
+                Color(red: 0.86, green: 0.06, blue: 0.04).opacity((isDark ? 0.48 : 0.34) + 0.08 * pulse)
+            ])
+            ctx.fill(
+                outerPath,
+                with: .linearGradient(
+                    outerGrad,
+                    startPoint: CGPoint(x: 0, y: 0),
+                    endPoint: CGPoint(x: size.width, y: size.height)
                 )
-            }
+            )
 
             // Lớp 2: Dải lửa đỏ rực chuyển cam uốn lượn mềm sát viền
-            ctx.drawLayer { layer in
-                layer.addFilter(.blur(radius: 2.8))
-                let midPath = buildFireEnvelope(baseReach: 2.4, amp: 3.4, speedScale: 1.15, phaseShift: 2.1)
-                let midGrad = Gradient(stops: [
-                    .init(color: Color(red: 1.00, green: 0.42, blue: 0.08).opacity(isDark ? 0.88 : 0.72), location: 0.0),
-                    .init(color: Color(red: 0.88, green: 0.05, blue: 0.05).opacity(isDark ? 0.82 : 0.68), location: 0.5),
-                    .init(color: Color(red: 0.68, green: 0.01, blue: 0.03).opacity(isDark ? 0.78 : 0.62), location: 1.0)
-                ])
-                layer.fill(
-                    midPath,
-                    with: .linearGradient(
-                        midGrad,
-                        startPoint: CGPoint(x: size.width * 0.5, y: 0),
-                        endPoint: CGPoint(x: size.width * 0.5, y: size.height)
-                    )
+            let midPath = buildFireEnvelope(baseReach: 2.6, amp: 3.4, speedScale: 1.15, phaseShift: 2.1)
+            let midGrad = Gradient(stops: [
+                .init(color: Color(red: 1.00, green: 0.42, blue: 0.08).opacity(isDark ? 0.72 : 0.58), location: 0.0),
+                .init(color: Color(red: 0.88, green: 0.05, blue: 0.05).opacity(isDark ? 0.68 : 0.54), location: 0.5),
+                .init(color: Color(red: 0.68, green: 0.01, blue: 0.03).opacity(isDark ? 0.62 : 0.48), location: 1.0)
+            ])
+            ctx.fill(
+                midPath,
+                with: .linearGradient(
+                    midGrad,
+                    startPoint: CGPoint(x: size.width * 0.5, y: 0),
+                    endPoint: CGPoint(x: size.width * 0.5, y: size.height)
                 )
-            }
+            )
 
             // Lớp 3: Viền lõi lửa rực sát mép thẻ
-            ctx.drawLayer { layer in
-                layer.addFilter(.blur(radius: 1.2))
-                layer.stroke(
-                    borderPath,
-                    with: .color(Color(red: 1.00, green: 0.52, blue: 0.14).opacity(isDark ? 0.85 : 0.68)),
-                    lineWidth: 2.4
-                )
-            }
+            ctx.stroke(
+                borderPath,
+                with: .color(Color(red: 1.00, green: 0.52, blue: 0.14).opacity(isDark ? 0.80 : 0.64)),
+                lineWidth: 2.4
+            )
 
             // Lớp 4: Tàn lửa vàng-cam nhỏ bay lên mềm mại quanh viền
-            ctx.drawLayer { layer in
-                layer.addFilter(.blur(radius: 0.6))
-                let emberCount = 14
-                for idx in 0..<emberCount {
-                    let baseDist = (CGFloat(idx) + 0.37) / CGFloat(emberCount) * totalLen
-                    let cycle = 2.6 + Double(idx % 3) * 0.7
-                    let prog = (time * 0.85 + Double(idx) * 0.43).truncatingRemainder(dividingBy: cycle) / cycle
-                    let sample = samplePerimeter(baseDist)
-                    let outDist: CGFloat = 2.0 + CGFloat(prog) * 7.5
-                    let swayX = CGFloat(sin(prog * .pi * 2.0 + Double(idx))) * 2.2
-                    let radius: CGFloat = 1.7 * (1.0 - CGFloat(prog) * 0.55)
-                    let alpha = sin(prog * .pi) * (isDark ? 0.92 : 0.78)
-                    let c = CGPoint(
-                        x: sample.point.x + sample.normal.x * outDist + swayX,
-                        y: sample.point.y + sample.normal.y * outDist - CGFloat(prog) * 5.0
-                    )
-                    let rect = CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)
-                    layer.fill(
-                        Path(ellipseIn: rect),
-                        with: .color(Color(red: 1.00, green: 0.78, blue: 0.28).opacity(alpha))
-                    )
-                }
+            let emberCount = 10
+            for idx in 0..<emberCount {
+                let baseDist = (CGFloat(idx) + 0.37) / CGFloat(emberCount) * totalLen
+                let cycle = 2.6 + Double(idx % 3) * 0.7
+                let prog = (time * 0.85 + Double(idx) * 0.43).truncatingRemainder(dividingBy: cycle) / cycle
+                let sample = samplePerimeter(baseDist)
+                let outDist: CGFloat = 2.0 + CGFloat(prog) * 7.5
+                let swayX = CGFloat(sin(prog * .pi * 2.0 + Double(idx))) * 2.2
+                let radius: CGFloat = 1.7 * (1.0 - CGFloat(prog) * 0.55)
+                let alpha = sin(prog * .pi) * (isDark ? 0.90 : 0.76)
+                let c = CGPoint(
+                    x: sample.point.x + sample.normal.x * outDist + swayX,
+                    y: sample.point.y + sample.normal.y * outDist - CGFloat(prog) * 5.0
+                )
+                let rect = CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)
+                ctx.fill(
+                    Path(ellipseIn: rect),
+                    with: .color(Color(red: 1.00, green: 0.78, blue: 0.28).opacity(alpha))
+                )
             }
         }
+        .blur(radius: 2.4)
     }
 }
 
@@ -3621,7 +3638,7 @@ private struct SunlightWaterRippleBackground: View {
                 (0.79, 5.0, 2.5, 0.026, 0.055, 2.8, 1.9, effect.waveSecondary, isDark ? 0.30 : 0.26, true)
             ]
 
-            let step: CGFloat = 6
+            let step: CGFloat = 14
             for cfg in waveConfigs {
                 var wavePath = Path()
                 var crestPath = Path()
@@ -4442,7 +4459,6 @@ private struct CustomSkinCatalogRow: View {
                 isDark: isDark
             )
         )
-        .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.09), radius: 10, y: 4)
     }
 }
 
