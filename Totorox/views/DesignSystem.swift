@@ -2699,12 +2699,8 @@ struct InAppNotificationsSheet: View {
             // Sheet Header
             HStack(spacing: 10) {
                 HStack(spacing: 8) {
-                    Image(systemName: "bell.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-
                     Text(language.text("notifications.title"))
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .font(.system(size: 19, weight: .bold, design: .rounded))
                         .foregroundStyle(TotoroxTheme.textPrimary)
 
                     if manager.unreadCount > 0 {
@@ -2784,7 +2780,7 @@ struct InAppNotificationsSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if filteredItems.isEmpty {
                     emptyStateView(
-                        icon: "bell.slash",
+                        icon: "tray",
                         message: language.text("notifications.empty")
                     )
                 } else {
@@ -2851,28 +2847,141 @@ struct InAppNotificationsSheet: View {
 
     @ViewBuilder
     private func notificationRow(_ item: APIService.InAppNotificationItem) -> some View {
+        if item.source == "system" || item.kind == "system" {
+            systemNotificationRow(item)
+        } else {
+            forumNotificationRow(item)
+        }
+    }
+
+    @ViewBuilder
+    private func systemNotificationRow(_ item: APIService.InAppNotificationItem) -> some View {
         let isDark = colorScheme == .dark
-        let accent: Color = {
-            switch item.kind {
-            case "system": return .orange
-            case "forum_like": return .pink
-            default: return TotoroxTheme.mintAccent
-            }
-        }()
-        let iconName: String = {
-            switch item.kind {
-            case "system": return "megaphone.fill"
-            case "forum_like": return "heart.fill"
-            default: return "bubble.left.and.bubble.right.fill"
-            }
-        }()
+        let sysRed = Color(red: 0.92, green: 0.24, blue: 0.16)
+        let sysOrange = Color(red: 0.98, green: 0.56, blue: 0.12)
+        let highlightGradient = LinearGradient(
+            colors: [sysRed, sysOrange],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
 
         Button {
             TotoroxHaptics.lightTap()
             if !item.isRead {
                 Task { await manager.markRead(item) }
             }
-            if item.source != "system", let pid = item.postId, pid > 0 {
+        } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 9) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(highlightGradient)
+                            .frame(width: 34, height: 34)
+                            .shadow(color: sysRed.opacity(isDark ? 0.42 : 0.26), radius: 6, x: 0, y: 3)
+                        Image(systemName: "megaphone.fill")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+
+                    Text(language.text("notifications.badge.system").uppercased())
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .tracking(0.4)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(highlightGradient)
+                        .clipShape(Capsule())
+
+                    Spacer(minLength: 4)
+
+                    if !item.createdAtVn.isEmpty {
+                        Text(item.createdAtVn)
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(isDark ? Color.white.opacity(0.62) : TotoroxTheme.textSecondary)
+                    }
+
+                    if !item.isRead {
+                        Circle()
+                            .fill(sysOrange)
+                            .frame(width: 8.5, height: 8.5)
+                            .shadow(color: sysOrange.opacity(0.75), radius: 4, x: 0, y: 0)
+                    }
+                }
+
+                if !item.title.isEmpty {
+                    Text(item.title)
+                        .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if !item.body.isEmpty {
+                    Text(item.body)
+                        .font(.system(size: 13.5, weight: .regular))
+                        .lineSpacing(3.5)
+                        .foregroundStyle(isDark ? Color.white.opacity(0.90) : TotoroxTheme.textPrimary.opacity(0.88))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.top, 14)
+            .padding(.bottom, 14)
+            .padding(.trailing, 14)
+            .padding(.leading, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                ZStack {
+                    TotoroxTheme.cardBackground
+                    LinearGradient(
+                        colors: [
+                            sysRed.opacity(isDark ? (item.isRead ? 0.16 : 0.24) : (item.isRead ? 0.08 : 0.14)),
+                            sysOrange.opacity(isDark ? (item.isRead ? 0.09 : 0.15) : (item.isRead ? 0.04 : 0.09))
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+            )
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(highlightGradient)
+                    .frame(width: 4)
+                    .padding(.vertical, 10)
+                    .padding(.leading, 6)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                sysRed.opacity(item.isRead ? (isDark ? 0.45 : 0.30) : 0.78),
+                                sysOrange.opacity(item.isRead ? (isDark ? 0.35 : 0.22) : 0.65)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: item.isRead ? 1.0 : 1.5
+                    )
+            )
+            .shadow(color: sysRed.opacity(isDark ? (item.isRead ? 0.14 : 0.25) : 0.10), radius: 10, x: 0, y: 4)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func forumNotificationRow(_ item: APIService.InAppNotificationItem) -> some View {
+        let isDark = colorScheme == .dark
+        let accent: Color = (item.kind == "forum_like") ? .pink : TotoroxTheme.mintAccent
+        let iconName: String = (item.kind == "forum_like") ? "heart.fill" : "bubble.left.and.bubble.right.fill"
+
+        Button {
+            TotoroxHaptics.lightTap()
+            if !item.isRead {
+                Task { await manager.markRead(item) }
+            }
+            if let pid = item.postId, pid > 0 {
                 let resolvedTitle = (item.postTitle?.isEmpty == false) ? (item.postTitle ?? "") : item.title
                 openedPost = NotificationTargetPost(
                     id: pid,
@@ -2892,16 +3001,6 @@ struct InAppNotificationsSheet: View {
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
-                        if item.kind == "system" {
-                            Text(language.text("notifications.badge.system"))
-                                .font(.system(size: 10, weight: .bold, design: .rounded))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 6.5)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(isDark ? 0.22 : 0.12))
-                                .clipShape(Capsule())
-                        }
-
                         Text(item.title)
                             .font(.system(size: 13.5, weight: item.isRead ? .semibold : .bold))
                             .foregroundStyle(TotoroxTheme.textPrimary)
@@ -2924,7 +3023,7 @@ struct InAppNotificationsSheet: View {
                             .lineLimit(4)
                     }
 
-                    if item.source != "system", let postTitle = item.postTitle, !postTitle.isEmpty {
+                    if let postTitle = item.postTitle, !postTitle.isEmpty {
                         HStack(spacing: 4) {
                             Image(systemName: "doc.text")
                                 .font(.system(size: 10, weight: .semibold))
