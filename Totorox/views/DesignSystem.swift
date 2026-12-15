@@ -1996,7 +1996,7 @@ private enum FeatureDateFormatterCache {
 private struct FeatureCountdownClock<Content: View>: View {
     let running: Bool
     @ViewBuilder let content: (Date) -> Content
-    private var activity = EffectActivity()
+    var activity = EffectActivity()
     @State private var tick = Date()
 
     var body: some View {

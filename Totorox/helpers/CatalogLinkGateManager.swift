@@ -136,7 +136,7 @@ struct CatalogAmbientBackground: View {
     let palette: CatalogScreenPalette
 
     @ObservedObject private var themeManager = ThemeManager.shared
-    private var activity = EffectActivity()
+    var activity = EffectActivity()
     private var reduceMotion: Bool { activity.reduceMotion }
 
     var body: some View {

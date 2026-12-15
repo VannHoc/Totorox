@@ -304,7 +304,7 @@ private struct FieryHeroCardButton: View {
     var isMaintenance: Bool = false
     let action: () -> Void
 
-    private var activity = EffectActivity()
+    var activity = EffectActivity()
     private var reduceMotion: Bool { activity.reduceMotion }
 
     var body: some View {

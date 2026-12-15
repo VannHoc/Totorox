@@ -3193,7 +3193,7 @@ private struct AnimatedSkinCardFrame: ViewModifier {
     let cornerRadius: CGFloat
     let isDark: Bool
 
-    private var activity = EffectActivity()
+    var activity = EffectActivity()
     private var reduceMotion: Bool { activity.reduceMotion }
 
     func body(content: Content) -> some View {
