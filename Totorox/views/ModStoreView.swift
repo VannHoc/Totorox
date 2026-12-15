@@ -2841,15 +2841,7 @@ private struct ModStoreItemRow: View {
                     Text(Self.sharedByteFormatter.string(fromByteCount: item.fileSize))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(
-                            isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : innerSurfaceColor,
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(isDark ? Color.white.opacity(0.14) : Color.clear, lineWidth: 0.8)
-                        )
-                        .foregroundStyle(isDark ? Color(red: 0.88, green: 0.91, blue: 0.96) : secondaryTextColor)
+                        .skinCardPillSurface(.neutral(secondaryText: secondaryTextColor), accent: accentColor, isDark: isDark)
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -2862,15 +2854,7 @@ private struct ModStoreItemRow: View {
                     Text("v\(item.displayVersion)")
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(
-                            isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : accentColor.opacity(0.12),
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(isDark ? accentColor.opacity(0.42) : Color.clear, lineWidth: 0.8)
-                        )
-                        .foregroundStyle(isDark ? Color(red: 0.95, green: 0.96, blue: 0.99) : accentColor)
+                        .skinCardPillSurface(.version, accent: accentColor, isDark: isDark)
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -2884,15 +2868,7 @@ private struct ModStoreItemRow: View {
                     }
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(
-                        isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : innerSurfaceColor,
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(isDark ? Color.white.opacity(0.14) : Color.clear, lineWidth: 0.8)
-                    )
-                    .foregroundStyle(isDark ? Color(red: 0.88, green: 0.91, blue: 0.96) : secondaryTextColor)
+                    .skinCardPillSurface(.neutral(secondaryText: secondaryTextColor), accent: accentColor, isDark: isDark)
                     .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
@@ -2915,15 +2891,7 @@ private struct ModStoreItemRow: View {
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(
-                isDark ? Color(red: 0.22, green: 0.14, blue: 0.06).opacity(0.94) : Color.orange.opacity(0.16),
-                in: Capsule()
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(isDark ? Color.orange.opacity(0.45) : Color.clear, lineWidth: 0.8)
-            )
-            .foregroundStyle(isDark ? Color(red: 1.00, green: 0.74, blue: 0.34) : Color.orange)
+            .skinCardPillSurface(.tierLocked, accent: accentColor, isDark: isDark)
         } else if item.isPurchasedActive {
             HStack(spacing: 3) {
                 Image(systemName: "checkmark.seal.fill")
@@ -2933,29 +2901,13 @@ private struct ModStoreItemRow: View {
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(
-                isDark ? Color(red: 0.07, green: 0.20, blue: 0.18).opacity(0.94) : TotoroxTheme.mintAccent.opacity(0.15),
-                in: Capsule()
-            )
-            .overlay(
-                Capsule()
-                    .strokeBorder(isDark ? TotoroxTheme.mintAccent.opacity(0.45) : Color.clear, lineWidth: 0.8)
-            )
-            .foregroundStyle(isDark ? Color(red: 0.40, green: 0.94, blue: 0.80) : TotoroxTheme.mintAccent)
+            .skinCardPillSurface(.purchased, accent: accentColor, isDark: isDark)
         } else {
             let price = item.resolvedPriceVnd
             Text(price == 0 ? language.text("feature.unlock.free") : TotoroxCurrency.formatVND(price))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(
-                    isDark ? Color(red: 0.22, green: 0.09, blue: 0.11).opacity(0.94) : accentColor.opacity(0.14),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule()
-                        .strokeBorder(isDark ? accentColor.opacity(0.45) : Color.clear, lineWidth: 0.8)
-                )
-                .foregroundStyle(isDark ? Color(red: 1.00, green: 0.64, blue: 0.58) : accentColor)
+                .skinCardPillSurface(.price, accent: accentColor, isDark: isDark)
                 .font(.system(size: 11, weight: .heavy, design: .monospaced))
         }
     }
@@ -3187,6 +3139,105 @@ private struct AOVActionPressStyle: ButtonStyle {
     }
 }
 
+// MARK: - Skin Card Pill High-Contrast Surface
+
+private enum SkinCardPillKind {
+    case neutral(secondaryText: Color)
+    case version
+    case price
+    case tierLocked
+    case purchased
+    case tierBadge(SkinFrameEffect)
+
+    func colors(accent: Color, isDark: Bool) -> (fg: Color, bg: Color, border: Color) {
+        let lightSurface = Color.white.opacity(0.95)
+        switch self {
+        case .neutral(let secondaryText):
+            if isDark {
+                return (
+                    Color(red: 0.88, green: 0.91, blue: 0.96),
+                    Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92),
+                    Color.white.opacity(0.14)
+                )
+            }
+            return (secondaryText, lightSurface, Color.black.opacity(0.12))
+
+        case .version:
+            if isDark {
+                return (
+                    Color(red: 0.95, green: 0.96, blue: 0.99),
+                    Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92),
+                    accent.opacity(0.42)
+                )
+            }
+            return (accent, lightSurface, accent.opacity(0.36))
+
+        case .price:
+            if isDark {
+                return (
+                    Color(red: 1.00, green: 0.64, blue: 0.58),
+                    Color(red: 0.22, green: 0.09, blue: 0.11).opacity(0.94),
+                    accent.opacity(0.45)
+                )
+            }
+            return (accent, lightSurface, accent.opacity(0.42))
+
+        case .tierLocked:
+            if isDark {
+                return (
+                    Color(red: 1.00, green: 0.74, blue: 0.34),
+                    Color(red: 0.22, green: 0.14, blue: 0.06).opacity(0.94),
+                    Color.orange.opacity(0.45)
+                )
+            }
+            let lightAmber = Color(red: 0.72, green: 0.36, blue: 0.02)
+            return (lightAmber, lightSurface, lightAmber.opacity(0.42))
+
+        case .purchased:
+            if isDark {
+                return (
+                    Color(red: 0.40, green: 0.94, blue: 0.80),
+                    Color(red: 0.07, green: 0.20, blue: 0.18).opacity(0.94),
+                    TotoroxTheme.mintAccent.opacity(0.45)
+                )
+            }
+            let lightMint = Color(red: 0.04, green: 0.48, blue: 0.38)
+            return (lightMint, lightSurface, lightMint.opacity(0.42))
+
+        case .tierBadge(let effect):
+            let fg: Color = {
+                switch effect {
+                case .tierEVO:
+                    return isDark ? Color(red: 1.00, green: 0.54, blue: 0.42) : Color(red: 0.78, green: 0.08, blue: 0.10)
+                case .tier3SPlus:
+                    return isDark ? Color(red: 1.00, green: 0.62, blue: 0.78) : Color(red: 0.74, green: 0.10, blue: 0.38)
+                case .tier3S:
+                    return isDark ? Color(red: 0.54, green: 0.86, blue: 1.00) : Color(red: 0.18, green: 0.30, blue: 0.82)
+                case .tier2S:
+                    return isDark ? Color(red: 1.00, green: 0.84, blue: 0.36) : Color(red: 0.66, green: 0.36, blue: 0.02)
+                case .standard:
+                    return accent
+                }
+            }()
+            let bg = isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : lightSurface
+            return (fg, bg, fg.opacity(isDark ? 0.45 : 0.42))
+        }
+    }
+}
+
+private extension View {
+    func skinCardPillSurface(_ kind: SkinCardPillKind, accent: Color, isDark: Bool) -> some View {
+        let style = kind.colors(accent: accent, isDark: isDark)
+        return self
+            .background(style.bg, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(style.border, lineWidth: isDark ? 0.8 : 0.9)
+            )
+            .foregroundStyle(style.fg)
+    }
+}
+
 // MARK: - Skin Tier Animated Sunlight & Water Ripple Frame (3S+, 3S, 2S)
 
 enum SkinFrameEffect: String, CaseIterable {
@@ -3369,6 +3420,12 @@ private struct AnimatedSkinCardBackdrop: View {
                             isDark: isDark
                         )
                         .padding(-14)
+
+                        // Light Mode: mask fire aura inside card bounds so flames blaze outward while title/pills sit on clean white + waves.
+                        if !isDark {
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                                .fill(baseFill)
+                        }
 
                         SunlightWaterRippleBackground(
                             effect: .tierEVO,
@@ -3620,8 +3677,8 @@ private struct SunlightWaterRippleBackground: View {
 
             // 1. Nền ánh sáng dịu từ góc trên trái xuống
             let ambientGrad = Gradient(colors: [
-                effect.waveSecondary.opacity(isDark ? (enhancedEVO ? 0.22 : 0.16) : (enhancedEVO ? 0.20 : 0.16)),
-                effect.wavePrimary.opacity(isDark ? (enhancedEVO ? 0.12 : 0.08) : (enhancedEVO ? 0.10 : 0.07)),
+                effect.waveSecondary.opacity(isDark ? (enhancedEVO ? 0.22 : 0.16) : (enhancedEVO ? 0.14 : 0.12)),
+                effect.wavePrimary.opacity(isDark ? (enhancedEVO ? 0.12 : 0.08) : (enhancedEVO ? 0.07 : 0.05)),
                 .clear
             ])
             ctx.fill(
@@ -4476,15 +4533,7 @@ private struct CustomSkinCatalogRow: View {
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(
-                            isDark ? Color(red: 0.22, green: 0.14, blue: 0.06).opacity(0.94) : Color.orange.opacity(0.16),
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(isDark ? Color.orange.opacity(0.45) : Color.clear, lineWidth: 0.8)
-                        )
-                        .foregroundStyle(isDark ? Color(red: 1.00, green: 0.74, blue: 0.34) : Color.orange)
+                        .skinCardPillSurface(.tierLocked, accent: accentColor, isDark: isDark)
                         .fixedSize(horizontal: true, vertical: false)
                     } else if isPurchased {
                         HStack(spacing: 3) {
@@ -4495,58 +4544,23 @@ private struct CustomSkinCatalogRow: View {
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(
-                            isDark ? Color(red: 0.07, green: 0.20, blue: 0.18).opacity(0.94) : TotoroxTheme.mintAccent.opacity(0.15),
-                            in: Capsule()
-                        )
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(isDark ? TotoroxTheme.mintAccent.opacity(0.45) : Color.clear, lineWidth: 0.8)
-                        )
-                        .foregroundStyle(isDark ? Color(red: 0.40, green: 0.94, blue: 0.80) : TotoroxTheme.mintAccent)
+                        .skinCardPillSurface(.purchased, accent: accentColor, isDark: isDark)
                         .fixedSize(horizontal: true, vertical: false)
                     } else {
                         Text(item.modAllPriceVnd == 0 ? language.text("modstore.custom.free_price") : TotoroxCurrency.formatVND(item.modAllPriceVnd))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(
-                                isDark ? Color(red: 0.22, green: 0.09, blue: 0.11).opacity(0.94) : accentColor.opacity(0.14),
-                                in: Capsule()
-                            )
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(isDark ? accentColor.opacity(0.45) : Color.clear, lineWidth: 0.8)
-                            )
-                            .foregroundStyle(isDark ? Color(red: 1.00, green: 0.64, blue: 0.58) : accentColor)
+                            .skinCardPillSurface(.price, accent: accentColor, isDark: isDark)
                             .font(.system(size: 11, weight: .heavy, design: .monospaced))
                             .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if frameEffect != .standard {
-                        let tierDarkFg: Color = {
-                            switch frameEffect {
-                            case .tierEVO: return Color(red: 1.00, green: 0.54, blue: 0.42)
-                            case .tier3SPlus: return Color(red: 1.00, green: 0.62, blue: 0.78)
-                            case .tier3S: return Color(red: 0.54, green: 0.86, blue: 1.00)
-                            case .tier2S: return Color(red: 1.00, green: 0.84, blue: 0.36)
-                            case .standard: return accentColor
-                            }
-                        }()
                         Text(frameEffect.rawValue.uppercased())
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                            .foregroundStyle(isDark ? tierDarkFg : (frameEffect == .tierEVO ? Color(red: 0.94, green: 0.16, blue: 0.12) : accentColor))
                             .padding(.horizontal, 6.5)
                             .padding(.vertical, 3)
-                            .background(
-                                isDark
-                                    ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92)
-                                    : (frameEffect == .tierEVO ? Color.red : accentColor).opacity(0.14),
-                                in: Capsule()
-                            )
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(isDark ? tierDarkFg.opacity(0.45) : Color.clear, lineWidth: 0.8)
-                            )
+                            .skinCardPillSurface(.tierBadge(frameEffect), accent: accentColor, isDark: isDark)
                             .fixedSize(horizontal: true, vertical: false)
                     }
 
@@ -4569,15 +4583,7 @@ private struct CustomSkinCatalogRow: View {
                         Text("v\(cleanVer)")
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(
-                                isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : accentColor.opacity(0.12),
-                                in: Capsule()
-                            )
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(isDark ? accentColor.opacity(0.42) : Color.clear, lineWidth: 0.8)
-                            )
-                            .foregroundStyle(isDark ? Color(red: 0.95, green: 0.96, blue: 0.99) : accentColor)
+                            .skinCardPillSurface(.version, accent: accentColor, isDark: isDark)
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
@@ -4592,15 +4598,7 @@ private struct CustomSkinCatalogRow: View {
                     }
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(
-                        isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : innerSurfaceColor,
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(isDark ? Color.white.opacity(0.14) : Color.clear, lineWidth: 0.8)
-                    )
-                    .foregroundStyle(isDark ? Color(red: 0.88, green: 0.91, blue: 0.96) : secondaryTextColor)
+                    .skinCardPillSurface(.neutral(secondaryText: secondaryTextColor), accent: accentColor, isDark: isDark)
                     .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
