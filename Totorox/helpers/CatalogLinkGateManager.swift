@@ -414,6 +414,8 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
                         endPoint: .bottom
                     )
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
             }
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .allowsHitTesting(false)

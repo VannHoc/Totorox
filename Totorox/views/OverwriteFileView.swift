@@ -183,34 +183,39 @@ struct OverwriteFileView: View {
     
     var body: some View {
         ZStack {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 16) {
-                    // MARK: - Khối 1: Chọn ứng dụng mục tiêu
-                    targetAppCard
-                    
-                    // MARK: - Khối 2: Thư mục đích (Mặc định Documents & Library, ấn Đổi để tùy chọn)
-                    destinationFolderCard
-                    
-                    // MARK: - Khối 3: Gói tệp bản vá
-                    patchPackageCard
+            GeometryReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        // MARK: - Khối 1: Chọn ứng dụng mục tiêu
+                        targetAppCard
+                        
+                        // MARK: - Khối 2: Thư mục đích (Mặc định Documents & Library, ấn Đổi để tùy chọn)
+                        destinationFolderCard
+                        
+                        // MARK: - Khối 3: Gói tệp bản vá
+                        patchPackageCard
 
-                    // MARK: - Thanh tiến trình thực thi & nút Hủy
-                    if isExecuting {
-                        OverwriteProgressCard(progress: executionProgress, language: language)
-                            .transition(.opacity)
-                    }
-                    
-                    // MARK: - Nút Thực thi
-                    executeButton
+                        // MARK: - Thanh tiến trình thực thi & nút Hủy
+                        if isExecuting {
+                            OverwriteProgressCard(progress: executionProgress, language: language)
+                                .transition(.opacity)
+                        }
+                        
+                        // MARK: - Nút Thực thi
+                        executeButton
 
-                    // MARK: - Lịch sử ghi đè & Khôi phục về trước khi đè
-                    if !backupManager.sessions.isEmpty {
-                        overwriteHistorySection
+                        // MARK: - Lịch sử ghi đè & Khôi phục về trước khi đè
+                        if !backupManager.sessions.isEmpty {
+                            overwriteHistorySection
+                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 32)
+                    .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
+                    .clipped()
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(TotoroxTheme.tabCanvasBackground)
             
@@ -433,8 +438,9 @@ struct OverwriteFileView: View {
                             .foregroundStyle(TotoroxTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     
-                    Spacer()
+                    Spacer(minLength: 0)
                 }
                 .padding(12)
                 .background(TotoroxTheme.searchBackground.opacity(0.6))
@@ -702,6 +708,8 @@ struct OverwriteFileView: View {
                             Text(patch.lastPathComponent)
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textPrimary)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
                                 .fixedSize(horizontal: false, vertical: true)
                             
                             if isPatchPasswordProtected {
@@ -716,6 +724,7 @@ struct OverwriteFileView: View {
                                 .background(Color.orange.opacity(0.15))
                                 .foregroundStyle(Color.orange)
                                 .clipShape(Capsule())
+                                .fixedSize()
                             }
                         }
                         
@@ -723,8 +732,9 @@ struct OverwriteFileView: View {
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(TotoroxTheme.textSecondary)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     
-                    Spacer()
+                    Spacer(minLength: 0)
                 }
                 .padding(10)
                 .background(TotoroxTheme.searchBackground.opacity(0.6))

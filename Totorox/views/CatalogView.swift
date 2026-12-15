@@ -386,6 +386,8 @@ private struct FieryHeroCardButton: View {
                                 endPoint: .bottom
                             )
                         }
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .allowsHitTesting(false)
@@ -555,8 +557,27 @@ struct CatalogView: View {
 
     // MARK: - 1. Root Game List
 
+    @ViewBuilder
+    private func verticalConstrainedScroll<Content: View>(
+        topPadding: CGFloat = 10,
+        bottomPadding: CGFloat = 28,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        GeometryReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                content()
+                    .padding(.horizontal, 16)
+                    .padding(.top, topPadding)
+                    .padding(.bottom, bottomPadding)
+                    .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
+                    .clipped()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     private var catalogRootContent: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        verticalConstrainedScroll(topPadding: 12, bottomPadding: 28) {
             VStack(alignment: .leading, spacing: 14) {
                 genreFilterStrip
 
@@ -566,9 +587,6 @@ struct CatalogView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 28)
         }
     }
 
@@ -712,7 +730,7 @@ struct CatalogView: View {
                 }
             }
 
-            ScrollView(.vertical, showsIndicators: false) {
+            verticalConstrainedScroll(topPadding: 10, bottomPadding: 28) {
                 VStack(alignment: .leading, spacing: 12) {
                     if game == .aov {
                         let modSkinTitle = language.text("catalog.aov.hero.mod_skin")
@@ -756,9 +774,6 @@ struct CatalogView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 28)
             }
         }
     }
@@ -990,7 +1005,7 @@ struct CatalogView: View {
             if license.isFeatureUnlocked("aov_skin") {
                 ModStoreView(isEmbedded: true, config: .aovModSkin)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                verticalConstrainedScroll(topPadding: 10, bottomPadding: 32) {
                     FeatureUnlockGateView(
                         featureKey: "aov_skin",
                         fallbackTitle: language.text("catalog.aov.hero.mod_skin"),
@@ -998,9 +1013,6 @@ struct CatalogView: View {
                         accentColor: CatalogScreenPalette.crimsonRed.accent(isDark: isDark),
                         isOnVibrantBackground: true
                     )
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 32)
                 }
             }
         }
@@ -1023,7 +1035,7 @@ struct CatalogView: View {
             if license.isFeatureUnlocked("merge_plan") {
                 MergeFileView(isEmbedded: true)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                verticalConstrainedScroll(topPadding: 10, bottomPadding: 32) {
                     FeatureUnlockGateView(
                         featureKey: "merge_plan",
                         fallbackTitle: language.text("catalog.aov.hero.merge"),
@@ -1031,9 +1043,6 @@ struct CatalogView: View {
                         accentColor: CatalogScreenPalette.blazingGold.accent(isDark: isDark),
                         isOnVibrantBackground: true
                     )
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 32)
                 }
             }
         }
@@ -1090,7 +1099,7 @@ struct CatalogView: View {
             if license.isFeatureUnlocked(featureKey) {
                 ModStoreView(isEmbedded: true, config: storeConfig)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                verticalConstrainedScroll(topPadding: 10, bottomPadding: 32) {
                     FeatureUnlockGateView(
                         featureKey: featureKey,
                         fallbackTitle: feature.title(for: language),
@@ -1098,9 +1107,6 @@ struct CatalogView: View {
                         accentColor: feature.accentColor,
                         isOnVibrantBackground: isHokSkin
                     )
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 32)
                 }
             }
         }

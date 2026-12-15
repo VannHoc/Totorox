@@ -656,6 +656,7 @@ struct ModStoreView: View {
                         .padding(.horizontal, 16)
                         .padding(.bottom, showBottomDock ? 16 : 32)
                         .frame(width: width > 0 ? width : nil)
+                        .clipped()
                     }
                     .refreshable {
                         await Task {
@@ -675,6 +676,7 @@ struct ModStoreView: View {
                             .padding(.horizontal, 16)
                             .padding(.bottom, showBottomDock ? 16 : 32)
                             .frame(width: width > 0 ? width : nil)
+                            .clipped()
                         }
                         .id(hero.heroID)
                         .refreshable {
@@ -697,6 +699,7 @@ struct ModStoreView: View {
                 .padding(.top, isEmbedded ? 4 : 10)
                 .padding(.bottom, showBottomDock ? 16 : 32)
                 .frame(width: width > 0 ? width : nil)
+                .clipped()
             }
             .refreshable {
                 await Task {
