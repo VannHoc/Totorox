@@ -385,13 +385,14 @@ struct TitleAvatarFrameView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.totoroxEffectsVisible) private var effectsVisible
     @Environment(\.scenePhase) private var scenePhase
     @State private var spinDegrees: Double = 0
     @State private var pulseActive: Bool = false
     @State private var isVisible: Bool = false
 
     private var isAnimationActive: Bool {
-        animate && isVisible && scenePhase == .active && frame?.isAnimated == true && !reduceMotion
+        animate && effectsVisible && isVisible && scenePhase == .active && frame?.isAnimated == true && !reduceMotion
     }
 
     private var primaryColor: Color {
@@ -675,12 +676,13 @@ struct TitleBadgePillView: View {
     var animate: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.totoroxEffectsVisible) private var effectsVisible
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible: Bool = false
     @State private var shimmerPhase: CGFloat = -0.6
 
     private var isAnimationActive: Bool {
-        animate && isVisible && scenePhase == .active && frame.isAnimated && !reduceMotion
+        animate && effectsVisible && isVisible && scenePhase == .active && frame.isAnimated && !reduceMotion
     }
 
     private var primaryColor: Color {

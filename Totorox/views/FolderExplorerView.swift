@@ -371,12 +371,7 @@ struct ContainerScanProgressBanner: View {
                     }
                 }
                 .frame(height: 4)
-                .onAppear {
-                    indeterminatePhase = 0
-                    withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                        indeterminatePhase = 1
-                    }
-                }
+                .repeatingEffect($indeterminatePhase, from: 0, to: 1, animation: .easeInOut(duration: 1.0), enabled: fraction == nil)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -1792,8 +1787,8 @@ struct FolderExplorerView: View {
             let result = await FileIOEngine.shared.copyAndMerge(
                 from: src,
                 to: dst,
-                progressHandler: { completed, currentName in
-                    if completed == 1 || completed == totalItems || completed % 4 == 0 {
+                progressHandler: { [throttle = FileProgressThrottle()] completed, currentName in
+                    if throttle.shouldPublish(completed: completed, total: totalItems) {
                         Task { @MainActor in
                             progressModel.update(
                                 completed: completed,
@@ -1868,7 +1863,8 @@ struct FolderExplorerView: View {
         let worker = Task.detached(priority: .userInitiated) {
             _ = ContainerStore.ensureContainerAccess(for: baseDir.path, requireWrite: true)
             let sources = clip.urls.map { $0.standardizedFileURL }
-            let totalItems = max(1, sources.reduce(0) { $0 + Self.countItemsRecursively(at: $1) })
+            let itemCounts = sources.map { Self.countItemsRecursively(at: $0) }
+            let totalItems = max(1, itemCounts.reduce(0, +))
             await MainActor.run {
                 progressModel.update(
                     completed: 0,
@@ -1882,19 +1878,19 @@ struct FolderExplorerView: View {
             var combinedFailed: [FileIOFailureRecord] = []
             var cancelled = false
             var doneOffset = 0
+            let throttle = FileProgressThrottle()
 
-            for source in sources {
+            for (source, subTotal) in zip(sources, itemCounts) {
                 let destName = source.lastPathComponent
                 guard !destName.isEmpty, destName != "/", destName != "." else { continue }
                 let dest = baseDir.appendingPathComponent(destName).standardizedFileURL
-                let subTotal = Self.countItemsRecursively(at: source)
                 let baseCompleted = doneOffset
                 let result = await FileIOEngine.shared.copyAndMerge(
                     from: source,
                     to: dest,
                     progressHandler: { completed, currentName in
                         let overall = baseCompleted + completed
-                        if completed == 1 || overall == totalItems || overall % 4 == 0 {
+                        if throttle.shouldPublish(completed: overall, total: totalItems) {
                             Task { @MainActor in
                                 progressModel.update(
                                     completed: overall,
@@ -2002,7 +1998,8 @@ struct FolderExplorerView: View {
                             archiveURL: srcURL,
                             into: tempStaging,
                             shouldCancel: { Task.isCancelled },
-                            progressHandler: { extracted, total, entryName in
+                            progressHandler: { [throttle = FileProgressThrottle()] extracted, total, entryName in
+                                guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                 Task { @MainActor in
                                     progressModel.update(
                                         completed: extracted,
@@ -2025,7 +2022,8 @@ struct FolderExplorerView: View {
                                 into: tempStaging,
                                 stripMetadataEntries: true,
                                 shouldCancel: { Task.isCancelled },
-                                progressHandler: { extracted, total, entryName in
+                                progressHandler: { [throttle = FileProgressThrottle()] extracted, total, entryName in
+                                    guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                     Task { @MainActor in
                                         progressModel.update(
                                             completed: extracted,
@@ -2061,8 +2059,8 @@ struct FolderExplorerView: View {
                 let result = await FileIOEngine.shared.copyAndMerge(
                     from: tempStaging,
                     to: destinationDir,
-                    progressHandler: { completed, currentName in
-                        if completed == 1 || completed == totalItems || completed % 4 == 0 {
+                    progressHandler: { [throttle = FileProgressThrottle()] completed, currentName in
+                        if throttle.shouldPublish(completed: completed, total: totalItems) {
                             Task { @MainActor in
                                 progressModel.update(
                                     completed: min(completed, totalItems),

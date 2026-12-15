@@ -3036,6 +3036,7 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     let sha256: String
     var downloadCount: Int
     let createdAt: Int
+    var purchaseCount: Int? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -3061,7 +3062,12 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case fileSize = "file_size"
         case sha256
         case downloadCount = "download_count"
+        case purchaseCount = "purchase_count"
         case createdAt = "created_at"
+    }
+
+    var resolvedPurchaseCount: Int {
+        max(0, max(purchaseCount ?? 0, downloadCount))
     }
 
     var isTierLocked: Bool {
@@ -4578,6 +4584,7 @@ extension APIService {
             case modAllPriceVnd = "mod_all_price_vnd"
             case customPickBasePriceVnd = "custom_pick_base_price_vnd"
             case customPickStepPriceVnd = "custom_pick_step_price_vnd"
+            case purchaseCount = "purchase_count"
         }
 
         func totalPrice(mode: String, targetCount: Int) -> Int {
@@ -4591,10 +4598,18 @@ extension APIService {
     struct CustomSkinResourcesSummary: Codable, Equatable, Sendable {
         let hasActive: Bool
         let gameVersion: String?
+        var displayVersion: String? = nil
+
+        var effectiveVersion: String {
+            let d = (displayVersion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !d.isEmpty { return d }
+            return (gameVersion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
 
         private enum CodingKeys: String, CodingKey {
             case hasActive = "has_active"
             case gameVersion = "game_version"
+            case displayVersion = "display_version"
         }
     }
 
@@ -4612,11 +4627,16 @@ extension APIService {
         let modAllPriceVnd: Int
         let customPickBasePriceVnd: Int
         let customPickStepPriceVnd: Int
+        var purchaseCount: Int? = nil
 
         var id: Int { skinID }
 
         var isTierLocked: Bool {
             isLockedByTier
+        }
+
+        var resolvedPurchaseCount: Int {
+            max(0, purchaseCount ?? 0)
         }
 
         var effectiveIconURL: String? {
@@ -4651,6 +4671,7 @@ extension APIService {
             case modAllPriceVnd = "mod_all_price_vnd"
             case customPickBasePriceVnd = "custom_pick_base_price_vnd"
             case customPickStepPriceVnd = "custom_pick_step_price_vnd"
+            case purchaseCount = "purchase_count"
         }
     }
 

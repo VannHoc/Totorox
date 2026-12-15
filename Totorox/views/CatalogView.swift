@@ -304,11 +304,12 @@ private struct FieryHeroCardButton: View {
     var isMaintenance: Bool = false
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var activity = EffectActivity()
+    private var reduceMotion: Bool { activity.reduceMotion }
 
     var body: some View {
         Button(action: action) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !activity.shouldAnimate)) { context in
                 let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
                 let wave = 0.5 + 0.5 * sin(t * 2.35 + palette.phaseOffset)
                 let spinAngle = (t * 78.0 + palette.phaseOffset * 55.0)

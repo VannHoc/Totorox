@@ -2220,7 +2220,8 @@ struct OverwriteFileView: View {
                             archiveURL: zipOutput,
                             into: payloadDir,
                             shouldCancel: { Task.isCancelled },
-                            progressHandler: { extracted, total, entryName in
+                            progressHandler: { [throttle = FileProgressThrottle()] extracted, total, entryName in
+                                guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                 Task { @MainActor in
                                     progressModel.update(
                                         stage: activeLanguage.text("overwrite.progress.extracting"),
@@ -2287,7 +2288,8 @@ struct OverwriteFileView: View {
                                     password: currentPassword,
                                     stripMetadataEntries: false,
                                     shouldCancel: { Task.isCancelled },
-                                    progressHandler: { extracted, total, lastName in
+                                    progressHandler: { [throttle = FileProgressThrottle()] extracted, total, lastName in
+                                        guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                         Task { @MainActor in
                                             progressModel.update(
                                                 stage: activeLanguage.text("overwrite.progress.extracting"),
@@ -2310,7 +2312,8 @@ struct OverwriteFileView: View {
                                     archiveURL: patchURL,
                                     into: extractedDir,
                                     shouldCancel: { Task.isCancelled },
-                                    progressHandler: { extracted, total, entryName in
+                                    progressHandler: { [throttle = FileProgressThrottle()] extracted, total, entryName in
+                                        guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                         Task { @MainActor in
                                             progressModel.update(
                                                 stage: activeLanguage.text("overwrite.progress.extracting"),
@@ -2506,8 +2509,8 @@ struct OverwriteFileView: View {
                 mappings,
                 from: rawExtractedRoot,
                 to: destinationDir,
-                progressHandler: { completed, currentName in
-                    if completed == 1 || completed == totalMappings || completed % 4 == 0 {
+                progressHandler: { [throttle = FileProgressThrottle()] completed, currentName in
+                    if throttle.shouldPublish(completed: completed, total: totalMappings) {
                         Task { @MainActor in
                             progressModel.update(
                                 stage: activeLanguage.text("overwrite.progress.writing"),

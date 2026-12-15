@@ -36,6 +36,7 @@ struct TotoroxApp: App {
                     .environment(\.locale, language.locale)
                     .opacity(showOnboarding ? 0 : 1)
                     .allowsHitTesting(!showOnboarding)
+                    .effectsVisible(!showOnboarding && !bootstrapManager.mustUpdate)
 
                 if showOnboarding {
                     OnboardingView {

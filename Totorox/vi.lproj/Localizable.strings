@@ -966,7 +966,7 @@
 "modstore.custom.building_status" = "Đang tạo gói mod";
 "modstore.custom.no_charge_note" = "Chỉ trừ tiền khi tạo gói mod thành công.";
 "modstore.custom.pick_empty_error" = "Vui lòng chọn ít nhất 1 trang phục đích.";
-"modstore.custom.section_kho" = "Skin cao cấp Admin sửa";
+"modstore.custom.section_kho" = "Skin Admin mod cực kỹ";
 "modstore.custom.section_auto" = "Skin tuỳ chọn";
 "modstore.custom.from_fmt" = "Từ: %@";
 "modstore.custom.timeout_error" = "Máy chủ xử lý quá lâu. Nếu gói đã xong, vui lòng kiểm tra lại trong Lịch sử.";

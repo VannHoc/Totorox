@@ -1358,14 +1358,7 @@ struct CommunityView: View {
             .padding(.vertical, 16)
         }
         .background(TotoroxTheme.pageBackground.ignoresSafeArea())
-        .onAppear {
-            previewGlowActive = false
-            if !reduceMotion && frame.isAnimated {
-                withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
-                    previewGlowActive = true
-                }
-            }
-        }
+        .repeatingEffect($previewGlowActive, from: false, to: true, animation: .easeInOut(duration: 1.5), enabled: frame.isAnimated)
     }
 
     @ViewBuilder

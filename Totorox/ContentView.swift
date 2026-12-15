@@ -138,6 +138,7 @@ struct ContentView: View {
                 )
             }
         }
+        .effectsVisible(!showCommunity)
         .animation(.easeInOut(duration: 0.25), value: vibrantPalette)
         .animation(.easeInOut(duration: 0.25), value: license.hasActivePackage)
         .animation(.easeInOut(duration: 0.25), value: license.isDeviceVerified)
@@ -273,6 +274,7 @@ struct ContentView: View {
     private func tabSlot<Content: View>(_ tab: TotoroxTab, @ViewBuilder content: () -> Content) -> some View {
         let isActive = (effectiveTab == tab)
         content()
+            .effectsVisible(isActive)
             .opacity(isActive ? 1 : 0)
             .allowsHitTesting(isActive)
             .accessibilityHidden(!isActive)

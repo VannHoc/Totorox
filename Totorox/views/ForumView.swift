@@ -5,7 +5,8 @@ import PhotosUI
 // MARK: - Nén ảnh & Cache ảnh hỗ trợ Fit/Fill + Zoom
 
 enum ForumImageTool {
-    static func compressedJPEG(from data: Data, maxSide: CGFloat = 1600) -> Data? {
+    nonisolated static func compressedJPEG(from data: Data, maxSide: CGFloat = 1600) async -> Data? {
+        guard !Task.isCancelled else { return nil }
         guard let image = UIImage(data: data) else { return nil }
         let size = image.size
         guard size.width > 0, size.height > 0 else { return nil }
@@ -22,13 +23,14 @@ enum ForumImageTool {
     }
 }
 
-@MainActor
-private final class ForumImageCache {
+private final class ForumImageCache: @unchecked Sendable {
     static let shared = ForumImageCache()
     private let cache = NSCache<NSURL, UIImage>()
+    private let loader = RemoteImageLoader()
 
     private init() {
         cache.countLimit = 120
+        cache.totalCostLimit = 48 * 1024 * 1024
     }
 
     func image(for url: URL) -> UIImage? {
@@ -36,17 +38,10 @@ private final class ForumImageCache {
     }
 
     func load(url: URL) async -> UIImage? {
-        if let existing = image(for: url) {
-            return existing
-        }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            guard let img = UIImage(data: data) else { return nil }
-            cache.setObject(img, forKey: url as NSURL)
-            return img
-        } catch {
-            return nil
-        }
+        if let existing = image(for: url) { return existing }
+        guard let image = await loader.load(url) else { return nil }
+        cache.setObject(image, forKey: url as NSURL, cost: image.decodedByteCost)
+        return image
     }
 }
 
@@ -57,14 +52,15 @@ private struct ForumRemoteImageView: View {
 
     @State private var uiImage: UIImage? = nil
     @State private var failed: Bool = false
+    @State private var loadedURL: URL?
 
     var body: some View {
         Group {
-            if let uiImage {
+            if loadedURL == url, let uiImage {
                 Image(uiImage: uiImage)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
-            } else if failed {
+            } else if loadedURL == url, failed {
                 ZStack {
                     TotoroxTheme.searchBackground
                     Image(systemName: "photo")
@@ -80,15 +76,15 @@ private struct ForumRemoteImageView: View {
             }
         }
         .task(id: url) {
-            if let cached = ForumImageCache.shared.image(for: url) {
-                uiImage = cached
-                return
+            if loadedURL != url {
+                uiImage = nil
+                failed = false
             }
-            if let loaded = await ForumImageCache.shared.load(url: url) {
-                uiImage = loaded
-            } else {
-                failed = true
-            }
+            let result = await ForumImageCache.shared.load(url: url)
+            guard !Task.isCancelled else { return }
+            uiImage = result
+            failed = result == nil
+            loadedURL = url
         }
     }
 }
@@ -1501,13 +1497,14 @@ private struct ZoomableGalleryPage: View {
     let url: URL
     @State private var uiImage: UIImage? = nil
     @State private var failed: Bool = false
+    @State private var loadedURL: URL?
 
     var body: some View {
         ZStack {
             Color.black
-            if let uiImage {
+            if loadedURL == url, let uiImage {
                 ZoomableImageScrollView(image: uiImage)
-            } else if failed {
+            } else if loadedURL == url, failed {
                 Image(systemName: "photo")
                     .font(.system(size: 32))
                     .foregroundStyle(.white.opacity(0.6))
@@ -1517,15 +1514,15 @@ private struct ZoomableGalleryPage: View {
             }
         }
         .task(id: url) {
-            if let cached = ForumImageCache.shared.image(for: url) {
-                uiImage = cached
-                return
+            if loadedURL != url {
+                uiImage = nil
+                failed = false
             }
-            if let loaded = await ForumImageCache.shared.load(url: url) {
-                uiImage = loaded
-            } else {
-                failed = true
-            }
+            let result = await ForumImageCache.shared.load(url: url)
+            guard !Task.isCancelled else { return }
+            uiImage = result
+            failed = result == nil
+            loadedURL = url
         }
     }
 }
@@ -2000,7 +1997,7 @@ struct ForumComposeView: View {
         var newlyAdded: [Data] = []
         for item in items.prefix(remaining) {
             guard let raw = try? await item.loadTransferable(type: Data.self) else { continue }
-            if let compressed = ForumImageTool.compressedJPEG(from: raw) {
+            if let compressed = await ForumImageTool.compressedJPEG(from: raw), !Task.isCancelled {
                 newlyAdded.append(compressed)
             }
         }

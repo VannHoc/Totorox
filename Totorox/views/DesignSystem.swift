@@ -344,14 +344,8 @@ struct AuroraCommunityPillButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title.isEmpty ? "Forum" : title)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
-                phase = 1
-            }
-            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
-        }
+        .repeatingEffect($phase, from: 0, to: 1, animation: .easeInOut(duration: 3.4))
+        .repeatingEffect($pulse, from: false, to: true, animation: .easeInOut(duration: 2.2))
     }
 }
 
@@ -1166,10 +1160,10 @@ final class TotoroxImageCache: @unchecked Sendable {
 
     private init() {
         memoryCache.countLimit = 250
+        memoryCache.totalCostLimit = 32 * 1024 * 1024
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         cacheDir = base.appendingPathComponent("TotoroxIconCache", isDirectory: true)
-        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
     }
 
     private func fileURL(for url: URL) -> URL {
@@ -1178,37 +1172,20 @@ final class TotoroxImageCache: @unchecked Sendable {
         return cacheDir.appendingPathComponent("\(hash).img")
     }
 
+    // View construction must never touch the file system or decode pixels.
     func cachedImage(for url: URL) -> UIImage? {
-        let key = url.absoluteString as NSString
-        if let mem = memoryCache.object(forKey: key) {
-            return mem
-        }
-        let diskURL = fileURL(for: url)
-        guard let data = try? Data(contentsOf: diskURL),
-              let img = UIImage(data: data) else {
-            return nil
-        }
-        memoryCache.setObject(img, forKey: key)
-        return img
+        memoryCache.object(forKey: url.absoluteString as NSString)
     }
 
+    private let loader = RemoteImageLoader()
+
     func loadImage(from url: URL) async -> UIImage? {
-        if let cached = cachedImage(for: url) {
-            return cached
+        if let cached = cachedImage(for: url) { return cached }
+        let image = await loader.load(url, diskURL: fileURL(for: url))
+        if let image {
+            memoryCache.setObject(image, forKey: url.absoluteString as NSString, cost: image.decodedByteCost)
         }
-        do {
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let img = UIImage(data: data) else {
-                return nil
-            }
-            memoryCache.setObject(img, forKey: url.absoluteString as NSString)
-            try? data.write(to: fileURL(for: url), options: .atomic)
-            return img
-        } catch {
-            return nil
-        }
+        return image
     }
 }
 
@@ -1247,7 +1224,7 @@ struct CachedRemoteImage<Placeholder: View>: View {
                 uiImage = nil
                 loadedURL = nil
             }
-            if let loaded = await TotoroxImageCache.shared.loadImage(from: url) {
+            if let loaded = await TotoroxImageCache.shared.loadImage(from: url), !Task.isCancelled {
                 uiImage = loaded
                 loadedURL = url
             }
@@ -2016,6 +1993,27 @@ private enum FeatureDateFormatterCache {
     }
 }
 
+private struct FeatureCountdownClock<Content: View>: View {
+    let running: Bool
+    @ViewBuilder let content: (Date) -> Content
+    private var activity = EffectActivity()
+    @State private var tick = Date()
+
+    var body: some View {
+        let active = running && activity.isActive
+        content(tick)
+            .task(id: active) {
+                guard active else { return }
+                tick = Date()
+                while !Task.isCancelled {
+                    do { try await Task.sleep(nanoseconds: 1_000_000_000) }
+                    catch { return }
+                    tick = Date()
+                }
+            }
+    }
+}
+
 struct FeatureActiveStatusBanner: View {
     let featureKey: String
     var accentColor: Color = TotoroxTheme.mintAccent
@@ -2037,7 +2035,7 @@ struct FeatureActiveStatusBanner: View {
 
     var body: some View {
         if shouldShow, let item = featureInfo {
-            TimelineView(.periodic(from: .now, by: 1.0)) { _ in
+            FeatureCountdownClock(running: (item.effectiveExpiresTimestamp ?? 0) > 0) { _ in
                 let nowTs = license.currentServerTimestamp
                 let expTs = item.effectiveExpiresTimestamp
                 let remSec = expTs.map { max(0, $0 - nowTs) }
@@ -2166,7 +2164,7 @@ struct FeatureUnlockGateView: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0)) { _ in
+        FeatureCountdownClock(running: featureInfo?.isBatchMode == true) { _ in
             let nowTs = license.currentServerTimestamp
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 12) {

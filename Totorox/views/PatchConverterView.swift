@@ -1167,11 +1167,6 @@ private struct DynamicGoldTotoPill: View {
                 )
         )
         .shadow(color: midGold.opacity(isSelected ? 0.45 : 0.22), radius: isSelected ? 7 : 3, x: 0, y: 2)
-        .onAppear {
-            shimmerPhase = 0
-            withAnimation(.linear(duration: 2.2).repeatForever(autoreverses: false)) {
-                shimmerPhase = 1
-            }
-        }
+        .repeatingEffect($shimmerPhase, from: 0, to: 1, animation: .linear(duration: 2.2), autoreverses: false)
     }
 }

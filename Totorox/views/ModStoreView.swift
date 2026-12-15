@@ -216,6 +216,7 @@ struct ModStoreView: View {
         customPickStepPriceVnd: 100
     )
     @State private var customPurchases: [APIService.CustomSkinPurchaseItem] = []
+    @State private var customResourceVersion: String = ""
     @State private var activeCustomOverrideSkin: APIService.CustomSkinCatalogItem? = nil
 
     @State private var isLoading: Bool = false
@@ -1033,6 +1034,7 @@ struct ModStoreView: View {
                             }.count
                             CustomSkinCatalogRow(
                                 item: cSkin,
+                                resourceVersion: customResourceVersion,
                                 fallbackHeroIconURL: heroIconLookup[cSkin.heroID],
                                 inCartCount: customInCartCount,
                                 palette: config.palette,
@@ -1465,6 +1467,7 @@ struct ModStoreView: View {
         if isAOVCatalog, let customCatalogResult, case .success(let customCat) = customCatalogResult {
             customSkins = customCat.customSkins
             customPricing = customCat.pricing
+            customResourceVersion = customCat.resources?.effectiveVersion ?? ""
             var parsedTargets: [Int: [APIService.HeroTargetSkinOption]] = [:]
             for (hidStr, opts) in customCat.heroTargetSkins {
                 if let hid = Int(hidStr) {
@@ -2744,7 +2747,7 @@ private struct ModStoreItemRow: View {
 
     private var aovSkinInformation: some View {
         HStack(alignment: .center, spacing: 12) {
-            avatarBadge(size: 72, cornerRadius: 14)
+            avatarBadge(size: 68, cornerRadius: 14)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.name)
@@ -2754,35 +2757,49 @@ private struct ModStoreItemRow: View {
                     .minimumScaleFactor(0.85)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(alignment: .center, spacing: 6) {
-                    if !item.heroName.isEmpty {
-                        Text(item.heroName)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(accentColor)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-
+                HStack(alignment: .center, spacing: 5) {
                     aovHeaderPriceOrStatusPill
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Text("v\(item.displayVersion)")
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2.5)
+                        .background(accentColor.opacity(0.12), in: Capsule())
+                        .foregroundStyle(accentColor)
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 0)
                 }
 
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        aovMetadataChips
-                        Spacer(minLength: 4)
-                        aovActionButtons
+                HStack(spacing: 5) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("\(item.resolvedPurchaseCount)")
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                     }
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2.5)
+                    .background(innerSurfaceColor, in: Capsule())
+                    .foregroundStyle(secondaryTextColor)
+                    .fixedSize(horizontal: true, vertical: false)
 
-                    VStack(alignment: .leading, spacing: 7) {
-                        aovMetadataChips
-                        HStack(spacing: 6) {
-                            Spacer(minLength: 0)
-                            aovActionButtons
-                        }
-                    }
+                    Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2.5)
+                        .background(innerSurfaceColor, in: Capsule())
+                        .foregroundStyle(secondaryTextColor)
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Spacer(minLength: 4)
+
+                    aovActionButtons
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2821,30 +2838,6 @@ private struct ModStoreItemRow: View {
                 .background(accentColor.opacity(0.14), in: Capsule())
                 .foregroundStyle(accentColor)
                 .font(.system(size: 11, weight: .heavy, design: .monospaced))
-        }
-    }
-
-    private var aovMetadataChips: some View {
-        HStack(spacing: 4) {
-            Text("v\(item.displayVersion)")
-                .padding(.horizontal, 5.5)
-                .padding(.vertical, 2.5)
-                .background(accentColor.opacity(0.12), in: Capsule())
-                .foregroundStyle(accentColor)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .fixedSize(horizontal: true, vertical: false)
-
-            Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
-                .padding(.horizontal, 5.5)
-                .padding(.vertical, 2.5)
-                .background(innerSurfaceColor, in: Capsule())
-                .foregroundStyle(secondaryTextColor)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -3200,7 +3193,8 @@ private struct AnimatedSkinCardFrame: ViewModifier {
     let cornerRadius: CGFloat
     let isDark: Bool
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var activity = EffectActivity()
+    private var reduceMotion: Bool { activity.reduceMotion }
 
     func body(content: Content) -> some View {
         if effect == .standard {
@@ -3212,7 +3206,7 @@ private struct AnimatedSkinCardFrame: ViewModifier {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !activity.shouldAnimate)) { context in
                 let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
                 let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
                 let pulse = 0.5 + 0.5 * sin(t * 2.2)
@@ -4287,6 +4281,7 @@ private struct CustomSkinCatalogRow: View {
     @Environment(\.appLanguage) private var language
 
     let item: APIService.CustomSkinCatalogItem
+    var resourceVersion: String = ""
     var fallbackHeroIconURL: URL? = nil
     var inCartCount: Int = 0
     let palette: CatalogScreenPalette
@@ -4297,6 +4292,7 @@ private struct CustomSkinCatalogRow: View {
     private var accentColor: Color { palette.accent(isDark: isDark) }
     private var primaryTextColor: Color { palette.cardTextPrimary(isDark: isDark) }
     private var secondaryTextColor: Color { palette.cardTextSecondary(isDark: isDark) }
+    private var innerSurfaceColor: Color { palette.cardInnerSurface(isDark: isDark) }
     private var frameEffect: SkinFrameEffect { SkinFrameEffect.resolve(forRaw: item.frameEffect) }
 
     private var initialLetter: String {
@@ -4309,14 +4305,14 @@ private struct CustomSkinCatalogRow: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(accentColor.opacity(0.16))
-                    .frame(width: 64, height: 64)
+                    .frame(width: 68, height: 68)
                 if let iconURL = item.resolvedIconURL ?? fallbackHeroIconURL {
                     CachedRemoteImage(url: iconURL) {
                         Text(initialLetter)
                             .font(.system(size: 23, weight: .bold, design: .rounded))
                             .foregroundStyle(accentColor)
                     }
-                    .frame(width: 64, height: 64)
+                    .frame(width: 68, height: 68)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 } else {
                     Text(initialLetter)
@@ -4337,15 +4333,7 @@ private struct CustomSkinCatalogRow: View {
                     .minimumScaleFactor(0.85)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(alignment: .center, spacing: 6) {
-                    if !item.heroName.isEmpty {
-                        Text(item.heroName)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(accentColor)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-
+                HStack(alignment: .center, spacing: 5) {
                     if item.isTierLocked {
                         HStack(spacing: 3) {
                             Image(systemName: "lock.fill")
@@ -4368,12 +4356,25 @@ private struct CustomSkinCatalogRow: View {
                             .fixedSize(horizontal: true, vertical: false)
                     }
 
+                    let cleanVer = resourceVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleanVer.isEmpty {
+                        Text("v\(cleanVer)")
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(accentColor.opacity(0.12), in: Capsule())
+                            .foregroundStyle(accentColor)
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+
                     if frameEffect != .standard {
                         Text(frameEffect.rawValue.uppercased())
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                             .foregroundStyle(frameEffect == .tierEVO ? Color(red: 0.94, green: 0.16, blue: 0.12) : accentColor)
                             .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .padding(.vertical, 2.5)
                             .background(
                                 (frameEffect == .tierEVO ? Color.red : accentColor).opacity(0.14),
                                 in: Capsule()
@@ -4386,7 +4387,7 @@ private struct CustomSkinCatalogRow: View {
                             .font(.system(size: 9.5, weight: .heavy))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .padding(.vertical, 2.5)
                             .background(TotoroxTheme.mintAccent, in: Capsule())
                             .fixedSize(horizontal: true, vertical: false)
                     }
@@ -4394,14 +4395,18 @@ private struct CustomSkinCatalogRow: View {
                     Spacer(minLength: 0)
                 }
 
-                HStack(spacing: 6) {
-                    Text(language.text("modstore.custom.mode_all"))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2.5)
-                        .background(accentColor.opacity(0.12), in: Capsule())
-                        .foregroundStyle(accentColor)
-                        .font(.system(size: 10, weight: .bold))
-                        .fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: 5) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 10, weight: .bold))
+                        Text("\(item.resolvedPurchaseCount)")
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    }
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2.5)
+                    .background(innerSurfaceColor, in: Capsule())
+                    .foregroundStyle(secondaryTextColor)
+                    .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
 

@@ -136,12 +136,13 @@ struct CatalogAmbientBackground: View {
     let palette: CatalogScreenPalette
 
     @ObservedObject private var themeManager = ThemeManager.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var activity = EffectActivity()
+    private var reduceMotion: Bool { activity.reduceMotion }
 
     var body: some View {
         let isDark = (themeManager.mode == .dark)
 
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !activity.shouldAnimate)) { context in
             let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
 
             ZStack {
@@ -453,28 +454,7 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
             x: 0,
             y: 5
         )
-        .onAppear {
-            guard !reduceMotion else {
-                isBreathing = false
-                return
-            }
-            isBreathing = false
-            withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) {
-                isBreathing = true
-            }
-        }
-        .onChange(of: reduceMotion) { disabled in
-            if disabled {
-                withAnimation(.default) {
-                    isBreathing = false
-                }
-            } else {
-                isBreathing = false
-                withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) {
-                    isBreathing = true
-                }
-            }
-        }
+        .repeatingEffect($isBreathing, from: false, to: true, animation: .easeInOut(duration: 3.2))
     }
 }
 
