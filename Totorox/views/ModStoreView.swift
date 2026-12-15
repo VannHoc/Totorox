@@ -3190,10 +3190,10 @@ private struct AOVActionPressStyle: ButtonStyle {
 // MARK: - Skin Tier Animated Sunlight & Water Ripple Frame (3S+, 3S, 2S)
 
 enum SkinFrameEffect: String, CaseIterable {
-    case tierEVO    = "evo"   // Đỏ thuần đậm + Lửa ngoài viền + Aurora vàng trong thẻ
-    case tier3SPlus = "3s+"   // Tím - Xanh
-    case tier3S     = "3s"    // Đỏ - Hồng
-    case tier2S     = "2s"    // Vàng - Cam
+    case tierEVO    = "evo"   // Lửa ngoài viền + Sóng tia nắng Đỏ - Hồng nâng cấp (duy nhất có chuyển động)
+    case tier3SPlus = "3s+"   // Đỏ - Hồng (Tĩnh)
+    case tier3S     = "3s"    // Tím - Xanh (Tĩnh)
+    case tier2S     = "2s"    // Vàng - Cam (Tĩnh)
     case standard   = ""      // Không hiệu ứng
 
     static func resolve(for item: ModCatalogItem) -> SkinFrameEffect {
@@ -3224,26 +3224,26 @@ enum SkinFrameEffect: String, CaseIterable {
         case .tierEVO:
             return [
                 Color(red: 0.54, green: 0.00, blue: 0.02),
-                Color(red: 0.88, green: 0.05, blue: 0.05),
-                Color(red: 0.40, green: 0.00, blue: 0.01),
+                Color(red: 0.92, green: 0.08, blue: 0.14),
+                Color(red: 1.00, green: 0.28, blue: 0.44),
                 Color(red: 0.96, green: 0.14, blue: 0.06),
                 Color(red: 0.54, green: 0.00, blue: 0.02)
             ]
         case .tier3SPlus:
-            return [
-                Color(red: 0.48, green: 0.24, blue: 1.00),
-                Color(red: 0.20, green: 0.86, blue: 1.00),
-                Color(red: 0.72, green: 0.36, blue: 1.00),
-                Color(red: 0.24, green: 0.64, blue: 1.00),
-                Color(red: 0.48, green: 0.24, blue: 1.00)
-            ]
-        case .tier3S:
             return [
                 Color(red: 0.98, green: 0.16, blue: 0.26),
                 Color(red: 1.00, green: 0.48, blue: 0.76),
                 Color(red: 0.82, green: 0.08, blue: 0.26),
                 Color(red: 1.00, green: 0.34, blue: 0.56),
                 Color(red: 0.98, green: 0.16, blue: 0.26)
+            ]
+        case .tier3S:
+            return [
+                Color(red: 0.48, green: 0.24, blue: 1.00),
+                Color(red: 0.20, green: 0.86, blue: 1.00),
+                Color(red: 0.72, green: 0.36, blue: 1.00),
+                Color(red: 0.24, green: 0.64, blue: 1.00),
+                Color(red: 0.48, green: 0.24, blue: 1.00)
             ]
         case .tier2S:
             return [
@@ -3258,12 +3258,12 @@ enum SkinFrameEffect: String, CaseIterable {
         }
     }
 
-    /// Màu sóng nước chủ đạo (3 lớp đậm -> nhạt)
+    /// Màu sóng nước chủ đạo
     var wavePrimary: Color {
         switch self {
-        case .tierEVO:    return Color(red: 0.86, green: 0.06, blue: 0.06)
-        case .tier3SPlus: return Color(red: 0.34, green: 0.52, blue: 1.00)
-        case .tier3S:     return Color(red: 0.98, green: 0.24, blue: 0.44)
+        case .tierEVO:    return Color(red: 0.98, green: 0.24, blue: 0.44)
+        case .tier3SPlus: return Color(red: 0.98, green: 0.24, blue: 0.44)
+        case .tier3S:     return Color(red: 0.34, green: 0.52, blue: 1.00)
         case .tier2S:     return Color(red: 1.00, green: 0.62, blue: 0.10)
         case .standard:   return .clear
         }
@@ -3271,9 +3271,9 @@ enum SkinFrameEffect: String, CaseIterable {
 
     var waveSecondary: Color {
         switch self {
-        case .tierEVO:    return Color(red: 0.98, green: 0.76, blue: 0.18)
-        case .tier3SPlus: return Color(red: 0.18, green: 0.84, blue: 1.00)
-        case .tier3S:     return Color(red: 1.00, green: 0.54, blue: 0.76)
+        case .tierEVO:    return Color(red: 1.00, green: 0.54, blue: 0.76)
+        case .tier3SPlus: return Color(red: 1.00, green: 0.54, blue: 0.76)
+        case .tier3S:     return Color(red: 0.18, green: 0.84, blue: 1.00)
         case .tier2S:     return Color(red: 1.00, green: 0.86, blue: 0.30)
         case .standard:   return .clear
         }
@@ -3282,9 +3282,9 @@ enum SkinFrameEffect: String, CaseIterable {
     /// Màu ánh nắng chiếu xiên
     var sunRayColor: Color {
         switch self {
-        case .tierEVO:    return Color(red: 1.00, green: 0.91, blue: 0.60)
-        case .tier3SPlus: return Color(red: 0.82, green: 0.94, blue: 1.00)
-        case .tier3S:     return Color(red: 1.00, green: 0.88, blue: 0.92)
+        case .tierEVO:    return Color(red: 1.00, green: 0.88, blue: 0.92)
+        case .tier3SPlus: return Color(red: 1.00, green: 0.88, blue: 0.92)
+        case .tier3S:     return Color(red: 0.82, green: 0.94, blue: 1.00)
         case .tier2S:     return Color(red: 1.00, green: 0.96, blue: 0.76)
         case .standard:   return .clear
         }
@@ -3295,19 +3295,9 @@ enum SkinFrameEffect: String, CaseIterable {
     var spinSpeed: Double {
         switch self {
         case .tierEVO:    return 84
-        case .tier3SPlus: return 90
-        case .tier3S:     return 75
-        case .tier2S:     return 60
-        case .standard:   return 0
-        }
-    }
-
-    var rimRotationDuration: Double {
-        switch self {
-        case .tierEVO:    return 4.2
-        case .tier3SPlus: return 4.0
-        case .tier3S:     return 4.8
-        case .tier2S:     return 6.0
+        case .tier3SPlus: return 0
+        case .tier3S:     return 0
+        case .tier2S:     return 0
         case .standard:   return 0
         }
     }
@@ -3334,7 +3324,7 @@ private struct AnimatedSkinCardFrame: ViewModifier {
                         .strokeBorder(baseStroke, lineWidth: baseStrokeWidth)
                 )
         } else {
-            // 2S/3S/3S+ & nội dung bên trong dùng GPU CoreAnimation; chỉ EVO có thêm quầng lửa OuterCardFireAuraView.
+            // 2S/3S/3S+ tĩnh hoàn toàn; chỉ riêng EVO chạy hiệu ứng động nâng cấp.
             content
                 .background(
                     AnimatedSkinCardBackdrop(
@@ -3354,616 +3344,414 @@ private struct AnimatedSkinCardBackdrop: View {
     let cornerRadius: CGFloat
     let isDark: Bool
 
-    @State private var rimAngle: Double = 0
-    @State private var flowA: CGFloat = 0
-    @State private var flowB: CGFloat = 0
-    @State private var pulsePhase: Bool = false
+    var activity = EffectActivity()
 
     var body: some View {
-        ZStack {
-            if effect == .tierEVO {
-                OuterCardFireAuraView(
-                    cornerRadius: cornerRadius,
-                    isDark: isDark
-                )
-                .padding(-14)
-                .allowsHitTesting(false)
-            }
-
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(baseFill)
-                .shadow(
-                    color: effect == .tierEVO
-                        ? Color(red: 0.72, green: 0.02, blue: 0.04).opacity(isDark ? 0.40 : 0.24)
-                        : effect.glowColor.opacity(isDark ? 0.34 : 0.22),
-                    radius: 8,
-                    x: 0,
-                    y: 3
-                )
-
+        if effect == .tierEVO {
             ZStack {
-                if effect == .tierEVO {
-                    GoldenAuroraCardBackground(
-                        flowA: flowA,
-                        flowB: flowB,
-                        pulsePhase: pulsePhase,
-                        isDark: isDark
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(baseFill)
+                    .shadow(
+                        color: Color(red: 0.72, green: 0.02, blue: 0.04).opacity(isDark ? 0.44 : 0.26),
+                        radius: 8,
+                        x: 0,
+                        y: 3
                     )
-                } else {
-                    SunlightWaterRippleBackground(
-                        effect: effect,
-                        flowA: flowA,
-                        flowB: flowB,
-                        pulsePhase: pulsePhase,
-                        isDark: isDark
-                    )
+
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !activity.shouldAnimate)) { context in
+                    let t = activity.reduceMotion ? 0.8 : context.date.timeIntervalSinceReferenceDate
+                    let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
+
+                    ZStack {
+                        OuterCardFireAuraView(
+                            cornerRadius: cornerRadius,
+                            time: t,
+                            isDark: isDark
+                        )
+                        .padding(-14)
+
+                        SunlightWaterRippleBackground(
+                            effect: .tierEVO,
+                            time: t,
+                            isDark: isDark,
+                            enhancedEVO: true
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(
+                                AngularGradient(
+                                    gradient: Gradient(colors: effect.rimColors),
+                                    center: .center,
+                                    angle: .degrees(angle)
+                                ),
+                                lineWidth: 2.4
+                            )
+                    }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-
-            // GPU-only rotating AngularGradient rim
-            GeometryReader { geo in
-                let side = max(geo.size.width, geo.size.height) * 1.65
-                AngularGradient(
-                    gradient: Gradient(colors: effect.rimColors),
-                    center: .center
-                )
-                .frame(width: side, height: side)
-                .rotationEffect(.degrees(rimAngle))
-                .position(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
-            }
-            .mask(
+            .allowsHitTesting(false)
+        } else {
+            ZStack {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(lineWidth: effect == .tierEVO ? 2.3 : 2.0)
-            )
+                    .fill(baseFill)
+                    .shadow(
+                        color: effect.glowColor.opacity(isDark ? 0.30 : 0.20),
+                        radius: 8,
+                        x: 0,
+                        y: 3
+                    )
+
+                SunlightWaterRippleBackground(
+                    effect: effect,
+                    time: 0.8,
+                    isDark: isDark,
+                    enhancedEVO: false
+                )
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        AngularGradient(
+                            gradient: Gradient(colors: effect.rimColors),
+                            center: .center,
+                            angle: .degrees(35)
+                        ),
+                        lineWidth: 2.0
+                    )
+            }
+            .allowsHitTesting(false)
         }
-        .allowsHitTesting(false)
-        .repeatingEffect(
-            $rimAngle,
-            from: 0,
-            to: 360,
-            animation: .linear(duration: effect.rimRotationDuration),
-            autoreverses: false,
-            enabled: effect.rimRotationDuration > 0
-        )
-        .repeatingEffect(
-            $flowA,
-            from: 0,
-            to: 1,
-            animation: .linear(duration: 3.2),
-            autoreverses: false
-        )
-        .repeatingEffect(
-            $flowB,
-            from: 0,
-            to: 1,
-            animation: .linear(duration: 4.3),
-            autoreverses: false
-        )
-        .repeatingEffect(
-            $pulsePhase,
-            from: false,
-            to: true,
-            animation: .easeInOut(duration: 2.2),
-            autoreverses: true
-        )
     }
 }
 
 /// Hào quang lửa đỏ đậm tỏa mượt ra ngoài viền khung EVO (chỉ chạy riêng trên thẻ EVO).
 private struct OuterCardFireAuraView: View {
     let cornerRadius: CGFloat
+    let time: Double
     let isDark: Bool
 
-    var activity = EffectActivity()
-
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !activity.shouldAnimate)) { context in
-            let time = activity.reduceMotion ? 0.8 : context.date.timeIntervalSinceReferenceDate
+        Canvas { ctx, size in
+            let pad: CGFloat = 14
+            let rw = size.width - pad * 2
+            let rh = size.height - pad * 2
+            guard rw > 20, rh > 20 else { return }
 
-            Canvas { ctx, size in
-                let pad: CGFloat = 14
-                let rw = size.width - pad * 2
-                let rh = size.height - pad * 2
-                guard rw > 20, rh > 20 else { return }
+            let cr = min(cornerRadius, min(rw, rh) * 0.5)
+            let cardRect = CGRect(x: pad, y: pad, width: rw, height: rh)
+            let borderPath = RoundedRectangle(cornerRadius: cr, style: .continuous).path(in: cardRect)
 
-                let cr = min(cornerRadius, min(rw, rh) * 0.5)
-                let cardRect = CGRect(x: pad, y: pad, width: rw, height: rh)
-                let borderPath = RoundedRectangle(cornerRadius: cr, style: .continuous).path(in: cardRect)
+            let topLen = max(0, rw - 2 * cr)
+            let sideLen = max(0, rh - 2 * cr)
+            let arcLen = CGFloat.pi * 0.5 * cr
+            let totalLen = 2 * topLen + 2 * sideLen + 4 * arcLen
+            guard totalLen > 0 else { return }
 
-                let topLen = max(0, rw - 2 * cr)
-                let sideLen = max(0, rh - 2 * cr)
-                let arcLen = CGFloat.pi * 0.5 * cr
-                let totalLen = 2 * topLen + 2 * sideLen + 4 * arcLen
-                guard totalLen > 0 else { return }
+            func samplePerimeter(_ dist: CGFloat) -> (point: CGPoint, normal: CGPoint) {
+                var d = dist.truncatingRemainder(dividingBy: totalLen)
+                if d < 0 { d += totalLen }
 
-                func samplePerimeter(_ dist: CGFloat) -> (point: CGPoint, normal: CGPoint) {
-                    var d = dist.truncatingRemainder(dividingBy: totalLen)
-                    if d < 0 { d += totalLen }
-
-                    if d < topLen {
-                        return (CGPoint(x: pad + cr + d, y: pad), CGPoint(x: 0, y: -1))
-                    }
-                    d -= topLen
-                    if d < arcLen {
-                        let a = -CGFloat.pi * 0.5 + (d / max(1, cr))
-                        let cx = pad + rw - cr
-                        let cy = pad + cr
-                        let nx = cos(a), ny = sin(a)
-                        return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
-                    }
-                    d -= arcLen
-                    if d < sideLen {
-                        return (CGPoint(x: pad + rw, y: pad + cr + d), CGPoint(x: 1, y: 0))
-                    }
-                    d -= sideLen
-                    if d < arcLen {
-                        let a = d / max(1, cr)
-                        let cx = pad + rw - cr
-                        let cy = pad + rh - cr
-                        let nx = cos(a), ny = sin(a)
-                        return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
-                    }
-                    d -= arcLen
-                    if d < topLen {
-                        return (CGPoint(x: pad + rw - cr - d, y: pad + rh), CGPoint(x: 0, y: 1))
-                    }
-                    d -= topLen
-                    if d < arcLen {
-                        let a = CGFloat.pi * 0.5 + (d / max(1, cr))
-                        let cx = pad + cr
-                        let cy = pad + rh - cr
-                        let nx = cos(a), ny = sin(a)
-                        return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
-                    }
-                    d -= arcLen
-                    if d < sideLen {
-                        return (CGPoint(x: pad, y: pad + rh - cr - d), CGPoint(x: -1, y: 0))
-                    }
-                    d -= sideLen
-                    let a = CGFloat.pi + (d / max(1, cr))
-                    let cx = pad + cr
+                if d < topLen {
+                    return (CGPoint(x: pad + cr + d, y: pad), CGPoint(x: 0, y: -1))
+                }
+                d -= topLen
+                if d < arcLen {
+                    let a = -CGFloat.pi * 0.5 + (d / max(1, cr))
+                    let cx = pad + rw - cr
                     let cy = pad + cr
                     let nx = cos(a), ny = sin(a)
                     return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
                 }
-
-                func buildFireEnvelope(baseReach: CGFloat, amp: CGFloat, speedScale: Double, phaseShift: Double) -> Path {
-                    let steps = 48
-                    var pts: [CGPoint] = []
-                    pts.reserveCapacity(steps)
-                    for i in 0..<steps {
-                        let frac = CGFloat(i) / CGFloat(steps)
-                        let theta = Double(frac) * .pi * 2.0
-                        let sample = samplePerimeter(frac * totalLen)
-                        let upwardBias: CGFloat = sample.normal.y < 0 ? 1.32 : (sample.normal.y > 0 ? 0.72 : 0.95)
-                        let wave =
-                            0.45 * sin(theta * 5.0 + time * 3.1 * speedScale + phaseShift)
-                            + 0.35 * sin(theta * 9.0 - time * 4.4 * speedScale + phaseShift * 1.7)
-                            + 0.20 * cos(theta * 14.0 + time * 5.8 * speedScale - phaseShift * 0.9)
-                        let reach = max(1.0, (baseReach + amp * CGFloat(0.5 + 0.5 * wave)) * upwardBias)
-                        let liftY: CGFloat = sample.normal.y < 0 ? -1.4 : -0.4
-                        pts.append(
-                            CGPoint(
-                                x: sample.point.x + sample.normal.x * reach,
-                                y: sample.point.y + sample.normal.y * reach + liftY
-                            )
-                        )
-                    }
-                    var path = Path()
-                    guard pts.count >= 3 else { return path }
-                    let firstMid = CGPoint(
-                        x: (pts[pts.count - 1].x + pts[0].x) * 0.5,
-                        y: (pts[pts.count - 1].y + pts[0].y) * 0.5
-                    )
-                    path.move(to: firstMid)
-                    for i in 0..<pts.count {
-                        let curr = pts[i]
-                        let next = pts[(i + 1) % pts.count]
-                        let mid = CGPoint(x: (curr.x + next.x) * 0.5, y: (curr.y + next.y) * 0.5)
-                        path.addQuadCurve(to: mid, control: curr)
-                    }
-                    path.closeSubpath()
-                    return path
+                d -= arcLen
+                if d < sideLen {
+                    return (CGPoint(x: pad + rw, y: pad + cr + d), CGPoint(x: 1, y: 0))
                 }
+                d -= sideLen
+                if d < arcLen {
+                    let a = d / max(1, cr)
+                    let cx = pad + rw - cr
+                    let cy = pad + rh - cr
+                    let nx = cos(a), ny = sin(a)
+                    return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
+                }
+                d -= arcLen
+                if d < topLen {
+                    return (CGPoint(x: pad + rw - cr - d, y: pad + rh), CGPoint(x: 0, y: 1))
+                }
+                d -= topLen
+                if d < arcLen {
+                    let a = CGFloat.pi * 0.5 + (d / max(1, cr))
+                    let cx = pad + cr
+                    let cy = pad + rh - cr
+                    let nx = cos(a), ny = sin(a)
+                    return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
+                }
+                d -= arcLen
+                if d < sideLen {
+                    return (CGPoint(x: pad, y: pad + rh - cr - d), CGPoint(x: -1, y: 0))
+                }
+                d -= sideLen
+                let a = CGFloat.pi + (d / max(1, cr))
+                let cx = pad + cr
+                let cy = pad + cr
+                let nx = cos(a), ny = sin(a)
+                return (CGPoint(x: cx + cr * nx, y: cy + cr * ny), CGPoint(x: nx, y: ny))
+            }
 
-                let pulse = 0.5 + 0.5 * sin(time * 2.4)
+            func buildFireEnvelope(baseReach: CGFloat, amp: CGFloat, speedScale: Double, phaseShift: Double) -> Path {
+                let steps = 48
+                var pts: [CGPoint] = []
+                pts.reserveCapacity(steps)
+                for i in 0..<steps {
+                    let frac = CGFloat(i) / CGFloat(steps)
+                    let theta = Double(frac) * .pi * 2.0
+                    let sample = samplePerimeter(frac * totalLen)
+                    let upwardBias: CGFloat = sample.normal.y < 0 ? 1.32 : (sample.normal.y > 0 ? 0.72 : 0.95)
+                    let wave =
+                        0.45 * sin(theta * 5.0 + time * 3.1 * speedScale + phaseShift)
+                        + 0.35 * sin(theta * 9.0 - time * 4.4 * speedScale + phaseShift * 1.7)
+                        + 0.20 * cos(theta * 14.0 + time * 5.8 * speedScale - phaseShift * 0.9)
+                    let reach = max(1.0, (baseReach + amp * CGFloat(0.5 + 0.5 * wave)) * upwardBias)
+                    let liftY: CGFloat = sample.normal.y < 0 ? -1.4 : -0.4
+                    pts.append(
+                        CGPoint(
+                            x: sample.point.x + sample.normal.x * reach,
+                            y: sample.point.y + sample.normal.y * reach + liftY
+                        )
+                    )
+                }
+                var path = Path()
+                guard pts.count >= 3 else { return path }
+                let firstMid = CGPoint(
+                    x: (pts[pts.count - 1].x + pts[0].x) * 0.5,
+                    y: (pts[pts.count - 1].y + pts[0].y) * 0.5
+                )
+                path.move(to: firstMid)
+                for i in 0..<pts.count {
+                    let curr = pts[i]
+                    let next = pts[(i + 1) % pts.count]
+                    let mid = CGPoint(x: (curr.x + next.x) * 0.5, y: (curr.y + next.y) * 0.5)
+                    path.addQuadCurve(to: mid, control: curr)
+                }
+                path.closeSubpath()
+                return path
+            }
 
-                // Lớp 1: Quầng nhiệt đỏ thẫm tỏa mềm ngoài viền
-                let outerPath = buildFireEnvelope(baseReach: 5.2, amp: 4.4, speedScale: 0.85, phaseShift: 0.0)
-                let outerGrad = Gradient(colors: [
-                    Color(red: 0.78, green: 0.02, blue: 0.03).opacity((isDark ? 0.52 : 0.38) + 0.10 * pulse),
-                    Color(red: 0.52, green: 0.00, blue: 0.02).opacity(isDark ? 0.42 : 0.28),
-                    Color(red: 0.86, green: 0.06, blue: 0.04).opacity((isDark ? 0.48 : 0.34) + 0.08 * pulse)
-                ])
+            let pulse = 0.5 + 0.5 * sin(time * 2.4)
+
+            // Lớp 1: Quầng nhiệt đỏ thẫm tỏa mềm ngoài viền
+            let outerPath = buildFireEnvelope(baseReach: 5.2, amp: 4.4, speedScale: 0.85, phaseShift: 0.0)
+            let outerGrad = Gradient(colors: [
+                Color(red: 0.78, green: 0.02, blue: 0.03).opacity((isDark ? 0.56 : 0.40) + 0.10 * pulse),
+                Color(red: 0.52, green: 0.00, blue: 0.02).opacity(isDark ? 0.44 : 0.30),
+                Color(red: 0.86, green: 0.06, blue: 0.04).opacity((isDark ? 0.50 : 0.36) + 0.08 * pulse)
+            ])
+            ctx.fill(
+                outerPath,
+                with: .linearGradient(
+                    outerGrad,
+                    startPoint: CGPoint(x: 0, y: 0),
+                    endPoint: CGPoint(x: size.width, y: size.height)
+                )
+            )
+
+            // Lớp 2: Dải lửa đỏ rực chuyển cam uốn lượn mềm sát viền
+            let midPath = buildFireEnvelope(baseReach: 2.6, amp: 3.4, speedScale: 1.15, phaseShift: 2.1)
+            let midGrad = Gradient(stops: [
+                .init(color: Color(red: 1.00, green: 0.42, blue: 0.08).opacity(isDark ? 0.76 : 0.60), location: 0.0),
+                .init(color: Color(red: 0.88, green: 0.05, blue: 0.05).opacity(isDark ? 0.70 : 0.56), location: 0.5),
+                .init(color: Color(red: 0.68, green: 0.01, blue: 0.03).opacity(isDark ? 0.64 : 0.50), location: 1.0)
+            ])
+            ctx.fill(
+                midPath,
+                with: .linearGradient(
+                    midGrad,
+                    startPoint: CGPoint(x: size.width * 0.5, y: 0),
+                    endPoint: CGPoint(x: size.width * 0.5, y: size.height)
+                )
+            )
+
+            // Lớp 3: Viền lõi lửa rực sát mép thẻ
+            ctx.stroke(
+                borderPath,
+                with: .color(Color(red: 1.00, green: 0.52, blue: 0.14).opacity(isDark ? 0.84 : 0.68)),
+                lineWidth: 2.4
+            )
+
+            // Lớp 4: Tàn lửa vàng-cam bay lên mềm mại quanh viền
+            let emberCount = 14
+            for idx in 0..<emberCount {
+                let baseDist = (CGFloat(idx) + 0.37) / CGFloat(emberCount) * totalLen
+                let cycle = 2.6 + Double(idx % 3) * 0.7
+                let prog = (time * 0.85 + Double(idx) * 0.43).truncatingRemainder(dividingBy: cycle) / cycle
+                let sample = samplePerimeter(baseDist)
+                let outDist: CGFloat = 2.0 + CGFloat(prog) * 7.5
+                let swayX = CGFloat(sin(prog * .pi * 2.0 + Double(idx))) * 2.2
+                let radius: CGFloat = 1.75 * (1.0 - CGFloat(prog) * 0.55)
+                let alpha = sin(prog * .pi) * (isDark ? 0.92 : 0.78)
+                let c = CGPoint(
+                    x: sample.point.x + sample.normal.x * outDist + swayX,
+                    y: sample.point.y + sample.normal.y * outDist - CGFloat(prog) * 5.0
+                )
+                let rect = CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)
                 ctx.fill(
-                    outerPath,
-                    with: .linearGradient(
-                        outerGrad,
-                        startPoint: CGPoint(x: 0, y: 0),
-                        endPoint: CGPoint(x: size.width, y: size.height)
-                    )
+                    Path(ellipseIn: rect),
+                    with: .color(Color(red: 1.00, green: 0.78, blue: 0.28).opacity(alpha))
                 )
-
-                // Lớp 2: Dải lửa đỏ rực chuyển cam uốn lượn mềm sát viền
-                let midPath = buildFireEnvelope(baseReach: 2.6, amp: 3.4, speedScale: 1.15, phaseShift: 2.1)
-                let midGrad = Gradient(stops: [
-                    .init(color: Color(red: 1.00, green: 0.42, blue: 0.08).opacity(isDark ? 0.72 : 0.58), location: 0.0),
-                    .init(color: Color(red: 0.88, green: 0.05, blue: 0.05).opacity(isDark ? 0.68 : 0.54), location: 0.5),
-                    .init(color: Color(red: 0.68, green: 0.01, blue: 0.03).opacity(isDark ? 0.62 : 0.48), location: 1.0)
-                ])
-                ctx.fill(
-                    midPath,
-                    with: .linearGradient(
-                        midGrad,
-                        startPoint: CGPoint(x: size.width * 0.5, y: 0),
-                        endPoint: CGPoint(x: size.width * 0.5, y: size.height)
-                    )
-                )
-
-                // Lớp 3: Viền lõi lửa rực sát mép thẻ
-                ctx.stroke(
-                    borderPath,
-                    with: .color(Color(red: 1.00, green: 0.52, blue: 0.14).opacity(isDark ? 0.80 : 0.64)),
-                    lineWidth: 2.4
-                )
-
-                // Lớp 4: Tàn lửa vàng-cam nhỏ bay lên mềm mại quanh viền
-                let emberCount = 10
-                for idx in 0..<emberCount {
-                    let baseDist = (CGFloat(idx) + 0.37) / CGFloat(emberCount) * totalLen
-                    let cycle = 2.6 + Double(idx % 3) * 0.7
-                    let prog = (time * 0.85 + Double(idx) * 0.43).truncatingRemainder(dividingBy: cycle) / cycle
-                    let sample = samplePerimeter(baseDist)
-                    let outDist: CGFloat = 2.0 + CGFloat(prog) * 7.5
-                    let swayX = CGFloat(sin(prog * .pi * 2.0 + Double(idx))) * 2.2
-                    let radius: CGFloat = 1.7 * (1.0 - CGFloat(prog) * 0.55)
-                    let alpha = sin(prog * .pi) * (isDark ? 0.90 : 0.76)
-                    let c = CGPoint(
-                        x: sample.point.x + sample.normal.x * outDist + swayX,
-                        y: sample.point.y + sample.normal.y * outDist - CGFloat(prog) * 5.0
-                    )
-                    let rect = CGRect(x: c.x - radius, y: c.y - radius, width: radius * 2, height: radius * 2)
-                    ctx.fill(
-                        Path(ellipseIn: rect),
-                        with: .color(Color(red: 1.00, green: 0.78, blue: 0.28).opacity(alpha))
-                    )
-                }
             }
-            .blur(radius: 2.4)
         }
-        .allowsHitTesting(false)
-    }
-}
-
-private struct PeriodicWaveShape: Shape {
-    let baseYRatio: CGFloat
-    let amp1: CGFloat
-    let amp2: CGFloat
-    let period: CGFloat
-    let phase2: Double
-    let closedToBottom: Bool
-
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        guard w > 0, h > 0, period > 0 else { return Path() }
-
-        let yBase = h * baseYRatio
-        let k1 = (2.0 * Double.pi) / Double(period)
-        let k2 = k1 * 2.0
-        let step: CGFloat = 10
-
-        var p = Path()
-        var x: CGFloat = 0
-        var first = true
-        while x <= w + step {
-            let xd = Double(min(x, w))
-            let y = yBase
-                + CGFloat(sin(xd * k1)) * amp1
-                + CGFloat(sin(xd * k2 + phase2)) * amp2
-            let pt = CGPoint(x: min(x, w), y: y)
-            if first {
-                p.move(to: pt)
-                first = false
-            } else {
-                p.addLine(to: pt)
-            }
-            if x >= w { break }
-            x += step
-        }
-
-        if closedToBottom {
-            p.addLine(to: CGPoint(x: w, y: h + 4))
-            p.addLine(to: CGPoint(x: 0, y: h + 4))
-            p.closeSubpath()
-        }
-        return p
-    }
-}
-
-private struct PeriodicAuroraCurtainShape: Shape {
-    let baseYRatio: CGFloat
-    let amp1: CGFloat
-    let amp2: CGFloat
-    let period: CGFloat
-    let thicknessRatio: CGFloat
-    let phase2: Double
-
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        guard w > 0, h > 0, period > 0 else { return Path() }
-
-        let yMid = h * baseYRatio
-        let thickness = h * thicknessRatio
-        let k1 = (2.0 * Double.pi) / Double(period)
-        let k2 = k1 * 2.0
-        let step: CGFloat = 12
-
-        var pts: [CGPoint] = []
-        var x: CGFloat = 0
-        while x <= w + step {
-            let xc = min(x, w)
-            let xd = Double(xc)
-            let wave = CGFloat(sin(xd * k1)) * amp1 + CGFloat(cos(xd * k2 + phase2)) * amp2
-            pts.append(CGPoint(x: xc, y: yMid + wave - thickness * 0.45))
-            if x >= w { break }
-            x += step
-        }
-
-        var p = Path()
-        guard let first = pts.first else { return p }
-        p.move(to: first)
-        for pt in pts.dropFirst() { p.addLine(to: pt) }
-        for pt in pts.reversed() { p.addLine(to: CGPoint(x: pt.x, y: pt.y + thickness)) }
-        p.closeSubpath()
-        return p
-    }
-}
-
-private struct SunBeamShape: Shape {
-    let topXRatio: CGFloat
-    let widthRatio: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        let topX = w * topXRatio
-        let beamW = w * widthRatio
-        let slant = h * 0.58
-
-        var beam = Path()
-        beam.move(to: CGPoint(x: topX - beamW * 0.45, y: -6))
-        beam.addLine(to: CGPoint(x: topX + beamW * 0.45, y: -6))
-        beam.addLine(to: CGPoint(x: topX + slant + beamW * 0.65, y: h + 6))
-        beam.addLine(to: CGPoint(x: topX + slant - beamW * 0.35, y: h + 6))
-        beam.closeSubpath()
-        return beam
-    }
-}
-
-/// Nền Aurora vàng ấm chảy mượt bên trong khung EVO (chạy GPU thuần, 0 CPU frame callback).
-private struct GoldenAuroraCardBackground: View {
-    let flowA: CGFloat
-    let flowB: CGFloat
-    let pulsePhase: Bool
-    let isDark: Bool
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-
-            ZStack(alignment: .topLeading) {
-                LinearGradient(
-                    colors: [
-                        Color(red: 1.00, green: 0.86, blue: 0.30).opacity(isDark ? 0.20 : 0.22),
-                        Color(red: 0.96, green: 0.64, blue: 0.08).opacity(isDark ? 0.12 : 0.11),
-                        Color(red: 0.66, green: 0.04, blue: 0.04).opacity(isDark ? 0.08 : 0.04)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
-                // 3 lớp dải aurora trôi ngược chiều nhau, ghép nối tuần hoàn không giật
-                PeriodicAuroraCurtainShape(baseYRatio: 0.26, amp1: 8.5, amp2: 3.5, period: 240, thicknessRatio: 0.44, phase2: 0.8)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 1.00, green: 0.95, blue: 0.64).opacity(isDark ? 0.28 : 0.36),
-                                Color(red: 0.96, green: 0.66, blue: 0.08).opacity(0.02)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: w + 240, height: h)
-                    .offset(x: -240 * flowA)
-
-                PeriodicAuroraCurtainShape(baseYRatio: 0.50, amp1: 10.0, amp2: 4.0, period: 192, thicknessRatio: 0.48, phase2: 2.1)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 1.00, green: 0.82, blue: 0.22).opacity(isDark ? 0.26 : 0.32),
-                                Color(red: 0.84, green: 0.44, blue: 0.02).opacity(0.02)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: w + 192, height: h)
-                    .offset(x: -192 * (1 - flowB))
-
-                PeriodicAuroraCurtainShape(baseYRatio: 0.74, amp1: 7.0, amp2: 2.8, period: 160, thicknessRatio: 0.38, phase2: 1.4)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 1.00, green: 0.90, blue: 0.44).opacity(isDark ? 0.22 : 0.28),
-                                Color.clear
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: w + 160, height: h)
-                    .offset(x: -160 * flowB)
-
-                Group {
-                    Circle().frame(width: 3.6, height: 3.6)
-                        .position(x: w * 0.22, y: h * 0.28 + (pulsePhase ? -4 : 4))
-                        .opacity(pulsePhase ? 0.80 : 0.30)
-                    Circle().frame(width: 4.2, height: 4.2)
-                        .position(x: w * 0.44, y: h * 0.64 + (pulsePhase ? 4 : -4))
-                        .opacity(pulsePhase ? 0.35 : 0.85)
-                    Circle().frame(width: 3.8, height: 3.8)
-                        .position(x: w * 0.68, y: h * 0.34 + (pulsePhase ? -3.5 : 3.5))
-                        .opacity(pulsePhase ? 0.82 : 0.32)
-                    Circle().frame(width: 4.0, height: 4.0)
-                        .position(x: w * 0.85, y: h * 0.56 + (pulsePhase ? 3.5 : -3.5))
-                        .opacity(pulsePhase ? 0.30 : 0.78)
-                }
-                .foregroundStyle(Color(red: 1.0, green: 0.94, blue: 0.65))
-            }
-            .frame(width: w, height: h, alignment: .topLeading)
-        }
+        .blur(radius: 2.4)
         .allowsHitTesting(false)
     }
 }
 
 private struct SunlightWaterRippleBackground: View {
     let effect: SkinFrameEffect
-    let flowA: CGFloat
-    let flowB: CGFloat
-    let pulsePhase: Bool
+    let time: Double
     let isDark: Bool
+    var enhancedEVO: Bool = false
 
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
+        Canvas { ctx, size in
+            let w = size.width
+            let h = size.height
+            guard w > 0, h > 0 else { return }
 
-            ZStack(alignment: .topLeading) {
-                // 1. Nền ánh sáng dịu từ góc trên trái xuống
-                LinearGradient(
-                    colors: [
-                        effect.waveSecondary.opacity(isDark ? 0.13 : 0.16),
-                        effect.wavePrimary.opacity(isDark ? 0.07 : 0.07),
-                        .clear
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+            // 1. Nền ánh sáng dịu từ góc trên trái xuống
+            let ambientGrad = Gradient(colors: [
+                effect.waveSecondary.opacity(isDark ? (enhancedEVO ? 0.22 : 0.16) : (enhancedEVO ? 0.20 : 0.16)),
+                effect.wavePrimary.opacity(isDark ? (enhancedEVO ? 0.12 : 0.08) : (enhancedEVO ? 0.10 : 0.07)),
+                .clear
+            ])
+            ctx.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .linearGradient(
+                    ambientGrad,
+                    startPoint: CGPoint(x: 0, y: 0),
+                    endPoint: CGPoint(x: w, y: h)
+                )
+            )
+
+            // 2. Các chùm tia nắng chiếu xiên đung đưa nhẹ từ trên xuống
+            let rays: [(xRatio: CGFloat, width: CGFloat, sway: CGFloat, speed: Double, phase: Double, alpha: Double)] = [
+                (0.18, w * 0.22, 18, 0.85, 0.0, enhancedEVO ? 0.48 : 0.42),
+                (0.46, w * 0.26, 22, 0.65, 1.7, enhancedEVO ? 0.40 : 0.34),
+                (0.76, w * 0.20, 16, 0.95, 3.1, enhancedEVO ? 0.36 : 0.30)
+            ]
+
+            for ray in rays {
+                let offset = CGFloat(sin(time * ray.speed + ray.phase)) * ray.sway
+                let topX = w * ray.xRatio + offset
+                let slant = h * 0.58
+                let beamAlpha = ray.alpha * (0.75 + 0.25 * sin(time * 1.4 + ray.phase))
+
+                var beam = Path()
+                beam.move(to: CGPoint(x: topX - ray.width * 0.45, y: -6))
+                beam.addLine(to: CGPoint(x: topX + ray.width * 0.45, y: -6))
+                beam.addLine(to: CGPoint(x: topX + slant + ray.width * 0.65, y: h + 6))
+                beam.addLine(to: CGPoint(x: topX + slant - ray.width * 0.35, y: h + 6))
+                beam.closeSubpath()
+
+                let beamGrad = Gradient(stops: [
+                    .init(color: effect.sunRayColor.opacity(isDark ? beamAlpha * 0.60 : beamAlpha * 0.95), location: 0.0),
+                    .init(color: effect.waveSecondary.opacity(isDark ? beamAlpha * 0.28 : beamAlpha * 0.34), location: 0.55),
+                    .init(color: .clear, location: 1.0)
+                ])
+                ctx.fill(
+                    beam,
+                    with: .linearGradient(
+                        beamGrad,
+                        startPoint: CGPoint(x: topX, y: 0),
+                        endPoint: CGPoint(x: topX + slant, y: h)
+                    )
+                )
+            }
+
+            // 3. Ba lớp sóng nước gập ghềnh hai tần số ở nửa dưới thẻ
+            let waveConfigs: [(baseY: CGFloat, amp1: CGFloat, amp2: CGFloat, freq1: CGFloat, freq2: CGFloat, speed1: Double, speed2: Double, color: Color, opacity: Double, crestGlow: Bool)] = [
+                (0.58, 5.8, 3.0, 0.022, 0.048, 2.1, -1.5, effect.waveSecondary, isDark ? (enhancedEVO ? 0.24 : 0.18) : (enhancedEVO ? 0.24 : 0.20), false),
+                (0.69, 6.4, 3.4, 0.018, 0.041, -1.7, 2.4, effect.wavePrimary, isDark ? (enhancedEVO ? 0.28 : 0.22) : (enhancedEVO ? 0.26 : 0.22), false),
+                (0.79, 5.2, 2.6, 0.026, 0.055, 2.8, 1.9, effect.waveSecondary, isDark ? (enhancedEVO ? 0.32 : 0.25) : (enhancedEVO ? 0.30 : 0.26), true)
+            ]
+
+            let step: CGFloat = enhancedEVO ? 10 : 14
+            for cfg in waveConfigs {
+                var wavePath = Path()
+                var crestPath = Path()
+                let yBase = h * cfg.baseY
+
+                var x: CGFloat = 0
+                var first = true
+                while x <= w + step {
+                    let y = yBase
+                        + CGFloat(sin(Double(x * cfg.freq1) + time * cfg.speed1)) * cfg.amp1
+                        + CGFloat(sin(Double(x * cfg.freq2) + time * cfg.speed2)) * cfg.amp2
+                    if first {
+                        wavePath.move(to: CGPoint(x: x, y: y))
+                        crestPath.move(to: CGPoint(x: x, y: y))
+                        first = false
+                    } else {
+                        wavePath.addLine(to: CGPoint(x: x, y: y))
+                        crestPath.addLine(to: CGPoint(x: x, y: y))
+                    }
+                    x += step
+                }
+
+                wavePath.addLine(to: CGPoint(x: w + step, y: h + 4))
+                wavePath.addLine(to: CGPoint(x: 0, y: h + 4))
+                wavePath.closeSubpath()
+
+                let waveGrad = Gradient(colors: [
+                    cfg.color.opacity(cfg.opacity),
+                    cfg.color.opacity(cfg.opacity * 0.25)
+                ])
+                ctx.fill(
+                    wavePath,
+                    with: .linearGradient(
+                        waveGrad,
+                        startPoint: CGPoint(x: 0, y: yBase - cfg.amp1),
+                        endPoint: CGPoint(x: 0, y: h)
+                    )
                 )
 
-                // 2. Các chùm tia nắng chiếu xiên đung đưa nhẹ (GPU offset)
-                SunBeamShape(topXRatio: 0.18, widthRatio: 0.22)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                effect.sunRayColor.opacity(isDark ? 0.16 : 0.38),
-                                effect.waveSecondary.opacity(isDark ? 0.07 : 0.14),
-                                .clear
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottomTrailing
-                        )
+                // Viền sáng phản quang trên đỉnh sóng trên cùng
+                if cfg.crestGlow {
+                    ctx.stroke(
+                        crestPath,
+                        with: .color(Color.white.opacity(isDark ? (enhancedEVO ? 0.50 : 0.38) : (enhancedEVO ? 0.65 : 0.55))),
+                        lineWidth: enhancedEVO ? 1.35 : 1.2
                     )
-                    .offset(x: pulsePhase ? 12 : -12)
-
-                SunBeamShape(topXRatio: 0.48, widthRatio: 0.25)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                effect.sunRayColor.opacity(isDark ? 0.13 : 0.30),
-                                effect.waveSecondary.opacity(isDark ? 0.05 : 0.11),
-                                .clear
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .offset(x: pulsePhase ? -14 : 14)
-
-                SunBeamShape(topXRatio: 0.76, widthRatio: 0.20)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                effect.sunRayColor.opacity(isDark ? 0.11 : 0.26),
-                                effect.waveSecondary.opacity(isDark ? 0.04 : 0.09),
-                                .clear
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .offset(x: pulsePhase ? 10 : -10)
-
-                // 3. Ba lớp sóng nước uốn lượn liên tục ngược chiều nhau (GPU seamless loop)
-                PeriodicWaveShape(baseYRatio: 0.60, amp1: 5.5, amp2: 2.6, period: 220, phase2: 0.6, closedToBottom: true)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                effect.waveSecondary.opacity(isDark ? 0.15 : 0.20),
-                                effect.waveSecondary.opacity(isDark ? 0.04 : 0.05)
-                            ],
-                            startPoint: .center,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: w + 220, height: h)
-                    .offset(x: -220 * flowA)
-
-                PeriodicWaveShape(baseYRatio: 0.70, amp1: 6.0, amp2: 3.0, period: 176, phase2: 1.9, closedToBottom: true)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                effect.wavePrimary.opacity(isDark ? 0.18 : 0.22),
-                                effect.wavePrimary.opacity(isDark ? 0.05 : 0.06)
-                            ],
-                            startPoint: .center,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: w + 176, height: h)
-                    .offset(x: -176 * (1 - flowB))
-
-                ZStack(alignment: .topLeading) {
-                    PeriodicWaveShape(baseYRatio: 0.79, amp1: 5.0, amp2: 2.4, period: 154, phase2: 1.1, closedToBottom: true)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    effect.waveSecondary.opacity(isDark ? 0.22 : 0.26),
-                                    effect.waveSecondary.opacity(isDark ? 0.06 : 0.07)
-                                ],
-                                startPoint: .center,
-                                endPoint: .bottom
-                            )
-                        )
-
-                    PeriodicWaveShape(baseYRatio: 0.79, amp1: 5.0, amp2: 2.4, period: 154, phase2: 1.1, closedToBottom: false)
-                        .stroke(Color.white.opacity(isDark ? 0.38 : 0.58), lineWidth: 1.2)
                 }
-                .frame(width: w + 154, height: h)
-                .offset(x: -154 * flowB)
-
-                // 4. Hạt sáng lấp lánh nhẹ trên mặt nước
-                Group {
-                    Circle().frame(width: 4.2, height: 4.2)
-                        .position(x: w * 0.28, y: h * 0.42 + (pulsePhase ? -4 : 4))
-                        .opacity(pulsePhase ? 0.80 : 0.28)
-                    Circle().frame(width: 3.6, height: 3.6)
-                        .position(x: w * 0.54, y: h * 0.30 + (pulsePhase ? 3.5 : -3.5))
-                        .opacity(pulsePhase ? 0.30 : 0.78)
-                    Circle().frame(width: 4.6, height: 4.6)
-                        .position(x: w * 0.72, y: h * 0.48 + (pulsePhase ? -4 : 4))
-                        .opacity(pulsePhase ? 0.82 : 0.30)
-                    Circle().frame(width: 3.8, height: 3.8)
-                        .position(x: w * 0.86, y: h * 0.32 + (pulsePhase ? 3.5 : -3.5))
-                        .opacity(pulsePhase ? 0.32 : 0.76)
-                }
-                .foregroundStyle(Color.white)
             }
-            .frame(width: w, height: h, alignment: .topLeading)
+
+            // 4. Hạt sáng lấp lánh trôi nhẹ theo mặt nước
+            let motes: [(CGFloat, CGFloat, Double, CGFloat)] = enhancedEVO
+                ? [
+                    (0.18, 0.36, 0.4, 2.3),
+                    (0.32, 0.54, 1.3, 1.9),
+                    (0.49, 0.28, 2.2, 2.5),
+                    (0.64, 0.48, 3.1, 2.1),
+                    (0.78, 0.32, 4.2, 2.4),
+                    (0.90, 0.52, 5.1, 1.8)
+                ]
+                : [
+                    (0.28, 0.42, 0.4, 2.2),
+                    (0.54, 0.30, 1.9, 1.8),
+                    (0.72, 0.48, 3.2, 2.4),
+                    (0.86, 0.32, 4.7, 1.9)
+                ]
+            for (rx, ry, phase, radius) in motes {
+                let bob = CGFloat(sin(time * 2.0 + phase)) * 4.2
+                let alpha = (enhancedEVO ? 0.32 : 0.25) + 0.55 * (0.5 + 0.5 * sin(time * 2.6 + phase))
+                let center = CGPoint(x: rx * w, y: ry * h + bob)
+                if enhancedEVO {
+                    let haloRect = CGRect(x: center.x - radius * 2.0, y: center.y - radius * 2.0, width: radius * 4.0, height: radius * 4.0)
+                    ctx.fill(Path(ellipseIn: haloRect), with: .color(effect.sunRayColor.opacity(alpha * 0.35)))
+                }
+                let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+                ctx.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(alpha)))
+            }
         }
         .allowsHitTesting(false)
     }
@@ -4738,8 +4526,8 @@ private struct CustomSkinCatalogRow: View {
                         let tierDarkFg: Color = {
                             switch frameEffect {
                             case .tierEVO: return Color(red: 1.00, green: 0.54, blue: 0.42)
-                            case .tier3SPlus: return Color(red: 0.54, green: 0.86, blue: 1.00)
-                            case .tier3S: return Color(red: 1.00, green: 0.62, blue: 0.78)
+                            case .tier3SPlus: return Color(red: 1.00, green: 0.62, blue: 0.78)
+                            case .tier3S: return Color(red: 0.54, green: 0.86, blue: 1.00)
                             case .tier2S: return Color(red: 1.00, green: 0.84, blue: 0.36)
                             case .standard: return accentColor
                             }
