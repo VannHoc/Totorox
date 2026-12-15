@@ -12,6 +12,7 @@ final class AppNavigationCoordinator: ObservableObject {
     @Published var pendingOverwriteBundleID: String? = nil
     @Published var pendingOverwriteBundleCandidates: [String] = []
     @Published var pendingMergeModURLs: [URL] = []
+    @Published var isModStoreModalPresented: Bool = false
 
     init() {}
 

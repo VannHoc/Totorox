@@ -109,6 +109,12 @@ enum CatalogScreenPalette: Equatable, Sendable {
             : Color(red: 1.000, green: 1.000, blue: 1.000).opacity(0.94)
     }
 
+    func opaqueCardFill(isDark: Bool) -> Color {
+        isDark
+            ? Color(red: 0.106, green: 0.122, blue: 0.162)
+            : Color.white
+    }
+
     func glassCardBorder(isDark: Bool) -> Color {
         accent(isDark: isDark).opacity(isDark ? 0.38 : 0.28)
     }
@@ -142,8 +148,9 @@ struct CatalogAmbientBackground: View {
 
     var body: some View {
         let isDark = (themeManager.mode == .dark)
+        let frameInterval = showSparks ? (1.0 / 30.0) : (1.0 / 12.0)
 
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !activity.shouldAnimate)) { context in
+        TimelineView(.animation(minimumInterval: frameInterval, paused: !activity.shouldAnimate)) { context in
             let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
 
             ZStack {
@@ -156,6 +163,7 @@ struct CatalogAmbientBackground: View {
                     }
                 }
             }
+            .drawingGroup(opaque: true)
         }
         .ignoresSafeArea(.all)
         .allowsHitTesting(false)
@@ -166,21 +174,24 @@ struct CatalogAmbientBackground: View {
         let primary = palette.accent(isDark: isDark)
         let secondary = palette.emberGlowColor
 
-        LinearGradient(
-            colors: isDark
-                ? [
-                    Color(red: 0.055, green: 0.065, blue: 0.095),
-                    primary.opacity(0.18),
-                    Color(red: 0.048, green: 0.058, blue: 0.086)
-                ]
-                : [
-                    primary.opacity(0.15),
-                    secondary.opacity(0.10),
-                    Color(red: 0.976, green: 0.982, blue: 0.994)
-                ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        ZStack {
+            TotoroxTheme.pageBackground
+            LinearGradient(
+                colors: isDark
+                    ? [
+                        Color(red: 0.055, green: 0.065, blue: 0.095),
+                        primary.opacity(0.18),
+                        Color(red: 0.048, green: 0.058, blue: 0.086)
+                    ]
+                    : [
+                        primary.opacity(0.15),
+                        secondary.opacity(0.10),
+                        Color(red: 0.976, green: 0.982, blue: 0.994)
+                    ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
     }
 
     private func drawAuroraOrbs(

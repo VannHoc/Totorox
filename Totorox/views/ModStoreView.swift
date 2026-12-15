@@ -430,6 +430,14 @@ struct ModStoreView: View {
         .onReceive(NotificationCenter.default.publisher(for: ModStoreCache.didChangeNotification)) { _ in
             refreshCachedState()
         }
+        .onChange(of: showCartSheet) { _ in syncModalEffectsPause() }
+        .onChange(of: activeCustomOverrideSkin != nil) { _ in syncModalEffectsPause() }
+        .onChange(of: pendingPurchase != nil) { _ in syncModalEffectsPause() }
+        .onChange(of: downloadedMod != nil) { _ in syncModalEffectsPause() }
+        .onChange(of: activeShareItem != nil) { _ in syncModalEffectsPause() }
+        .onDisappear {
+            AppNavigationCoordinator.shared.isModStoreModalPresented = false
+        }
         .sheet(item: $activeShareItem, onDismiss: cleanupActiveShareFile) { item in
             ActivityViewControllerWrapper(activityItems: item.urls)
                 .preferredColorScheme(themeManager.mode.colorScheme)
@@ -1039,14 +1047,16 @@ struct ModStoreView: View {
                                 .padding(.top, 6)
                         }
 
+                        let activePurchasesBySkinID = Dictionary(
+                            grouping: customPurchases.filter(\.isPurchasedActive),
+                            by: { "\($0.heroID)_\($0.sourceSkinID)" }
+                        )
                         ForEach(filteredCustomSkins) { cSkin in
                             let cardEffect = SkinFrameEffect.resolve(forRaw: cSkin.frameEffect)
                             let customInCartCount = customCartItems.filter {
                                 $0.skin.heroID == cSkin.heroID && $0.skin.skinID == cSkin.skinID
                             }.count
-                            let activePurchasesForSkin = customPurchases.filter {
-                                $0.isPurchasedActive && $0.heroID == cSkin.heroID && $0.sourceSkinID == cSkin.skinID
-                            }
+                            let activePurchasesForSkin = activePurchasesBySkinID["\(cSkin.heroID)_\(cSkin.skinID)"] ?? []
                             let isCustomPurchased = !activePurchasesForSkin.isEmpty
                             let activeAllPurchase = activePurchasesForSkin.first { $0.overrideMode == "all" }
                             CustomSkinCatalogRow(
@@ -1386,6 +1396,17 @@ struct ModStoreView: View {
             return mods.filter { $0.normalizedCategory == "bundle" }.count
         case .cached:
             return mods.filter { cachedIDs.contains($0.id) }.count
+        }
+    }
+
+    private func syncModalEffectsPause() {
+        let hasModal = showCartSheet
+            || activeCustomOverrideSkin != nil
+            || pendingPurchase != nil
+            || downloadedMod != nil
+            || activeShareItem != nil
+        if AppNavigationCoordinator.shared.isModStoreModalPresented != hasModal {
+            AppNavigationCoordinator.shared.isModStoreModalPresented = hasModal
         }
     }
 
@@ -2942,7 +2963,7 @@ private struct ModStoreItemRow: View {
                 effect: isAOVCatalog ? SkinFrameEffect.resolve(for: item) : .standard,
                 baseFill: isSelected && !isAOVCatalog
                     ? accentColor.opacity(0.12)
-                    : (isAOVCatalog ? palette.glassCardFill(isDark: isDark) : innerSurfaceColor),
+                    : (isAOVCatalog ? palette.opaqueCardFill(isDark: isDark) : innerSurfaceColor),
                 baseStroke: isSelected && !isAOVCatalog
                     ? accentColor.opacity(0.55)
                     : (isAOVCatalog ? accentColor.opacity(0.28) : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))),
@@ -3261,7 +3282,7 @@ private struct AnimatedSkinCardBackdrop: View {
     private var reduceMotion: Bool { activity.reduceMotion }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !activity.shouldAnimate)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !activity.shouldAnimate)) { context in
             let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
             let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
 
@@ -4553,7 +4574,7 @@ private struct CustomSkinCatalogRow: View {
         .modifier(
             AnimatedSkinCardFrame(
                 effect: frameEffect,
-                baseFill: palette.glassCardFill(isDark: isDark),
+                baseFill: palette.opaqueCardFill(isDark: isDark),
                 baseStroke: accentColor.opacity(0.28),
                 baseStrokeWidth: 1.0,
                 cornerRadius: 16,
@@ -4589,6 +4610,8 @@ private struct CustomSkinOverrideSheet: View {
     @State private var statusText: String = ""
     @State private var errorMessage: String? = nil
     @State private var buildTask: Task<Void, Never>? = nil
+    @State private var cachedTargets: [APIService.HeroTargetSkinOption] = []
+    @State private var cachedHeroIconURL: URL? = nil
 
     private var accentColor: Color { palette.accent(isDark: isDark) }
     private static func isPlaceholderTargetName(_ name: String) -> Bool {
@@ -4599,7 +4622,7 @@ private struct CustomSkinOverrideSheet: View {
         return false
     }
 
-    private var selectableTargets: [APIService.HeroTargetSkinOption] {
+    private func computeSelectableTargets() -> [APIService.HeroTargetSkinOption] {
         let namedOnly = targetSkins.filter {
             $0.skinID != skin.skinID && ($0.isDefault || !Self.isPlaceholderTargetName($0.skinName))
         }
@@ -4608,6 +4631,10 @@ private struct CustomSkinOverrideSheet: View {
         }
         let nonSelf = targetSkins.filter { $0.skinID != skin.skinID }
         return nonSelf.isEmpty ? targetSkins : nonSelf
+    }
+
+    private var selectableTargets: [APIService.HeroTargetSkinOption] {
+        cachedTargets.isEmpty ? computeSelectableTargets() : cachedTargets
     }
 
     private var estimatedPriceVnd: Int {
@@ -4821,7 +4848,7 @@ private struct CustomSkinOverrideSheet: View {
                                                     .font(.system(size: 19, weight: .semibold))
                                                     .foregroundStyle(isChecked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
 
-                                                if let targetIconURL = target.resolvedIconURL ?? skin.resolvedHeroIconURL {
+                                                if let targetIconURL = target.resolvedIconURL ?? cachedHeroIconURL ?? skin.resolvedHeroIconURL {
                                                     CachedRemoteImage(url: targetIconURL) {
                                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                                                             .fill(accentColor.opacity(0.12))
@@ -5024,6 +5051,12 @@ private struct CustomSkinOverrideSheet: View {
                 }
             }
             .onAppear {
+                if cachedTargets.isEmpty {
+                    cachedTargets = computeSelectableTargets()
+                }
+                if cachedHeroIconURL == nil {
+                    cachedHeroIconURL = skin.resolvedHeroIconURL
+                }
                 if selectedTargetIDs.isEmpty {
                     if let def = selectableTargets.first(where: \.isDefault) ?? selectableTargets.first {
                         selectedTargetIDs = [def.skinID]

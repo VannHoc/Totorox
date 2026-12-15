@@ -141,7 +141,14 @@ struct ContentView: View {
                 )
             }
         }
-        .effectsVisible(!showCommunity)
+        .effectsVisible(
+            !showCommunity
+                && !navCoordinator.isModStoreModalPresented
+                && !showSettings
+                && !showNotifications
+                && !showLogs
+                && !showRedeemSheet
+        )
         .animation(.easeInOut(duration: 0.25), value: vibrantPalette)
         .animation(.easeInOut(duration: 0.25), value: license.hasActivePackage)
         .animation(.easeInOut(duration: 0.25), value: license.isDeviceVerified)
