@@ -646,20 +646,43 @@ struct ModStoreView: View {
                     .padding(.top, isEmbedded ? 4 : 10)
                     .padding(.bottom, 12)
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 12) {
-                        FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
-                        filterAndCatalogCard
+                ZStack {
+                    // Keep the hero grid ScrollView mounted so returning from a hero restores exact scroll position.
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 12) {
+                            FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
+                            filterAndCatalogCard(forceHeroGrid: true)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, showBottomDock ? 16 : 32)
+                        .frame(width: width > 0 ? width : nil)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, showBottomDock ? 16 : 32)
-                    .frame(width: width > 0 ? width : nil)
-                }
-                .id(selectedHero?.heroID ?? -1)
-                .refreshable {
-                    await Task {
-                        await fetchCatalogAsync()
-                    }.value
+                    .refreshable {
+                        await Task {
+                            await fetchCatalogAsync()
+                        }.value
+                    }
+                    .opacity(selectedHero == nil ? 1 : 0)
+                    .allowsHitTesting(selectedHero == nil)
+                    .accessibilityHidden(selectedHero != nil)
+
+                    if let hero = selectedHero {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 12) {
+                                FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
+                                filterAndCatalogCard(forceHeroGrid: false)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, showBottomDock ? 16 : 32)
+                            .frame(width: width > 0 ? width : nil)
+                        }
+                        .id(hero.heroID)
+                        .refreshable {
+                            await Task {
+                                await fetchCatalogAsync()
+                            }.value
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -668,7 +691,7 @@ struct ModStoreView: View {
                 VStack(spacing: 16) {
                     catalogHeader
                     FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
-                    filterAndCatalogCard
+                    filterAndCatalogCard(forceHeroGrid: false)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, isEmbedded ? 4 : 10)
@@ -695,8 +718,9 @@ struct ModStoreView: View {
 
     // MARK: - Search, Category Filter & Catalog List Card
 
-    private var filterAndCatalogCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func filterAndCatalogCard(forceHeroGrid: Bool) -> some View {
+        let showHeroDetail = isAOVCatalog && !forceHeroGrid && selectedHero != nil
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -928,7 +952,7 @@ struct ModStoreView: View {
             Divider()
                 .overlay(TotoroxTheme.dividerColor)
 
-            if isAOVCatalog, let hero = selectedHero {
+            if showHeroDetail, let hero = selectedHero {
                 HStack(spacing: 10) {
                     Button {
                         selectedHero = nil
@@ -962,7 +986,7 @@ struct ModStoreView: View {
                 loadingSkeletonState
             } else if let errorMessage, mods.isEmpty && customSkins.isEmpty && aovHeroes.isEmpty {
                 errorStateView(message: errorMessage)
-            } else if isAOVCatalog && selectedHero == nil {
+            } else if isAOVCatalog && !showHeroDetail {
                 if filteredHeroes.isEmpty {
                     emptyStateView
                 } else {
@@ -3277,6 +3301,16 @@ enum SkinFrameEffect: String, CaseIterable {
         case .standard:   return 0
         }
     }
+
+    var rimRotationDuration: Double {
+        switch self {
+        case .tierEVO:    return 4.2
+        case .tier3SPlus: return 4.0
+        case .tier3S:     return 4.8
+        case .tier2S:     return 6.0
+        case .standard:   return 0
+        }
+    }
 }
 
 private struct AnimatedSkinCardFrame: ViewModifier {
@@ -3300,7 +3334,7 @@ private struct AnimatedSkinCardFrame: ViewModifier {
                         .strokeBorder(baseStroke, lineWidth: baseStrokeWidth)
                 )
         } else {
-            // Keep `content` outside `TimelineView` so text, icons and buttons never diff at animation rate.
+            // Pure CoreAnimation GPU backdrop: zero TimelineView, zero per-frame Canvas, zero blur.
             content
                 .background(
                     AnimatedSkinCardBackdrop(
@@ -3320,61 +3354,119 @@ private struct AnimatedSkinCardBackdrop: View {
     let cornerRadius: CGFloat
     let isDark: Bool
 
-    var activity = EffectActivity()
-    private var reduceMotion: Bool { activity.reduceMotion }
+    @State private var rimAngle: Double = 0
+    @State private var shimmerPhase: CGFloat = 0
+    @State private var firePulse: Bool = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !activity.shouldAnimate)) { context in
-            let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
-            let angle = (t * effect.spinSpeed).truncatingRemainder(dividingBy: 360.0)
+        ZStack {
+            if effect == .tierEVO {
+                RoundedRectangle(cornerRadius: cornerRadius + 3, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.00, green: 0.44, blue: 0.10).opacity(isDark ? 0.72 : 0.56),
+                                Color(red: 0.88, green: 0.05, blue: 0.05).opacity(isDark ? 0.82 : 0.65),
+                                Color(red: 0.66, green: 0.01, blue: 0.03).opacity(isDark ? 0.68 : 0.52)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 3.5
+                    )
+                    .padding(-2.5)
+                    .shadow(
+                        color: Color(red: 0.90, green: 0.08, blue: 0.04).opacity(isDark ? 0.68 : 0.46),
+                        radius: 10,
+                        x: 0,
+                        y: 0
+                    )
+                    .scaleEffect(firePulse ? 1.012 : 0.996)
+                    .opacity(firePulse ? 1.0 : 0.72)
+                    .allowsHitTesting(false)
+            }
+
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(baseFill)
+                .shadow(
+                    color: effect == .tierEVO
+                        ? Color(red: 0.72, green: 0.02, blue: 0.04).opacity(isDark ? 0.40 : 0.24)
+                        : effect.glowColor.opacity(isDark ? 0.34 : 0.22),
+                    radius: 8,
+                    x: 0,
+                    y: 3
+                )
 
             ZStack {
                 if effect == .tierEVO {
-                    OuterCardFireAuraView(
-                        cornerRadius: cornerRadius,
-                        time: t,
+                    GoldenAuroraCardBackground(time: 0.8, isDark: isDark)
+                } else {
+                    SunlightWaterRippleBackground(
+                        effect: effect,
+                        time: 0.8,
                         isDark: isDark
                     )
-                    .padding(-14)
-                    .allowsHitTesting(false)
                 }
 
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(baseFill)
-                    .shadow(
-                        color: effect == .tierEVO
-                            ? Color(red: 0.72, green: 0.02, blue: 0.04).opacity(isDark ? 0.40 : 0.24)
-                            : effect.glowColor.opacity(isDark ? 0.34 : 0.22),
-                        radius: 8,
-                        x: 0,
-                        y: 3
+                // GPU-only drifting sunlight/aurora sheen (no CPU redraws)
+                GeometryReader { geo in
+                    let span = max(geo.size.width, 160)
+                    LinearGradient(
+                        colors: [
+                            .clear,
+                            effect.sunRayColor.opacity(isDark ? 0.14 : 0.26),
+                            effect.waveSecondary.opacity(isDark ? 0.08 : 0.14),
+                            .clear
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
                     )
-
-                Group {
-                    if effect == .tierEVO {
-                        GoldenAuroraCardBackground(time: t, isDark: isDark)
-                    } else {
-                        SunlightWaterRippleBackground(
-                            effect: effect,
-                            time: t,
-                            isDark: isDark
-                        )
-                    }
+                    .frame(width: span * 0.58)
+                    .offset(x: -span * 0.35 + shimmerPhase * (span * 1.15))
                 }
-                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        AngularGradient(
-                            gradient: Gradient(colors: effect.rimColors),
-                            center: .center,
-                            angle: .degrees(angle)
-                        ),
-                        lineWidth: effect == .tierEVO ? 2.3 : 2.0
-                    )
             }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+
+            // GPU-only rotating AngularGradient rim
+            GeometryReader { geo in
+                let side = max(geo.size.width, geo.size.height) * 1.65
+                AngularGradient(
+                    gradient: Gradient(colors: effect.rimColors),
+                    center: .center
+                )
+                .frame(width: side, height: side)
+                .rotationEffect(.degrees(rimAngle))
+                .position(x: geo.size.width * 0.5, y: geo.size.height * 0.5)
+            }
+            .mask(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(lineWidth: effect == .tierEVO ? 2.3 : 2.0)
+            )
         }
         .allowsHitTesting(false)
+        .repeatingEffect(
+            $rimAngle,
+            from: 0,
+            to: 360,
+            animation: .linear(duration: effect.rimRotationDuration),
+            autoreverses: false,
+            enabled: effect.rimRotationDuration > 0
+        )
+        .repeatingEffect(
+            $shimmerPhase,
+            from: 0,
+            to: 1,
+            animation: .easeInOut(duration: 3.6),
+            autoreverses: true
+        )
+        .repeatingEffect(
+            $firePulse,
+            from: false,
+            to: true,
+            animation: .easeInOut(duration: 1.8),
+            autoreverses: true,
+            enabled: effect == .tierEVO
+        )
     }
 }
 
