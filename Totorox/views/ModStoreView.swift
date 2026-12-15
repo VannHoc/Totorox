@@ -995,7 +995,7 @@ struct ModStoreView: View {
                     if isAOVCatalog && !filteredMods.isEmpty && !filteredCustomSkins.isEmpty {
                         Text(language.text("modstore.custom.section_kho"))
                             .font(.system(size: 11.5, weight: .bold))
-                            .foregroundStyle(cardTextSecondary)
+                            .foregroundStyle(isDarkMode ? Color.white.opacity(0.88) : cardTextSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 2)
                     }
@@ -1042,7 +1042,7 @@ struct ModStoreView: View {
                         if !filteredMods.isEmpty {
                             Text(language.text("modstore.custom.section_auto"))
                                 .font(.system(size: 11.5, weight: .bold))
-                                .foregroundStyle(cardTextSecondary)
+                                .foregroundStyle(isDarkMode ? Color.white.opacity(0.88) : cardTextSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.top, 6)
                         }
@@ -1596,11 +1596,11 @@ struct ModStoreView: View {
         let luminance = 0.299 * r + 0.587 * g + 0.114 * b
         let pillFg: Color = (!isDarkMode && luminance > 0.45)
             ? Color(red: max(0.28, r * 0.46), green: max(0.14, g * 0.36), blue: max(0.02, b * 0.25))
-            : (isDarkMode ? tierTint : .white)
+            : (isDarkMode ? (luminance <= 0.45 ? .white : tierTint) : .white)
         let pillBg: Color = (!isDarkMode && luminance <= 0.45)
             ? tierTint
-            : tierTint.opacity(isDarkMode ? 0.22 : 0.24)
-        let pillBorder: Color = tierTint.opacity(isDarkMode ? 0.50 : 0.62)
+            : (isDarkMode && luminance <= 0.45 ? tierTint.opacity(0.55) : tierTint.opacity(isDarkMode ? 0.22 : 0.24))
+        let pillBorder: Color = tierTint.opacity(isDarkMode ? 0.65 : 0.62)
 
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
@@ -2814,15 +2814,39 @@ private struct ModStoreItemRow: View {
                     aovHeaderPriceOrStatusPill
                         .fixedSize(horizontal: true, vertical: false)
 
+                    Text(Self.sharedByteFormatter.string(fromByteCount: item.fileSize))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : innerSurfaceColor,
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(isDark ? Color.white.opacity(0.14) : Color.clear, lineWidth: 0.8)
+                        )
+                        .foregroundStyle(isDark ? Color(red: 0.88, green: 0.91, blue: 0.96) : secondaryTextColor)
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: true, vertical: false)
+
                     Spacer(minLength: 0)
                 }
 
                 HStack(spacing: 5) {
                     Text("v\(item.displayVersion)")
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 2.5)
-                        .background(accentColor.opacity(0.12), in: Capsule())
-                        .foregroundStyle(accentColor)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : accentColor.opacity(0.12),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(isDark ? accentColor.opacity(0.42) : Color.clear, lineWidth: 0.8)
+                        )
+                        .foregroundStyle(isDark ? Color(red: 0.95, green: 0.96, blue: 0.99) : accentColor)
                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -2834,21 +2858,18 @@ private struct ModStoreItemRow: View {
                         Text("\(item.resolvedPurchaseCount)")
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                     }
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 2.5)
-                    .background(innerSurfaceColor, in: Capsule())
-                    .foregroundStyle(secondaryTextColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : innerSurfaceColor,
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(isDark ? Color.white.opacity(0.14) : Color.clear, lineWidth: 0.8)
+                    )
+                    .foregroundStyle(isDark ? Color(red: 0.88, green: 0.91, blue: 0.96) : secondaryTextColor)
                     .fixedSize(horizontal: true, vertical: false)
-
-                    Text(Self.sharedByteFormatter.string(fromByteCount: item.fileSize))
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 2.5)
-                        .background(innerSurfaceColor, in: Capsule())
-                        .foregroundStyle(secondaryTextColor)
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
 
@@ -2870,8 +2891,15 @@ private struct ModStoreItemRow: View {
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Color.orange.opacity(0.16), in: Capsule())
-            .foregroundStyle(Color.orange)
+            .background(
+                isDark ? Color(red: 0.22, green: 0.14, blue: 0.06).opacity(0.94) : Color.orange.opacity(0.16),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(isDark ? Color.orange.opacity(0.45) : Color.clear, lineWidth: 0.8)
+            )
+            .foregroundStyle(isDark ? Color(red: 1.00, green: 0.74, blue: 0.34) : Color.orange)
         } else if item.isPurchasedActive {
             HStack(spacing: 3) {
                 Image(systemName: "checkmark.seal.fill")
@@ -2881,15 +2909,29 @@ private struct ModStoreItemRow: View {
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(TotoroxTheme.mintAccent.opacity(0.15), in: Capsule())
-            .foregroundStyle(TotoroxTheme.mintAccent)
+            .background(
+                isDark ? Color(red: 0.07, green: 0.20, blue: 0.18).opacity(0.94) : TotoroxTheme.mintAccent.opacity(0.15),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(isDark ? TotoroxTheme.mintAccent.opacity(0.45) : Color.clear, lineWidth: 0.8)
+            )
+            .foregroundStyle(isDark ? Color(red: 0.40, green: 0.94, blue: 0.80) : TotoroxTheme.mintAccent)
         } else {
             let price = item.resolvedPriceVnd
             Text(price == 0 ? language.text("feature.unlock.free") : TotoroxCurrency.formatVND(price))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(accentColor.opacity(0.14), in: Capsule())
-                .foregroundStyle(accentColor)
+                .background(
+                    isDark ? Color(red: 0.22, green: 0.09, blue: 0.11).opacity(0.94) : accentColor.opacity(0.14),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(isDark ? accentColor.opacity(0.45) : Color.clear, lineWidth: 0.8)
+                )
+                .foregroundStyle(isDark ? Color(red: 1.00, green: 0.64, blue: 0.58) : accentColor)
                 .font(.system(size: 11, weight: .heavy, design: .monospaced))
         }
     }
@@ -3348,9 +3390,9 @@ private struct GoldenAuroraCardBackground: View {
             guard w > 0, h > 0 else { return }
 
             let wash = Gradient(colors: [
-                Color(red: 1.00, green: 0.86, blue: 0.30).opacity(isDark ? 0.20 : 0.22),
-                Color(red: 0.96, green: 0.64, blue: 0.08).opacity(isDark ? 0.12 : 0.11),
-                Color(red: 0.66, green: 0.04, blue: 0.04).opacity(isDark ? 0.08 : 0.04)
+                Color(red: 1.00, green: 0.86, blue: 0.30).opacity(isDark ? 0.12 : 0.22),
+                Color(red: 0.96, green: 0.64, blue: 0.08).opacity(isDark ? 0.07 : 0.11),
+                Color(red: 0.66, green: 0.04, blue: 0.04).opacity(isDark ? 0.06 : 0.04)
             ])
             ctx.fill(
                 Path(CGRect(origin: .zero, size: size)),
@@ -3360,17 +3402,17 @@ private struct GoldenAuroraCardBackground: View {
             let curtains: [(baseY: CGFloat, amp: CGFloat, freq: CGFloat, speed: Double, thickness: CGFloat, topColor: Color, botColor: Color)] = [
                 (
                     0.26, 9.0, 0.018, 1.35, h * 0.44,
-                    Color(red: 1.00, green: 0.95, blue: 0.64).opacity(isDark ? 0.30 : 0.38),
+                    Color(red: 1.00, green: 0.95, blue: 0.64).opacity(isDark ? 0.17 : 0.38),
                     Color(red: 0.96, green: 0.66, blue: 0.08).opacity(0.02)
                 ),
                 (
                     0.50, 11.0, 0.015, -1.05, h * 0.48,
-                    Color(red: 1.00, green: 0.82, blue: 0.22).opacity(isDark ? 0.28 : 0.34),
+                    Color(red: 1.00, green: 0.82, blue: 0.22).opacity(isDark ? 0.15 : 0.34),
                     Color(red: 0.84, green: 0.44, blue: 0.02).opacity(0.02)
                 ),
                 (
                     0.74, 7.5, 0.022, 1.65, h * 0.38,
-                    Color(red: 1.00, green: 0.90, blue: 0.44).opacity(isDark ? 0.24 : 0.30),
+                    Color(red: 1.00, green: 0.90, blue: 0.44).opacity(isDark ? 0.13 : 0.30),
                     Color.clear
                 )
             ]
@@ -3620,8 +3662,8 @@ private struct SunlightWaterRippleBackground: View {
 
             // 1. Nền ánh sáng dịu từ góc trên trái xuống
             let ambientGrad = Gradient(colors: [
-                effect.waveSecondary.opacity(isDark ? 0.20 : 0.16),
-                effect.wavePrimary.opacity(isDark ? 0.10 : 0.07),
+                effect.waveSecondary.opacity(isDark ? 0.13 : 0.16),
+                effect.wavePrimary.opacity(isDark ? 0.07 : 0.07),
                 .clear
             ])
             ctx.fill(
@@ -3654,8 +3696,8 @@ private struct SunlightWaterRippleBackground: View {
                 beam.closeSubpath()
 
                 let beamGrad = Gradient(stops: [
-                    .init(color: effect.sunRayColor.opacity(isDark ? beamAlpha * 0.55 : beamAlpha * 0.95), location: 0.0),
-                    .init(color: effect.waveSecondary.opacity(isDark ? beamAlpha * 0.24 : beamAlpha * 0.32), location: 0.55),
+                    .init(color: effect.sunRayColor.opacity(isDark ? beamAlpha * 0.38 : beamAlpha * 0.95), location: 0.0),
+                    .init(color: effect.waveSecondary.opacity(isDark ? beamAlpha * 0.16 : beamAlpha * 0.32), location: 0.55),
                     .init(color: .clear, location: 1.0)
                 ])
                 ctx.fill(
@@ -3670,9 +3712,9 @@ private struct SunlightWaterRippleBackground: View {
 
             // 3. Ba lớp sóng nước gập ghềnh liên tục ở nửa dưới thẻ
             let waveConfigs: [(baseY: CGFloat, amp1: CGFloat, amp2: CGFloat, freq1: CGFloat, freq2: CGFloat, speed1: Double, speed2: Double, color: Color, opacity: Double, crestGlow: Bool)] = [
-                (0.60, 5.5, 2.8, 0.022, 0.048, 2.1, -1.5, effect.waveSecondary, isDark ? 0.22 : 0.20, false),
-                (0.70, 6.2, 3.2, 0.018, 0.041, -1.7, 2.4, effect.wavePrimary, isDark ? 0.26 : 0.22, false),
-                (0.79, 5.0, 2.5, 0.026, 0.055, 2.8, 1.9, effect.waveSecondary, isDark ? 0.30 : 0.26, true)
+                (0.60, 5.5, 2.8, 0.022, 0.048, 2.1, -1.5, effect.waveSecondary, isDark ? 0.15 : 0.20, false),
+                (0.70, 6.2, 3.2, 0.018, 0.041, -1.7, 2.4, effect.wavePrimary, isDark ? 0.18 : 0.22, false),
+                (0.79, 5.0, 2.5, 0.026, 0.055, 2.8, 1.9, effect.waveSecondary, isDark ? 0.22 : 0.26, true)
             ]
 
             let step: CGFloat = 14
@@ -4463,8 +4505,15 @@ private struct CustomSkinCatalogRow: View {
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.16), in: Capsule())
-                        .foregroundStyle(Color.orange)
+                        .background(
+                            isDark ? Color(red: 0.22, green: 0.14, blue: 0.06).opacity(0.94) : Color.orange.opacity(0.16),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(isDark ? Color.orange.opacity(0.45) : Color.clear, lineWidth: 0.8)
+                        )
+                        .foregroundStyle(isDark ? Color(red: 1.00, green: 0.74, blue: 0.34) : Color.orange)
                         .fixedSize(horizontal: true, vertical: false)
                     } else if isPurchased {
                         HStack(spacing: 3) {
@@ -4475,28 +4524,57 @@ private struct CustomSkinCatalogRow: View {
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(TotoroxTheme.mintAccent.opacity(0.15), in: Capsule())
-                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .background(
+                            isDark ? Color(red: 0.07, green: 0.20, blue: 0.18).opacity(0.94) : TotoroxTheme.mintAccent.opacity(0.15),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(isDark ? TotoroxTheme.mintAccent.opacity(0.45) : Color.clear, lineWidth: 0.8)
+                        )
+                        .foregroundStyle(isDark ? Color(red: 0.40, green: 0.94, blue: 0.80) : TotoroxTheme.mintAccent)
                         .fixedSize(horizontal: true, vertical: false)
                     } else {
                         Text(item.modAllPriceVnd == 0 ? language.text("modstore.custom.free_price") : TotoroxCurrency.formatVND(item.modAllPriceVnd))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(accentColor.opacity(0.14), in: Capsule())
-                            .foregroundStyle(accentColor)
+                            .background(
+                                isDark ? Color(red: 0.22, green: 0.09, blue: 0.11).opacity(0.94) : accentColor.opacity(0.14),
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(isDark ? accentColor.opacity(0.45) : Color.clear, lineWidth: 0.8)
+                            )
+                            .foregroundStyle(isDark ? Color(red: 1.00, green: 0.64, blue: 0.58) : accentColor)
                             .font(.system(size: 11, weight: .heavy, design: .monospaced))
                             .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if frameEffect != .standard {
+                        let tierDarkFg: Color = {
+                            switch frameEffect {
+                            case .tierEVO: return Color(red: 1.00, green: 0.54, blue: 0.42)
+                            case .tier3SPlus: return Color(red: 0.54, green: 0.86, blue: 1.00)
+                            case .tier3S: return Color(red: 1.00, green: 0.62, blue: 0.78)
+                            case .tier2S: return Color(red: 1.00, green: 0.84, blue: 0.36)
+                            case .standard: return accentColor
+                            }
+                        }()
                         Text(frameEffect.rawValue.uppercased())
                             .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                            .foregroundStyle(frameEffect == .tierEVO ? Color(red: 0.94, green: 0.16, blue: 0.12) : accentColor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2.5)
+                            .foregroundStyle(isDark ? tierDarkFg : (frameEffect == .tierEVO ? Color(red: 0.94, green: 0.16, blue: 0.12) : accentColor))
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 3)
                             .background(
-                                (frameEffect == .tierEVO ? Color.red : accentColor).opacity(0.14),
+                                isDark
+                                    ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92)
+                                    : (frameEffect == .tierEVO ? Color.red : accentColor).opacity(0.14),
                                 in: Capsule()
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(isDark ? tierDarkFg.opacity(0.45) : Color.clear, lineWidth: 0.8)
                             )
                             .fixedSize(horizontal: true, vertical: false)
                     }
@@ -4518,10 +4596,17 @@ private struct CustomSkinCatalogRow: View {
                     let cleanVer = resourceVersion.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !cleanVer.isEmpty {
                         Text("v\(cleanVer)")
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2.5)
-                            .background(accentColor.opacity(0.12), in: Capsule())
-                            .foregroundStyle(accentColor)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(
+                                isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : accentColor.opacity(0.12),
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(isDark ? accentColor.opacity(0.42) : Color.clear, lineWidth: 0.8)
+                            )
+                            .foregroundStyle(isDark ? Color(red: 0.95, green: 0.96, blue: 0.99) : accentColor)
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
@@ -4534,10 +4619,17 @@ private struct CustomSkinCatalogRow: View {
                         Text("\(item.resolvedPurchaseCount)")
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                     }
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 2.5)
-                    .background(innerSurfaceColor, in: Capsule())
-                    .foregroundStyle(secondaryTextColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        isDark ? Color(red: 0.11, green: 0.125, blue: 0.175).opacity(0.92) : innerSurfaceColor,
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(isDark ? Color.white.opacity(0.14) : Color.clear, lineWidth: 0.8)
+                    )
+                    .foregroundStyle(isDark ? Color(red: 0.88, green: 0.91, blue: 0.96) : secondaryTextColor)
                     .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
