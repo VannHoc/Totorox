@@ -4954,4 +4954,59 @@ extension APIService {
         )
         return res.map(\.purchases)
     }
+
+    struct DeletePurchaseResponse: Decodable, Sendable {
+        let ok: Bool
+        let message: String?
+    }
+
+    func deleteCustomSkinPurchase(
+        purchaseID: Int,
+        token: String,
+        hwid: String
+    ) async -> Result<String, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/custom-skins/purchases/\(purchaseID)"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        let res: Result<DeletePurchaseResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "DELETE",
+            token: token,
+            hwid: cleanHWID
+        )
+        return res.map { $0.message ?? "" }
+    }
+
+    func deletePurchasedMod(
+        modID: Int,
+        token: String,
+        hwid: String
+    ) async -> Result<String, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/mods/purchases/\(modID)"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        let res: Result<DeletePurchaseResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "DELETE",
+            token: token,
+            hwid: cleanHWID
+        )
+        return res.map { $0.message ?? "" }
+    }
 }

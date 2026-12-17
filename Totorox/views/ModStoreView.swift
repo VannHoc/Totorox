@@ -115,6 +115,20 @@ private enum ModStoreDownloadEntry: Identifiable, Hashable {
         case .custom(let item): return item.isTotoPackage
         }
     }
+
+    var purchasedAt: Int {
+        switch self {
+        case .catalog(let item): return item.purchasedAt ?? 0
+        case .custom(let item): return item.purchasedAt
+        }
+    }
+
+    var numericID: Int {
+        switch self {
+        case .catalog(let item): return item.id
+        case .custom(let item): return item.id
+        }
+    }
 }
 
 private struct DownloadedCatalogMod: Identifiable {
@@ -505,6 +519,39 @@ struct ModStoreView: View {
                 },
                 onRefreshPurchased: {
                     Task { await refreshPurchasedOnly() }
+                },
+                onDeletePurchasedEntry: { entry in
+                    Task {
+                        let res: Result<String, APIServiceError>
+                        switch entry {
+                        case .custom(let cItem):
+                            res = await APIService.shared.deleteCustomSkinPurchase(
+                                purchaseID: cItem.id,
+                                token: license.authToken,
+                                hwid: license.deviceIdentifier
+                            )
+                        case .catalog(let mItem):
+                            res = await APIService.shared.deletePurchasedMod(
+                                modID: mItem.id,
+                                token: license.authToken,
+                                hwid: license.deviceIdentifier
+                            )
+                        }
+                        await MainActor.run {
+                            switch res {
+                            case .success:
+                                switch entry {
+                                case .custom(let cItem):
+                                    customPurchases.removeAll { $0.id == cItem.id }
+                                case .catalog(let mItem):
+                                    purchasedMods.removeAll { $0.id == mItem.id }
+                                }
+                            case .failure(let err):
+                                alertMessage = err.localizedDescription
+                            }
+                        }
+                        await refreshPurchasedOnly()
+                    }
                 }
             )
             .preferredColorScheme(themeManager.mode.colorScheme)
@@ -3845,11 +3892,13 @@ private struct AOVModCartSheet: View {
     let onMergeEntries: ([ModStoreDownloadEntry]) -> Void
     let onShareEntries: ([ModStoreDownloadEntry]) -> Void
     let onRefreshPurchased: () -> Void
+    let onDeletePurchasedEntry: (ModStoreDownloadEntry) -> Void
 
     @Environment(\.appLanguage) private var language
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTab: Int = 0
     @State private var selectedPurchasedForMerge: Set<String> = []
+    @State private var pendingDeleteEntry: ModStoreDownloadEntry? = nil
 
     private var accentColor: Color { palette.accent(isDark: isDark) }
     private var totalCartCount: Int {
@@ -3866,46 +3915,48 @@ private struct AOVModCartSheet: View {
         NavigationView {
             VStack(spacing: 12) {
                 // Storage 3-day notice + Wallet balance header
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label(language.text("account.wallet_balance_label"), systemImage: "wallet.pass.fill")
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(TotoroxCurrency.formatVND(balanceVnd))
-                                .font(.system(size: 14, weight: .heavy, design: .monospaced))
-                                .foregroundStyle(accentColor)
-                            if bonusBalanceVnd > 0 {
-                                Text(
-                                    language.text(
-                                        "account.wallet_breakdown_fmt",
-                                        TotoroxCurrency.formatVND(realBalanceVnd),
-                                        TotoroxCurrency.formatVND(bonusBalanceVnd)
+                if selectedTab == 0 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label(language.text("account.wallet_balance_label"), systemImage: "wallet.pass.fill")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(TotoroxCurrency.formatVND(balanceVnd))
+                                    .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                                    .foregroundStyle(accentColor)
+                                if bonusBalanceVnd > 0 {
+                                    Text(
+                                        language.text(
+                                            "account.wallet_breakdown_fmt",
+                                            TotoroxCurrency.formatVND(realBalanceVnd),
+                                            TotoroxCurrency.formatVND(bonusBalanceVnd)
+                                        )
                                     )
-                                )
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Color.orange)
+                                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(Color.orange)
+                                }
                             }
                         }
-                    }
 
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "clock.badge.exclamationmark.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.orange)
-                            .padding(.top, 1)
-                        Text(language.text("modstore.purchase.storage_notice"))
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "clock.badge.exclamationmark.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color.orange)
+                                .padding(.top, 1)
+                            Text(language.text("modstore.purchase.storage_notice"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    .padding(12)
+                    .background(TotoroxTheme.cardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                 }
-                .padding(12)
-                .background(TotoroxTheme.cardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
 
                 // Segmented Switch: Cart vs Purchased (3 days)
                 Picker("", selection: $selectedTab) {
@@ -3914,6 +3965,7 @@ private struct AOVModCartSheet: View {
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
+                .padding(.top, selectedTab == 1 ? 8 : 0)
 
                 if selectedTab == 0 {
                     cartContent
@@ -3993,6 +4045,29 @@ private struct AOVModCartSheet: View {
             action: "mod_store_cart",
             endpoint: "/api/v1/mods/purchase"
         )
+        .totoroxCenteredOverlay(
+            isPresented: pendingDeleteEntry != nil,
+            maxWidth: 340,
+            onDismiss: { pendingDeleteEntry = nil }
+        ) {
+            if let target = pendingDeleteEntry {
+                TotoroxDialogCard(
+                    icon: "trash.fill",
+                    tone: .destructive,
+                    title: language.text("common.delete"),
+                    message: target.displayName,
+                    primaryAction: TotoroxDialogAction(title: language.text("common.delete")) {
+                        selectedPurchasedForMerge.remove(target.id)
+                        pendingDeleteEntry = nil
+                        onDeletePurchasedEntry(target)
+                    },
+                    secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                        pendingDeleteEntry = nil
+                    },
+                    onDismiss: { pendingDeleteEntry = nil }
+                )
+            }
+        }
     }
 
     @ViewBuilder
@@ -4210,17 +4285,26 @@ private struct AOVModCartSheet: View {
             }
             Spacer()
         } else {
-            let allMergeableEntries: [ModStoreDownloadEntry] =
+            // Gộp chung custom + catalog thành 1 danh sách duy nhất, xếp mới mua nhất lên đầu
+            let sortedEntries: [ModStoreDownloadEntry] = (
                 customPurchases.map(ModStoreDownloadEntry.custom)
                 + purchasedMods.map(ModStoreDownloadEntry.catalog)
+            ).sorted { lhs, rhs in
+                if lhs.purchasedAt != rhs.purchasedAt {
+                    return lhs.purchasedAt > rhs.purchasedAt
+                }
+                if lhs.numericID != rhs.numericID {
+                    return lhs.numericID > rhs.numericID
+                }
+                return lhs.id > rhs.id
+            }
 
             ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(customPurchases) { cItem in
-                        let entry = ModStoreDownloadEntry.custom(cItem)
+                LazyVStack(spacing: 8) {
+                    ForEach(sortedEntries) { entry in
                         let checked = selectedPurchasedForMerge.contains(entry.id)
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .center, spacing: 10) {
                                 Button {
                                     if checked {
                                         selectedPurchasedForMerge.remove(entry.id)
@@ -4229,127 +4313,44 @@ private struct AOVModCartSheet: View {
                                     }
                                 } label: {
                                     Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 20, weight: .semibold))
+                                        .font(.system(size: 19, weight: .semibold))
                                         .foregroundStyle(checked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
                                 }
                                 .buttonStyle(.plain)
 
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(cItem.displayTitle)
-                                        .font(.system(size: 14, weight: .bold))
+                                VStack(alignment: .leading, spacing: 2.5) {
+                                    Text(entry.displayName)
+                                        .font(.system(size: 13.5, weight: .bold))
                                         .foregroundStyle(TotoroxTheme.textPrimary)
-                                        .lineLimit(2)
+                                        .lineLimit(1)
 
-                                    HStack(spacing: 6) {
-                                        Text(
-                                            cItem.overrideMode == "all"
-                                                ? language.text("modstore.custom.mode_all")
-                                                : language.text("modstore.custom.mode_pick")
-                                        )
-                                        .font(.system(size: 10, weight: .heavy))
-                                        .foregroundStyle(accentColor)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(accentColor.opacity(0.14), in: Capsule())
-
-                                        if !cItem.targetSummary.isEmpty {
-                                            Text(cItem.targetSummary)
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .foregroundStyle(TotoroxTheme.textSecondary)
-                                                .lineLimit(2)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }
-                                    }
-
-                                    HStack(spacing: 6) {
-                                        if !cItem.resourceVersion.isEmpty {
-                                            Text("v\(cItem.resourceVersion)")
-                                                .font(.system(size: 10.5, design: .monospaced))
-                                                .foregroundStyle(TotoroxTheme.textSecondary)
-                                        }
-                                        Text(remainingExpiryLabel(forRemaining: cItem.purchaseRemainingSeconds))
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(Color.orange)
-                                    }
+                                    Text(purchasedSubtitle(for: entry))
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                        .lineLimit(1)
                                 }
-                                Spacer()
 
-                                Text(
-                                    cItem.pricePaidVnd == 0
-                                        ? language.text("modstore.custom.free_price")
-                                        : TotoroxCurrency.formatVND(cItem.pricePaidVnd)
-                                )
-                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                                .foregroundStyle(accentColor)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(accentColor.opacity(0.13), in: Capsule())
-                                .fixedSize(horizontal: true, vertical: false)
-                            }
+                                Spacer(minLength: 4)
 
-                            purchasedActionButtons(for: entry)
-                        }
-                        .padding(12)
-                        .background(TotoroxTheme.cardBackground)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-
-                    ForEach(purchasedMods) { item in
-                        let entry = ModStoreDownloadEntry.catalog(item)
-                        let checked = selectedPurchasedForMerge.contains(entry.id)
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 10) {
                                 Button {
-                                    if checked {
-                                        selectedPurchasedForMerge.remove(entry.id)
-                                    } else {
-                                        selectedPurchasedForMerge.insert(entry.id)
-                                    }
+                                    pendingDeleteEntry = entry
                                 } label: {
-                                    Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 20, weight: .semibold))
-                                        .foregroundStyle(checked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(Color.red.opacity(0.8))
+                                        .frame(width: 30, height: 30)
+                                        .background(Color.red.opacity(0.10), in: Circle())
                                 }
                                 .buttonStyle(.plain)
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.name)
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(TotoroxTheme.textPrimary)
-                                        .lineLimit(2)
-
-                                    HStack(spacing: 6) {
-                                        if !item.heroName.isEmpty {
-                                            Text(item.heroName)
-                                                .font(.system(size: 11.5, weight: .semibold))
-                                                .foregroundStyle(accentColor)
-                                        }
-                                        Text(remainingExpiryLabel(forRemaining: item.purchaseRemainingSeconds))
-                                            .font(.system(size: 11, weight: .bold))
-                                            .foregroundStyle(Color.orange)
-                                    }
-                                }
-                                Spacer()
-
-                                let paidPrice = item.pricePaidVnd ?? item.resolvedPriceVnd
-                                Text(
-                                    paidPrice == 0
-                                        ? language.text("modstore.custom.free_price")
-                                        : TotoroxCurrency.formatVND(paidPrice)
-                                )
-                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                                .foregroundStyle(accentColor)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(accentColor.opacity(0.13), in: Capsule())
-                                .fixedSize(horizontal: true, vertical: false)
+                                .accessibilityLabel(language.text("common.delete"))
                             }
 
                             purchasedActionButtons(for: entry)
                         }
-                        .padding(12)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
                         .background(TotoroxTheme.cardBackground)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -4357,7 +4358,7 @@ private struct AOVModCartSheet: View {
             }
 
             if !selectedPurchasedForMerge.isEmpty {
-                let selectedEntries = allMergeableEntries.filter { selectedPurchasedForMerge.contains($0.id) }
+                let selectedEntries = sortedEntries.filter { selectedPurchasedForMerge.contains($0.id) }
                 if !selectedEntries.isEmpty {
                     HStack(spacing: 8) {
                         Button {
@@ -4418,18 +4419,35 @@ private struct AOVModCartSheet: View {
         }
     }
 
+    private func purchasedSubtitle(for entry: ModStoreDownloadEntry) -> String {
+        switch entry {
+        case .custom(let cItem):
+            let modeText = cItem.overrideMode == "all"
+                ? language.text("modstore.custom.mode_all")
+                : (cItem.targetSummary.isEmpty ? language.text("modstore.custom.mode_pick") : cItem.targetSummary)
+            let expiry = remainingExpiryLabel(forRemaining: cItem.purchaseRemainingSeconds)
+            return "\(modeText) · \(expiry)"
+        case .catalog(let item):
+            let expiry = remainingExpiryLabel(forRemaining: item.purchaseRemainingSeconds)
+            if !item.heroName.isEmpty {
+                return "\(item.heroName) · \(expiry)"
+            }
+            return expiry
+        }
+    }
+
     private func purchasedActionButtons(for entry: ModStoreDownloadEntry) -> some View {
         HStack(spacing: 8) {
             Button {
                 onDownloadEntry(entry)
             } label: {
                 Label(language.text("modstore.action.download_short"), systemImage: "arrow.down.to.line")
-                    .font(.system(size: 12.5, weight: .bold))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 36)
+                    .frame(height: 34)
                     .background(palette.primaryButtonGradient)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             .buttonStyle(.plain)
 
@@ -4437,12 +4455,12 @@ private struct AOVModCartSheet: View {
                 onOverwriteEntry(entry)
             } label: {
                 Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
-                    .font(.system(size: 12.5, weight: .bold))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(accentColor)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 36)
+                    .frame(height: 34)
                     .background(accentColor.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             .buttonStyle(.plain)
         }
