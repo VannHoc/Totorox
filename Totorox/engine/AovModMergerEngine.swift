@@ -1196,6 +1196,12 @@ public final class AovModMergerEngine: @unchecked Sendable {
         return 0
     }
 
+    static let mapMarkerSignature = Data("TOTOROX!".utf8)
+    static let acceptedMapMarkerPayloads: Set<Data> = [
+        Data("TOTOROX!".utf8),
+        Data("ZMODSKIN".utf8),
+    ]
+
     static func completeMapMarkerPaths(entrySizes: [String: UInt64], markerPayloads: [String: Data]) -> Set<String> {
         let sizes = Dictionary(entrySizes.map { ($0.key.replacingOccurrences(of: "\\", with: "/").lowercased(), $0.value) },
                                uniquingKeysWith: { first, _ in first })
@@ -1208,7 +1214,10 @@ public final class AovModMergerEngine: @unchecked Sendable {
             let markers = (1...4).map { "\(directory)/scene_artist_5v5_v4_lv\($0).assetbundle" }
             let companions = ["scene_artist_5v5_v4_lv1_raw", "scene_design_pvptest"]
                 .map { "\(directory)/\($0).assetbundle" }
-            if markers.allSatisfy({ payloads[$0] == Data("ZMODSKIN".utf8) })
+            if markers.allSatisfy({ payload in
+                guard let data = payloads[payload] else { return false }
+                return acceptedMapMarkerPayloads.contains(data)
+            })
                 && companions.allSatisfy({ (sizes[$0] ?? 0) >= 64 }) {
                 result.formUnion(markers)
             }

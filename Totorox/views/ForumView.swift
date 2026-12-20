@@ -526,15 +526,6 @@ struct ForumBoardView: View {
                 : Color.white
         )
         .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-        .overlay(alignment: .leading) {
-            if post.isPinned {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(TotoroxTheme.mintAccent)
-                    .frame(width: 4)
-                    .padding(.vertical, 12)
-                    .padding(.leading, 3)
-            }
-        }
         .overlay(
             RoundedRectangle(cornerRadius: 17, style: .continuous)
                 .strokeBorder(

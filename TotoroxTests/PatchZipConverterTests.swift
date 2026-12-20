@@ -57,6 +57,11 @@ final class PatchZipConverterTests: XCTestCase {
         }
         let expected = Set(payloads.keys.map { $0.lowercased() })
         XCTAssertEqual(AovModMergerEngine.completeMapMarkerPaths(entrySizes: sizes, markerPayloads: payloads), expected)
+        var totoroxPayloads: [String: Data] = [:]
+        for level in 1...4 {
+            totoroxPayloads[prefix + "scene_artist_5v5_v4_lv\(level).assetbundle"] = Data("TOTOROX!".utf8)
+        }
+        XCTAssertEqual(AovModMergerEngine.completeMapMarkerPaths(entrySizes: sizes, markerPayloads: totoroxPayloads), expected)
         XCTAssertEqual(AovModMergerEngine.assetBundleFamilyKey(forNormalizedPath: prefix + "scene_artist_5v5_v4_lv1.assetbundle"),
                        AovModMergerEngine.assetBundleFamilyKey(forNormalizedPath: prefix + "scene_artist_5v5_v4_lv5.assetbundle"))
         sizes.removeValue(forKey: prefix + "scene_artist_5v5_v4_lv5.assetbundle")
