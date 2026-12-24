@@ -651,6 +651,13 @@ extension TitleFrameInfo {
 // Paths use a 100-unit avatar diameter or a 200 × 48 title area.
 // Static storage keeps path construction and hex decoding out of the scroll loop.
 private extension Path {
+    // Ordered x/y pairs for the tapered channels and fine forks in the storm.
+    mutating func contour(_ xy: [CGFloat]) {
+        guard xy.count >= 4, xy.count.isMultiple(of: 2) else { return }
+        start(xy[0], xy[1])
+        for i in stride(from: 2, to: xy.count, by: 2) { line(xy[i], xy[i + 1]) }
+    }
+
     mutating func disc(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat) {
         addEllipse(in: CGRect(x: x - rx, y: y - ry, width: 2 * rx, height: 2 * ry))
     }
@@ -678,19 +685,26 @@ private extension Path {
 }
 
 private struct FrameArt {
-    enum Paint: Equatable {
+    enum Paint: Hashable {
         case ink, silk, steel, heat, fire, rim, light, ruby, base, white, ice, enamel
         case diadem, gleam, sunGold, honey, quill, rubyGold, throne
 
         case aura, veil, opal, shell, jet, ivory, noir, moonbeam, sunbeam, blush, leaf
-        case nimbus, solar, lunar
+        case nimbus, solar, lunar, blueHaze, violetHaze, aquaHaze
+        case satin, vapor, dusk, depth, ion, sky, shroud, blueFire, amethyst, cyan
 
-        var isBloom: Bool { self == .nimbus || self == .solar || self == .lunar }
+        var isBloom: Bool {
+            switch self {
+            case .nimbus, .solar, .lunar, .blueHaze, .violetHaze, .aquaHaze: return true
+            default: return false
+            }
+        }
 
         var start: CGPoint {
             switch self {
             case .aura, .fire, .heat: return CGPoint(x: 0.5, y: 1)
-            case .opal, .veil: return CGPoint(x: 0, y: 0.4)
+            case .opal, .veil, .vapor, .sky, .shroud: return CGPoint(x: 0, y: 0.4)
+            case .satin, .depth, .dusk, .ion: return CGPoint(x: 0.5, y: 0)
             case .ink: return CGPoint(x: 0, y: 0.35)
             case .throne: return CGPoint(x: 0, y: 0.5)
             case .sunGold, .honey, .quill, .rubyGold, .gleam, .diadem: return CGPoint(x: 0.5, y: 0)
@@ -701,7 +715,8 @@ private struct FrameArt {
         var end: CGPoint {
             switch self {
             case .aura, .fire, .heat: return CGPoint(x: 0.5, y: 0)
-            case .opal, .veil: return CGPoint(x: 1, y: 0.6)
+            case .opal, .veil, .vapor, .sky, .shroud: return CGPoint(x: 1, y: 0.6)
+            case .satin, .depth, .dusk, .ion: return CGPoint(x: 0.5, y: 1)
             case .ink: return CGPoint(x: 1, y: 0.65)
             case .throne: return CGPoint(x: 1, y: 0.5)
             case .sunGold, .honey, .quill, .rubyGold, .gleam, .diadem: return CGPoint(x: 0.5, y: 1)
@@ -711,20 +726,70 @@ private struct FrameArt {
         }
     }
     enum Motion: Equatable {
-        case still, comet, facet, glint, ruby, edge, flick, frost, mist, cinder, coal, westFork, eastFork, rimPowder, rimDrift, rimDust, badgePowder, badgeDrift, badgeDust, gem, ash, flare
-        case blade, gold, bolt, flow, westLeader, eastLeader, rise, flicker, wave, ripple, flight, mantle, down
+        case still, comet, facet, glint, ruby, edge, flick, frost, mist, cinder, coal, rimPowder, rimDrift, rimDust, badgePowder, badgeDrift, badgeDust, gem, ash, flare
+        case blade, gold, flow, rise, flicker, wave, ripple, flight, mantle, down
 
-        case refraction, noon, cometTail, backward, mantra, flickerA, flickerB
-        case lightOne, lightTwo, sail, pendulum, sun, moon, breatheJade
-        case sparkBeat, lifeblood, shimmer, currents, streak, trailOfStars, rift
-        case glyph, floating, drop, pool, afterwave, petalA, petalB
+        case refraction, noon, cometTail, backward, mantra, flickerA
+        case flickerB, lightOne, lightTwo, sail, pendulum, sun
+        case moon, breatheJade, sparkBeat, lifeblood, shimmer, currents
+        case streak, trailOfStars, rift, glyph, floating, drop
+        case pool, afterwave, petalA, petalB, sparkDawn, arcDawn
+        case veinDawn, hazeDawn, sparkDusk, arcDusk, veinDusk, hazeDusk
+        case silkLift, silkFall, foam, breathe, afterglow, flotsam
 
         var isTransient: Bool {
             switch self {
-            case .shimmer, .currents, .streak, .trailOfStars, .rift, .drop, .pool, .afterwave, .petalA, .petalB: return true
-            case .westLeader, .eastLeader, .westFork, .eastFork, .rimPowder, .rimDrift, .rimDust, .badgePowder, .badgeDrift, .badgeDust: return true
-            case .blade, .bolt, .gold, .flow, .coal, .cinder, .comet, .facet, .ash, .flare: return true
+            case .rimPowder, .rimDrift, .rimDust, .badgePowder, .badgeDrift, .badgeDust: return true
+            case .blade, .gold, .flow, .coal, .cinder, .comet, .facet, .ash, .flare: return true
+            case .shimmer, .currents, .streak, .trailOfStars, .rift, .flotsam: return true
+            case .drop, .pool, .afterwave, .petalA, .petalB: return true
+            case .arcDawn, .arcDusk, .veinDawn, .veinDusk: return true
             default: return false
+            }
+        }
+
+        // Preserve velocity between adjacent keys and ease through changes in direction.
+        // Continuous rotations and the short lightning strikes use linear time.
+        var easing: [CAMediaTimingFunction]? {
+            func timing(_ first: Float, _ second: Float) -> CAMediaTimingFunction {
+                CAMediaTimingFunction(controlPoints: 1.0 / 3.0, first, 2.0 / 3.0, second)
+            }
+            switch self {
+            case .flickerA:
+                return [timing(0.1053, 0.5111), timing(0.1778, 1), timing(0, 0.6614), timing(0.328, 1), timing(0, 0.4386)]
+            case .flickerB:
+                return [timing(0.2095, 1), timing(0, 0.6087), timing(0.2754, 0.6863), timing(0.3529, 1), timing(0, 0.5429)]
+            case .lightOne:
+                return [timing(0, 0.6098), timing(0.2764, 1), timing(0, 0.6833), timing(0.35, 0.9667), timing(0.6333, 1)]
+            case .lightTwo:
+                return [timing(0, 0.7714), timing(0.4381, 0.9487), timing(0.6154, 1), timing(0, 0.6389), timing(0.3056, 1)]
+            case .sail, .pendulum, .glyph, .floating:
+                return [timing(0.3333, 1), timing(0, 0.6667), timing(0.3333, 1), timing(0, 0.6667)]
+            case .sun:
+                return [timing(0.2564, 1), timing(0, 0.5758), timing(0.2424, 0.8519), timing(0.5185, 1), timing(0, 0.5897)]
+            case .moon:
+                return [timing(0.4103, 1), timing(0, 0.4815), timing(0.1481, 0.7576), timing(0.4242, 1), timing(0, 0.7436)]
+            case .breatheJade:
+                return [timing(0.3556, 1), timing(0, 0.5789), timing(0.2456, 1), timing(0, 0.5556), timing(0.2222, 0.6889)]
+            case .lifeblood:
+                return [timing(0.0282, 1), timing(0, 1), timing(0, 1), timing(0, 0.7884), timing(0.455, 0.9556), timing(0.6222, 1), timing(0, 0.3616)]
+            case .drop:
+                return [timing(0, 0.5918), timing(0.2585, 0.5033), timing(0.1699, 0.6533), timing(0.32, 1), timing(0, 1), timing(0, 1)]
+            case .pool:
+                return [timing(0, 1), timing(0, 0.6111), timing(0.2778, 0.7465), timing(0.4131, 0.7101), timing(0.3767, 1)]
+            case .afterwave:
+                return [timing(0, 1), timing(0, 0.5938), timing(0.2604, 0.7882), timing(0.4549, 0.7257), timing(0.3924, 1)]
+            case .petalA:
+                return [timing(0, 0.6571), timing(0.3238, 0.6171), timing(0.2838, 0.6585), timing(0.3252, 0.6667), timing(0.3333, 0.6364), timing(0.303, 1)]
+            case .petalB:
+                return [timing(0, 0.5699), timing(0.2366, 0.6716), timing(0.3383, 0.5988), timing(0.2655, 0.6296), timing(0.2963, 0.7), timing(0.3667, 1)]
+            case .breathe:
+                return [timing(0.2716, 0.7117), timing(0.3784, 1), timing(0, 0.7144), timing(0.381, 1), timing(0, 0.6049)]
+            case .afterglow:
+                return [timing(0.1796, 0.7985), timing(0.4652, 1), timing(0, 0.747), timing(0.4136, 1), timing(0, 0.5129)]
+            case .flotsam:
+                return [timing(0, 0.6124), timing(0.2791, 0.662), timing(0.3286, 0.65), timing(0.3167, 0.6042), timing(0.2708, 1)]
+            default: return nil
             }
         }
     }
@@ -872,13 +937,69 @@ private struct FrameArt {
     private static let blushPalette: [Color] = ["#FF7F9C"].map { Color(hexString: $0) }
     private static let leafPalette: [Color] = ["#85C6AC"].map { Color(hexString: $0) }
 
+    private static let ionTones: [Color] = [
+        Color(hexString: "#B0B3FF"),
+        Color(hexString: "#A6EEFF"),
+        Color(hexString: "#F9FFFF"),
+        Color(hexString: "#82FBFF"),
+        Color(hexString: "#94AEFF"),
+        Color(hexString: "#D9EDFF")
+    ]
+    private static let skyTones: [Color] = [
+        Color(hexString: "#B790FF").opacity(0.098),
+        Color(hexString: "#716AFF").opacity(0.773),
+        Color(hexString: "#33BFFF").opacity(0.906),
+        Color(hexString: "#84FEFF").opacity(0.914),
+        Color(hexString: "#9885FF").opacity(0.835),
+        Color(hexString: "#6627E6").opacity(0.098)
+    ]
+    private static let shroudTones: [Color] = [
+        Color(hexString: "#531A9D").opacity(0.020),
+        Color(hexString: "#5E34FF").opacity(0.576),
+        Color(hexString: "#1667E4").opacity(0.890),
+        Color(hexString: "#16247D").opacity(0.678),
+        Color(hexString: "#601BC8").opacity(0.333)
+    ]
+    private static let blueFireTones: [Color] = [
+        Color(hexString: "#1989FF")
+    ]
+    private static let amethystTones: [Color] = [
+        Color(hexString: "#9576FF")
+    ]
+    private static let cyanTones: [Color] = [
+        Color(hexString: "#74F6FF")
+    ]
+
     func colors(_ paint: Paint) -> [Color] {
         switch paint {
         case .ink: return [enamel, base, base, base, trailing]
         case .aura: return [enamel, rim, light]
         case .veil: return [rim.opacity(0), rim.opacity(0.6), light.opacity(0.87), rim.opacity(0.53), rim.opacity(0)]
-        case .nimbus, .solar, .lunar:
-            let hue = paint == .nimbus ? rim : Color(hexString: paint == .solar ? "#FFB64D" : "#87D9FF")
+        case .satin:
+            return [enamel.opacity(0.12), rim.opacity(0.7), light.opacity(0.91), rim.opacity(0.45), enamel.opacity(0.13)]
+        case .vapor:
+            return [rim.opacity(0.13), light.opacity(0.75), rim.opacity(0.5), enamel.opacity(0.15),
+                    rim.opacity(0.69), light, rim.opacity(0.24)]
+        case .dusk:
+            return [enamel.opacity(0.25), rim.opacity(0.68), light.opacity(0.93), rim.opacity(0.47), enamel.opacity(0.04)]
+        case .depth:
+            return [rim.opacity(0.33), enamel.opacity(0.04), base.opacity(0.35), enamel.opacity(0.01), rim.opacity(0.27)]
+        case .ion: return Self.ionTones
+        case .sky: return Self.skyTones
+        case .shroud: return Self.shroudTones
+        case .blueFire: return Self.blueFireTones
+        case .amethyst: return Self.amethystTones
+        case .cyan: return Self.cyanTones
+        case .nimbus, .solar, .lunar, .blueHaze, .violetHaze, .aquaHaze:
+            let hue: Color
+            switch paint {
+            case .solar: hue = Color(hexString: "#FFB64D")
+            case .lunar: hue = Color(hexString: "#87D9FF")
+            case .blueHaze: hue = Color(hexString: "#2272FF")
+            case .violetHaze: hue = Color(hexString: "#9252FF")
+            case .aquaHaze: hue = Color(hexString: "#4FDFFF")
+            default: hue = rim
+            }
             return [hue, hue.opacity(0.67), hue.opacity(0.3), hue.opacity(0.07), hue.opacity(0)]
         case .opal: return Self.opalPalette
         case .shell: return Self.shellPalette
@@ -1256,6 +1377,7 @@ private final class OrnamentSurface: UIView {
         if kind == .crown {
             PhoenixBloom.add(to: layer, tag: isTag, foreground: false, moving: buildMotion, clock: clock)
         }
+        var palette: [FrameArt.Paint: [CGColor]] = [:]
         for (index, part) in (isTag ? art.tag : art.ring).enumerated() {
             if !buildMotion && part.motion.isTransient { continue }
             let shape = CAShapeLayer()
@@ -1263,10 +1385,18 @@ private final class OrnamentSurface: UIView {
             shape.contentsScale = displayScale
             shape.allowsGroupOpacity = false
             shape.path = part.path.applying(transform).cgPath
-            shape.lineWidth = part.width * h
+            // Keep fine electric branches legible in a compact forum row.
+            let thinStroke: CGFloat = kind == .storm && part.width > 0 ? 1 / max(1, displayScale) : 0
+            shape.lineWidth = max(thinStroke, part.width * h)
             shape.lineCap = .round
             shape.lineJoin = .round
-            let colors = art.colors(part.paint).map { UIColor($0).cgColor }
+            let colors: [CGColor]
+            if let cached = palette[part.paint] {
+                colors = cached
+            } else {
+                colors = art.colors(part.paint).map { UIColor($0).cgColor }
+                palette[part.paint] = colors
+            }
             let pigment = colors.count > 1 ? UIColor.white.cgColor : colors[0]
             shape.fillColor = part.width > 0 ? nil : pigment
             shape.strokeColor = part.width > 0 ? pigment : nil
@@ -1319,11 +1449,13 @@ private final class OrnamentSurface: UIView {
     // One clock per ornament. Paths are sampled only on setup or resize, never on a display-link tick.
     private func animate(_ part: FrameArt.Layer, index: Int, mask: CAShapeLayer, content: CALayer,
                          transform: CGAffineTransform, clock: CFTimeInterval) {
+        let easing = part.motion.easing
         func track(_ target: CALayer, _ property: String, _ seconds: Double,
                    _ times: [Double], _ values: [Any]) {
             let animation = CAKeyframeAnimation(keyPath: property)
             animation.duration = seconds
             animation.keyTimes = times.map { NSNumber(value: $0) }
+            if let easing, easing.count + 1 == times.count { animation.timingFunctions = easing }
             animation.values = values
             animation.calculationMode = .linear
             animation.repeatCount = .infinity
@@ -1365,7 +1497,9 @@ private final class OrnamentSurface: UIView {
                 }
                 return
             }
-            let times = (0...20).map { Double($0) / 20 }
+            let textile = part.motion == .silkLift || part.motion == .silkFall || part.motion == .foam
+            let count = textile ? 24 : 20
+            let times = (0...count).map { Double($0) / Double(count) }
             let curves: [CGPath] = times.map { time in
                 deformed(part.path.cgPath, motion: part.motion, phase: CGFloat(time) * 2 * .pi, transform: transform)
             }
@@ -1409,9 +1543,9 @@ private final class OrnamentSurface: UIView {
         case .cometTail:
             rotate(5.6, [0, 1], [0, 360])
         case .backward:
-            rotate(21, [0, 1], [0, -360])
+            rotate(24, [0, 1], [0, -360])
         case .mantra:
-            rotate(26, [0, 1], [0, 360])
+            rotate(34, [0, 1], [0, 360])
         case .flickerA:
             pulse(4.8, [0, 0.2, 0.4, 0.6, 0.8, 1], [0.4, 0.56, 1, 0.69, 0.37, 0.4])
         case .flickerB:
@@ -1421,9 +1555,9 @@ private final class OrnamentSurface: UIView {
         case .lightTwo:
             pulse(4.6, [0, 0.2, 0.4, 0.6, 0.8, 1], [0.9, 0.44, 0.2, 0.18, 0.51, 0.9])
         case .sail:
-            rotate(6.4, [0, 0.2, 0.4, 0.6, 0.8, 1], [0, 5, 3, -3, -5, 0])
+            rotate(7.2, [0, 0.25, 0.5, 0.75, 1], [0, 6.3, 0, -6.3, 0])
         case .pendulum:
-            rotate(5.4, [0, 0.2, 0.4, 0.6, 0.8, 1], [0, -9, -5, 5, 9, 0])
+            rotate(6.5, [0, 0.25, 0.5, 0.75, 1], [0, -8.5, 0, 8.5, 0])
         case .sun:
             zoom(5.5, [0, 0.2, 0.4, 0.6, 0.8, 1], [1, 1.08, 1.04, 0.97, 0.95, 1])
         case .moon:
@@ -1444,11 +1578,11 @@ private final class OrnamentSurface: UIView {
         case .trailOfStars:
             trace(6.2, [0, 0.08, 0.23, 0.55, 0.75, 0.9, 1], [0, 0.04, 0.28, 0.87, 1, 1, 1], [0, 0, 0.04, 0.62, 0.9, 1, 1])
         case .rift:
-            pulse(5.2, [0, 0.17, 0.215, 0.23, 0.28, 0.38, 0.49, 1], [0, 0, 0.68, 0.93, 0.42, 0.15, 0, 0])
+            pulse(4.3, [0, 0.13, 0.206, 0.265, 0.4, 0.58, 0.64, 0.69, 0.85, 1], [0, 0, 1, 0.77, 0.13, 0, 0.53, 0.36, 0, 0])
         case .glyph:
-            travel(5.1, [0, 0.2, 0.4, 0.6, 0.8, 1], [CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 1.4), CGPoint(x: 0, y: 1), CGPoint(x: 0, y: -1), CGPoint(x: 0, y: -1.4), CGPoint(x: 0, y: 0)])
+            travel(5.8, [0, 0.25, 0.5, 0.75, 1], [CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 1.28), CGPoint(x: 0, y: 0), CGPoint(x: 0, y: -1.28), CGPoint(x: 0, y: 0)])
         case .floating:
-            travel(6.5, [0, 0.2, 0.4, 0.6, 0.8, 1], [CGPoint(x: 0, y: 0), CGPoint(x: 0, y: -1.6), CGPoint(x: 0, y: -1), CGPoint(x: 0, y: 1), CGPoint(x: 0, y: 1.6), CGPoint(x: 0, y: 0)])
+            travel(6.1, [0, 0.25, 0.5, 0.75, 1], [CGPoint(x: 0, y: 0), CGPoint(x: 0, y: -1.85), CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 1.85), CGPoint(x: 0, y: 0)])
         case .drop:
             pulse(3.6, [0, 0.15, 0.34, 0.47, 0.53, 0.72, 1], [0, 0.4, 1, 0.84, 0, 0, 0])
             travel(3.6, [0, 0.15, 0.34, 0.47, 0.53, 0.72, 1], [CGPoint(x: 0, y: -6), CGPoint(x: 0, y: -5), CGPoint(x: 0, y: -3), CGPoint(x: 0, y: 1), CGPoint(x: 0, y: 3), CGPoint(x: 0, y: 3), CGPoint(x: 0, y: 3)])
@@ -1466,6 +1600,37 @@ private final class OrnamentSurface: UIView {
             pulse(5.5, [0, 0.2, 0.42, 0.59, 0.74, 0.89, 1], [0, 0, 0.65, 1, 0.82, 0.38, 0])
             rotate(5.5, [0, 0.2, 0.42, 0.59, 0.74, 0.89, 1], [20, 6, -32, -71, -102, -134, -153])
             travel(5.5, [0, 0.2, 0.42, 0.59, 0.74, 0.89, 1], [CGPoint(x: 0, y: -5), CGPoint(x: 2, y: -3), CGPoint(x: 4, y: 1), CGPoint(x: 0, y: 4), CGPoint(x: -2, y: 8), CGPoint(x: 0, y: 13), CGPoint(x: 1, y: 16)])
+        case .sparkDawn:
+            pulse(4.8, [0, 0.036, 0.077, 0.105, 0.123, 0.157, 0.191, 0.24, 0.33, 0.43, 1], [0.33, 0.38, 0.61, 1, 0.85, 0.94, 0.76, 0.59, 0.4, 0.32, 0.33])
+        case .arcDawn:
+            pulse(4.8, [0, 0.059, 0.088, 0.108, 0.129, 0.151, 0.185, 0.235, 0.339, 0.411, 1], [0, 0, 0.37, 1, 0.68, 0.89, 0.76, 0.51, 0.16, 0, 0])
+            trace(4.8, [0, 0.059, 0.088, 0.108, 0.129, 0.151, 0.185, 0.235, 0.339, 0.411, 1], [0, 0, 0.41, 0.92, 1, 1, 1, 1, 1, 1, 1], [0, 0, 0, 0, 0, 0, 0.06, 0.24, 0.83, 1, 1])
+        case .veinDawn:
+            pulse(4.8, [0, 0.072, 0.097, 0.119, 0.138, 0.157, 0.212, 0.276, 0.402, 1], [0, 0, 0.53, 1, 0.73, 0.93, 0.58, 0.26, 0, 0])
+        case .hazeDawn:
+            pulse(4.8, [0, 0.009, 0.069, 0.12, 0.179, 0.239, 0.34, 0.44, 1], [0.39, 0.4, 0.74, 1, 0.91, 0.71, 0.45, 0.36, 0.39])
+        case .sparkDusk:
+            pulse(4.8, [0, 0.516, 0.557, 0.585, 0.603, 0.637, 0.671, 0.72, 0.81, 0.91, 1], [0.33, 0.38, 0.61, 1, 0.85, 0.94, 0.76, 0.59, 0.4, 0.32, 0.33])
+        case .arcDusk:
+            pulse(4.8, [0, 0.539, 0.568, 0.588, 0.609, 0.631, 0.665, 0.715, 0.819, 0.891, 1], [0, 0, 0.37, 1, 0.68, 0.89, 0.76, 0.51, 0.16, 0, 0])
+            trace(4.8, [0, 0.539, 0.568, 0.588, 0.609, 0.631, 0.665, 0.715, 0.819, 0.891, 1], [0, 0, 0.41, 0.92, 1, 1, 1, 1, 1, 1, 1], [0, 0, 0, 0, 0, 0, 0.06, 0.24, 0.83, 1, 1])
+        case .veinDusk:
+            pulse(4.8, [0, 0.552, 0.577, 0.599, 0.618, 0.637, 0.692, 0.756, 0.882, 1], [0, 0, 0.53, 1, 0.73, 0.93, 0.58, 0.26, 0, 0])
+        case .hazeDusk:
+            pulse(4.8, [0, 0.489, 0.549, 0.6, 0.659, 0.719, 0.82, 0.92, 1], [0.39, 0.4, 0.74, 1, 0.91, 0.71, 0.45, 0.36, 0.39])
+        case .silkLift:
+            flow(6.2)
+        case .silkFall:
+            flow(7.7)
+        case .foam:
+            flow(4.8)
+        case .breathe:
+            pulse(5.2, [0, 0.17, 0.38, 0.63, 0.84, 1], [0.62, 0.79, 0.95, 0.68, 0.51, 0.62])
+        case .afterglow:
+            pulse(6.3, [0, 0.19, 0.32, 0.56, 0.79, 1], [0.89, 0.62, 0.54, 0.83, 1, 0.89])
+        case .flotsam:
+            pulse(6.2, [0, 0.15, 0.33, 0.68, 0.87, 1], [0, 0.53, 0.96, 0.81, 0.43, 0])
+            travel(6.2, [0, 0.15, 0.33, 0.68, 0.87, 1], [CGPoint(x: 0, y: 0), CGPoint(x: 1.7, y: -1.5), CGPoint(x: 2.8, y: -4), CGPoint(x: 1, y: -9), CGPoint(x: -1.4, y: -12), CGPoint(x: -1.8, y: -15)])
         case .comet:
             pulse(4.9, [0,0.14,0.2,0.31,0.37,0.43,0.49,1], [0,0,0.91,1,0.88,0.04,0,0])
             travel(4.9, [0,0.14,0.2,0.31,0.37,0.43,0.49,1], [CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 0), CGPoint(x: 14, y: 0), CGPoint(x: 110, y: 0), CGPoint(x: 154, y: -5), CGPoint(x: 160, y: -8), CGPoint(x: 160, y: -8), CGPoint(x: 160, y: -8)])
@@ -1490,10 +1655,6 @@ private final class OrnamentSurface: UIView {
         case .coal:
             pulse(3.52, [0,0.07,0.25,0.44,0.65,1], [0,0.69,0.83,0.37,0,0])
             lift(3.52, -3, -12)
-        case .westFork:
-            pulse(5.3, [0,0.104,0.123,0.147,0.163,0.177,0.196,0.23,0.279,1], [0,0,0,0.43,0.85,0.54,0.25,0,0,0])
-        case .eastFork:
-            pulse(5.3, [0,0.595,0.614,0.638,0.654,0.668,0.687,0.721,0.77,1], [0,0,0,0.43,0.85,0.54,0.25,0,0,0])
         case .rimPowder: snow(5.6, offset: 1, direction: 1, fall: 87)
         case .rimDrift: snow(6.3, offset: 13, direction: -1, fall: 90)
         case .rimDust: snow(4.4, offset: 6, direction: 1, fall: 23)
@@ -1512,16 +1673,8 @@ private final class OrnamentSurface: UIView {
             trace(4.9, [0,0.14,0.2,0.31,0.37,0.43,0.49,1], [0,0,0.08,0.67,1,1,1,1], [0,0,0,0.32,0.71,0.94,1,1])
         case .gold:
             trace(5.9, [0,0.13,0.25,0.39,0.53,0.67,0.82,1], [0,0,0.33,0.67,0.94,1,1,1], [0,0,0.05,0.4,0.7,0.91,1,1])
-        case .bolt:
-            trace(5.3, [0,0.11,0.145,0.2,0.24,0.34,1], [0,0,0.47,0.79,1,1,1], [0,0,0.12,0.38,0.74,1,1])
         case .flow:
             trace(7.9, [0,0.08,0.23,0.41,0.67,0.87,1], [0,0.04,0.29,0.61,0.94,1,1], [0,0,0.07,0.32,0.68,0.94,1])
-        case .westLeader:
-            trace(5.3, [0,0.104,0.123,0.147,0.163,0.177,0.196,0.23,0.279,1], [0,0,0.33,0.88,1,1,1,1,1,1], [0,0,0,0,0,0,0,0.15,0.96,1])
-            pulse(5.3, [0,0.104,0.123,0.147,0.163,0.177,0.196,0.23,0.279,1], [0,0,0.62,1,0.72,0.91,0.52,0.15,0,0])
-        case .eastLeader:
-            trace(5.3, [0,0.595,0.614,0.638,0.654,0.668,0.687,0.721,0.77,1], [0,0,0.33,0.88,1,1,1,1,1,1], [0,0,0,0,0,0,0,0.15,0.96,1])
-            pulse(5.3, [0,0.595,0.614,0.638,0.654,0.668,0.687,0.721,0.77,1], [0,0,0.62,1,0.72,0.91,0.52,0.15,0,0])
         case .rise: flow(2.53)
         case .flicker: flow(1.87)
         case .wave: flow(7.6)
@@ -1536,12 +1689,24 @@ private final class OrnamentSurface: UIView {
     // Each key preserves the source path's commands so Core Animation can interpolate the curves.
     private func deformed(_ source: CGPath, motion: FrameArt.Motion, phase: CGFloat,
                           transform: CGAffineTransform) -> CGPath {
+        let isTag = self.isTag
         let water = motion == .wave || motion == .ripple
         let sign: CGFloat = motion == .flicker || motion == .ripple ? -1 : 1
         let result = CGMutablePath()
         func bend(_ point: CGPoint) -> CGPoint {
             let x = point.x
             let y = point.y
+            if motion == .silkLift || motion == .silkFall || motion == .foam {
+                // A traveling bend with a quieter center keeps the label stable.
+                let direction: CGFloat = motion == .silkFall ? -1 : 1
+                let phi = phase + direction * (x * 0.046 + y * 0.027)
+                let influence: CGFloat = isTag ? min(1, abs(x - 100) / 67) : 1
+                let lift: CGFloat = motion == .foam ? 2.55 : (isTag ? 1.53 : 1.98)
+                let reach: CGFloat = isTag ? 2.25 : 1.85
+                let dx = reach * influence * (sin(phi) + 0.2 * sin(2 * phi + 0.43))
+                let dy = lift * influence * (0.81 * cos(phi) + 0.19 * sin(2 * phase + direction * x * 0.063))
+                return CGPoint(x: x + dx, y: y + dy).applying(transform)
+            }
             let height = isTag ? (41 - y) / 39 : (51 - y) / 82
             let weight: CGFloat = water ? 1 : pow(min(1, max(0, height)), 1.65)
             let wave = water ? x * 0.036 : y * (isTag ? 0.11 : 0.063)
@@ -3180,732 +3345,1129 @@ private extension FrameArt {
             }
         ])
 
-    // Cửu Thiên Lôi Kiếp
-    static let storm = FrameArt("151744", "4430A9", "6495FF", "86F8FF",
+    // Cửu Thiên Lôi Kiếp · thunder_strike
+    static let storm = FrameArt("101237", "35268C", "7392FF", "B6FBFF",
         ring: [
-            Layer(.rim, width: 1.28, alpha: 0.72) { p in
-                p.start(0, -51)
-                p.cubic(28, -51, 51, -28, 51, 0)
-                p.cubic(51, 28, 28, 51, 0, 51)
-                p.cubic(-28, 51, -51, 28, -51, 0)
-                p.cubic(-51, -28, -28, -51, 0, -51)
+            Layer(.violetHaze, .hazeDusk) { p in
+                p.disc(22, 49, 40, 19)
+            },
+            Layer(.violetHaze, .hazeDawn, alpha: 0.98) { p in
+                p.disc(-25, -48, 37, 19)
+            },
+            Layer(.blueHaze, .hazeDusk) { p in
+                p.disc(51, 5, 17, 50)
+            },
+            Layer(.blueHaze, .hazeDawn) { p in
+                p.disc(-51, -7, 17, 43)
+            },
+            Layer(.shroud, width: 8, alpha: 0.82) { p in
+                p.disc(0, 0, 53, 53)
+            },
+            Layer(.sky, width: 2.8, alpha: 0.93) { p in
+                p.disc(0, 0, 51.5, 51.5)
+            },
+            Layer(.ion, width: 0.85, alpha: 0.97) { p in
+                p.disc(0, 0, 50.35, 50.35)
+            },
+            Layer(.shroud, .silkLift, alpha: 0.92) { p in
+                p.start(-11, -52)
+                p.quad(-37, -47, -43, -28)
+                p.cubic(-49, -20, -58, -23, -58, -15)
+                p.quad(-57, -9, -52, -14)
+                p.cubic(-55, -10, -58, -1, -60, 8)
+                p.quad(-62, 13, -60, 21)
+                p.quad(-70, 8, -61, -11)
+                p.cubic(-70, -21, -55, -26, -56, -34)
+                p.quad(-52, -33, -54, -28)
+                p.quad(-41, -34, -48, -39)
+                p.quad(-40, -39, -43, -48)
+                p.quad(-34, -42, -27, -54)
+                p.quad(-21, -61, -7, -60)
+                p.quad(-15, -58, -11, -52)
+                p.closeSubpath()
+                p.start(11, 52)
+                p.quad(37, 47, 43, 28)
+                p.cubic(49, 20, 58, 23, 58, 15)
+                p.quad(57, 9, 52, 14)
+                p.cubic(55, 10, 58, 1, 60, -8)
+                p.quad(62, -13, 60, -21)
+                p.quad(70, -8, 61, 11)
+                p.cubic(70, 21, 55, 26, 56, 34)
+                p.quad(52, 33, 54, 28)
+                p.quad(41, 34, 48, 39)
+                p.quad(40, 39, 43, 48)
+                p.quad(34, 42, 27, 54)
+                p.quad(21, 61, 7, 60)
+                p.quad(15, 58, 11, 52)
                 p.closeSubpath()
             },
-            Layer(.silk, width: 2.6) { p in
-                p.start(-43, -33)
-                p.quad(-12, -71, 34, -42)
-                p.start(49, -20)
-                p.quad(62, 4, 44, 30)
-                p.start(43, 33)
-                p.quad(12, 71, -34, 42)
-                p.start(-49, 20)
-                p.quad(-62, -4, -44, -30)
-            },
-            Layer(.silk) { p in
-                p.start(-65, 2)
-                p.line(-43, -32)
-                p.line(-48, -16)
-                p.line(-37, -20)
-                p.line(-58, 12)
-                p.line(-53, -2)
+            Layer(.sky, .silkFall, alpha: 0.97) { p in
+                p.start(-9, -60)
+                p.quad(-31, -60, -42, -44)
+                p.quad(-37, -48, -34, -46)
+                p.quad(-52, -40, -53, -22)
+                p.quad(-60, -24, -61, -16)
+                p.quad(-60, -33, -46, -40)
+                p.quad(-53, -40, -55, -36)
+                p.quad(-47, -47, -36, -49)
+                p.quad(-32, -59, -9, -60)
                 p.closeSubpath()
-                p.start(65, -2)
-                p.line(43, 32)
-                p.line(48, 16)
-                p.line(37, 20)
-                p.line(58, -12)
-                p.line(53, 2)
+                p.start(-57, -2)
+                p.quad(-65, 9, -50, 33)
+                p.quad(-51, 26, -52, 21)
+                p.quad(-55, 28, -58, 10)
                 p.closeSubpath()
-            },
-            Layer(.light, .flick) { p in
-                p.start(-24, 48)
-                p.line(-10, 56)
-                p.line(-3, 52)
-                p.line(14, 61)
-                p.line(31, 45)
-                p.line(15, 55)
-                p.line(-2, 49)
-                p.line(-9, 52)
+                p.start(9, 60)
+                p.quad(31, 60, 42, 44)
+                p.quad(37, 48, 34, 46)
+                p.quad(52, 40, 53, 22)
+                p.quad(60, 24, 61, 16)
+                p.quad(60, 33, 46, 40)
+                p.quad(53, 40, 55, 36)
+                p.quad(47, 47, 36, 49)
+                p.quad(32, 59, 9, 60)
                 p.closeSubpath()
-                p.start(24, -48)
-                p.line(10, -56)
-                p.line(3, -52)
-                p.line(-14, -61)
-                p.line(-31, -45)
-                p.line(-15, -55)
-                p.line(2, -49)
-                p.line(9, -52)
+                p.start(57, 2)
+                p.quad(65, -9, 50, -33)
+                p.quad(51, -26, 52, -21)
+                p.quad(55, -28, 58, -10)
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1.2) { p in
-                p.start(-59, 23)
-                p.line(-47, 29)
-                p.line(-49, 34)
-                p.line(-26, 48)
-                p.start(-57, -11)
-                p.line(-62, -22)
-                p.line(-53, -25)
-                p.line(-46, -45)
-                p.line(-29, -41)
-                p.start(59, -23)
-                p.line(47, -29)
-                p.line(49, -34)
-                p.line(26, -48)
-                p.start(57, 11)
-                p.line(62, 22)
-                p.line(53, 25)
-                p.line(46, 45)
-                p.line(29, 41)
-            },
-            Layer(.rim, .bolt, width: 5.25, alpha: 0.10079999999999999) { p in
-                p.start(-47, -35)
-                p.line(-56, -22)
-                p.line(-49, -22)
-                p.line(-63, -2)
-                p.line(-52, -8)
-                p.line(-56, 10)
-            },
-            Layer(.light, .bolt, width: 1.75, alpha: 0.42) { p in
-                p.start(-47, -35)
-                p.line(-56, -22)
-                p.line(-49, -22)
-                p.line(-63, -2)
-                p.line(-52, -8)
-                p.line(-56, 10)
-            },
-            Layer(.rim, .flick, alpha: 0.22) { p in
-                p.start(53, -22.549999999999997)
-                p.quad(54.65, -12.65, 62.9, -11)
-                p.quad(54.65, -9.35, 53, 0.5499999999999989)
-                p.quad(51.35, -9.35, 43.1, -11)
-                p.quad(51.35, -12.65, 53, -22.549999999999997)
-                p.closeSubpath()
-            },
-            Layer(.light, .flick) { p in
-                p.start(53, -18)
-                p.quad(54, -12, 59, -11)
-                p.quad(54, -10, 53, -4)
-                p.quad(52, -10, 47, -11)
-                p.quad(52, -12, 53, -18)
-                p.closeSubpath()
-            },
-            Layer(.rim, .westLeader, width: 6.5, alpha: 0.135) { p in
-                p.start(-7, -55)
-                p.line(-12.069, -55.489)
-                p.line(-22, -62)
-                p.line(-24.982, -59.344)
-                p.line(-25, -53)
-                p.line(-29.627, -51.173)
-                p.line(-35, -54)
-                p.line(-35.605, -49.928)
-                p.line(-33, -47)
-                p.line(-42.193, -43.846)
-                p.line(-49, -45)
-                p.line(-49.878, -41.661)
-                p.line(-45, -37)
-                p.line(-49.033, -33.266)
-                p.line(-58, -31)
-                p.line(-57.579, -25.71)
-                p.line(-53, -21)
-                p.line(-56.4, -13.362)
-                p.line(-63, -9)
-                p.line(-59.337, -6.185)
-                p.line(-56, -7)
-                p.line(-55.864, -1.408)
-                p.line(-62, 10)
-                p.line(-58.061, 10.578)
-                p.line(-54, 6)
-                p.line(-55.037, 14.046)
-                p.line(-60, 23)
-                p.line(-54.347, 28.814)
-                p.line(-47, 31)
-            },
-            Layer(.light, .westLeader, width: 2.85, alpha: 0.33) { p in
-                p.start(-7, -55)
-                p.line(-12.069, -55.489)
-                p.line(-22, -62)
-                p.line(-24.982, -59.344)
-                p.line(-25, -53)
-                p.line(-29.627, -51.173)
-                p.line(-35, -54)
-                p.line(-35.605, -49.928)
-                p.line(-33, -47)
-                p.line(-42.193, -43.846)
-                p.line(-49, -45)
-                p.line(-49.878, -41.661)
-                p.line(-45, -37)
-                p.line(-49.033, -33.266)
-                p.line(-58, -31)
-                p.line(-57.579, -25.71)
-                p.line(-53, -21)
-                p.line(-56.4, -13.362)
-                p.line(-63, -9)
-                p.line(-59.337, -6.185)
-                p.line(-56, -7)
-                p.line(-55.864, -1.408)
-                p.line(-62, 10)
-                p.line(-58.061, 10.578)
-                p.line(-54, 6)
-                p.line(-55.037, 14.046)
-                p.line(-60, 23)
-                p.line(-54.347, 28.814)
-                p.line(-47, 31)
-            },
-            Layer(.white, .westLeader, width: 1.3) { p in
-                p.start(-7, -55)
-                p.line(-12.069, -55.489)
-                p.line(-22, -62)
-                p.line(-24.982, -59.344)
-                p.line(-25, -53)
-                p.line(-29.627, -51.173)
-                p.line(-35, -54)
-                p.line(-35.605, -49.928)
-                p.line(-33, -47)
-                p.line(-42.193, -43.846)
-                p.line(-49, -45)
-                p.line(-49.878, -41.661)
-                p.line(-45, -37)
-                p.line(-49.033, -33.266)
-                p.line(-58, -31)
-                p.line(-57.579, -25.71)
-                p.line(-53, -21)
-                p.line(-56.4, -13.362)
-                p.line(-63, -9)
-                p.line(-59.337, -6.185)
-                p.line(-56, -7)
-                p.line(-55.864, -1.408)
-                p.line(-62, 10)
-                p.line(-58.061, 10.578)
-                p.line(-54, 6)
-                p.line(-55.037, 14.046)
-                p.line(-60, 23)
-                p.line(-54.347, 28.814)
-                p.line(-47, 31)
-            },
-            Layer(.light, .westFork, width: 1.02, alpha: 0.96) { p in
-                p.start(-25, -53)
-                p.line(-28.285, -54.162)
-                p.line(-34, -60)
-                p.line(-38.128, -59.735)
-                p.line(-44, -56)
-                p.start(-49, -45)
-                p.line(-53.28, -44.441)
-                p.line(-58, -47)
-                p.line(-58.037, -42.613)
-                p.line(-56, -39)
-                p.line(-60.038, -34.959)
-                p.line(-64, -34)
+            Layer(.ion, .silkLift, width: 0.96, alpha: 0.87) { p in
+                p.start(-8, -59)
+                p.quad(-22, -61, -30, -54)
+                p.quad(-29, -57, -23, -61)
+                p.start(-34, -49)
+                p.cubic(-43, -48, -52, -35, -55, -24)
                 p.start(-53, -21)
-                p.line(-50.565, -20.163)
-                p.line(-46, -23)
-                p.line(-43, -19)
-                p.start(-58, -31)
-                p.line(-58.93, -27.806)
-                p.line(-63, -24)
-                p.line(-61, -19)
-                p.line(-64.189, -17.184)
-                p.line(-66, -13)
-                p.start(-56, -7)
-                p.line(-51.538, -5.624)
-                p.line(-49, -2)
-                p.line(-51.247, 2.453)
-                p.line(-51, 6)
-                p.start(-60, 23)
-                p.line(-64, 27)
-                p.line(-61.283, 28.192)
-                p.line(-58, 34)
+                p.cubic(-65, -17, -66, -1, -58, 4)
+                p.start(-58, 21)
+                p.quad(-54, 33, -45, 38)
+                p.start(8, 59)
+                p.quad(22, 61, 30, 54)
+                p.quad(29, 57, 23, 61)
+                p.start(34, 49)
+                p.cubic(43, 48, 52, 35, 55, 24)
+                p.start(53, 21)
+                p.cubic(65, 17, 66, 1, 58, -4)
+                p.start(58, -21)
+                p.quad(54, -33, 45, -38)
             },
-            Layer(.rim, .eastLeader, width: 6.5, alpha: 0.135) { p in
-                p.start(34, -47)
-                p.line(38.576, -46.467)
-                p.line(47, -40)
-                p.line(44, -35)
-                p.line(48.326, -30.982)
-                p.line(58, -29)
-                p.line(57.654, -24.596)
-                p.line(53, -22)
-                p.line(57.752, -16.961)
-                p.line(64, -15)
-                p.line(62.206, -7.558)
-                p.line(58, -4)
-                p.line(58.129, -0.649)
-                p.line(64, 2)
-                p.line(61.917, 6.487)
-                p.line(55, 11)
-                p.line(56.451, 16.541)
-                p.line(62, 21)
-                p.line(57.077, 23.782)
-                p.line(52, 22)
-                p.line(49.147, 28.186)
-                p.line(50, 33)
-                p.line(46.677, 35.808)
-                p.line(37, 36)
-                p.line(36.893, 40.127)
-                p.line(42, 44)
-                p.line(35.467, 47.823)
-                p.line(26, 49)
-                p.line(22.093, 53.411)
-                p.line(22, 59)
-                p.line(11.327, 58.235)
-                p.line(5, 54)
+            Layer(.blueFire, .hazeDawn, width: 7.5, alpha: 0.23) { p in
+                p.contour([
+                    12, -53, 9.18, -52.53, 1, -55, -2.41, -54.09, -8, -51, -10.29, -51.25,
+                    -14, -55, -20.1, -52.96, -25, -50, -23, -47, -32.35, -44, -39, -43,
+                    -36.51, -40.12, -36, -38, -39.3, -35.15, -46, -32, -48.86, -29.15, -51, -23,
+                    -48, -21, -54.65, -16.41, -58, -12, -57.33, -10.22, -54, -8, -55.2, -5.1,
+                    -56, 3, -54.62, 1.32, -50, 0, -49.46, 8.04, -47, 14, -47.93, 16.15,
+                    -52, 20, -47.87, 25, -43, 28, -44.53, 30.68, -44, 33, -37.63, 34.67,
+                    -35, 37, -32.53, 41.76, -28, 46
+                ])
             },
-            Layer(.light, .eastLeader, width: 2.85, alpha: 0.33) { p in
-                p.start(34, -47)
-                p.line(38.576, -46.467)
-                p.line(47, -40)
-                p.line(44, -35)
-                p.line(48.326, -30.982)
-                p.line(58, -29)
-                p.line(57.654, -24.596)
-                p.line(53, -22)
-                p.line(57.752, -16.961)
-                p.line(64, -15)
-                p.line(62.206, -7.558)
-                p.line(58, -4)
-                p.line(58.129, -0.649)
-                p.line(64, 2)
-                p.line(61.917, 6.487)
-                p.line(55, 11)
-                p.line(56.451, 16.541)
-                p.line(62, 21)
-                p.line(57.077, 23.782)
-                p.line(52, 22)
-                p.line(49.147, 28.186)
-                p.line(50, 33)
-                p.line(46.677, 35.808)
-                p.line(37, 36)
-                p.line(36.893, 40.127)
-                p.line(42, 44)
-                p.line(35.467, 47.823)
-                p.line(26, 49)
-                p.line(22.093, 53.411)
-                p.line(22, 59)
-                p.line(11.327, 58.235)
-                p.line(5, 54)
+            Layer(.cyan, .hazeDawn, width: 4.8, alpha: 0.31) { p in
+                p.contour([
+                    12, -53, 9.18, -52.53, 1, -55, -2.41, -54.09, -8, -51, -10.29, -51.25,
+                    -14, -55, -20.1, -52.96, -25, -50, -23, -47, -32.35, -44, -39, -43,
+                    -36.51, -40.12, -36, -38, -39.3, -35.15, -46, -32, -48.86, -29.15, -51, -23,
+                    -48, -21, -54.65, -16.41, -58, -12, -57.33, -10.22, -54, -8, -55.2, -5.1,
+                    -56, 3, -54.62, 1.32, -50, 0, -49.46, 8.04, -47, 14, -47.93, 16.15,
+                    -52, 20, -47.87, 25, -43, 28, -44.53, 30.68, -44, 33, -37.63, 34.67,
+                    -35, 37, -32.53, 41.76, -28, 46
+                ])
             },
-            Layer(.white, .eastLeader, width: 1.3) { p in
-                p.start(34, -47)
-                p.line(38.576, -46.467)
-                p.line(47, -40)
-                p.line(44, -35)
-                p.line(48.326, -30.982)
-                p.line(58, -29)
-                p.line(57.654, -24.596)
-                p.line(53, -22)
-                p.line(57.752, -16.961)
-                p.line(64, -15)
-                p.line(62.206, -7.558)
-                p.line(58, -4)
-                p.line(58.129, -0.649)
-                p.line(64, 2)
-                p.line(61.917, 6.487)
-                p.line(55, 11)
-                p.line(56.451, 16.541)
-                p.line(62, 21)
-                p.line(57.077, 23.782)
-                p.line(52, 22)
-                p.line(49.147, 28.186)
-                p.line(50, 33)
-                p.line(46.677, 35.808)
-                p.line(37, 36)
-                p.line(36.893, 40.127)
-                p.line(42, 44)
-                p.line(35.467, 47.823)
-                p.line(26, 49)
-                p.line(22.093, 53.411)
-                p.line(22, 59)
-                p.line(11.327, 58.235)
-                p.line(5, 54)
+            Layer(.cyan, .sparkDawn, alpha: 0.82) { p in
+                p.contour([
+                    12, -53, 9.05, -51.77, 0.91, -54.31, -2.02, -53.21, -7.68, -50.11, -11.35, -49.66,
+                    -14.31, -53.2, -19.46, -51.54, -23.72, -49.38, -22.06, -45.85, -31.96, -42.41, -37.42, -41.31,
+                    -34.5, -41.33, -33.41, -36.55, -38.04, -33.05, -44.44, -29.52, -47.28, -28.27, -48.75, -23.24,
+                    -46.09, -19.94, -53.17, -14.76, -55.1, -10.75, -55.42, -12.12, -52.25, -8.73, -53.09, -4.72,
+                    -53.96, 2.82, -55.86, -1.15, -48.07, -1.48, -47.61, 7.64, -45.48, 13.71, -46.45, 17.38,
+                    -50.32, 19.99, -46.66, 23.64, -41.52, 27.13, -42.75, 31.04, -43.17, 31.56, -37.14, 33.56,
+                    -34.32, 36.51, -32.13, 41.45, -28, 46, -28, 46, -32.93, 42.07, -35.68, 37.49,
+                    -38.13, 35.78, -44.83, 34.44, -46.3, 30.33, -44.48, 28.87, -49.08, 26.36, -53.68, 20.01,
+                    -49.41, 14.91, -48.52, 14.29, -51.32, 8.43, -51.93, 1.48, -53.38, 3.8, -58.04, 3.18,
+                    -57.31, -5.49, -55.75, -7.27, -59.23, -8.31, -60.9, -13.25, -56.14, -18.07, -49.91, -22.06,
+                    -53.25, -22.76, -50.45, -30.03, -47.56, -34.48, -40.56, -37.25, -38.59, -39.45, -38.51, -38.92,
+                    -40.58, -44.69, -32.75, -45.58, -23.94, -48.15, -26.28, -50.62, -20.75, -54.38, -13.69, -56.8,
+                    -9.24, -52.84, -8.32, -51.89, -2.8, -54.96, 1.09, -55.69, 9.32, -53.29, 12, -53
+                ])
+                p.closeSubpath()
             },
-            Layer(.light, .eastFork, width: 1.02, alpha: 0.96) { p in
-                p.start(53, -22)
-                p.line(50.294, -21.84)
-                p.line(45, -25)
-                p.line(43, -20)
-                p.start(58, -4)
-                p.line(56.193, -6.872)
-                p.line(51, -9)
-                p.line(51.537, -5.515)
-                p.line(49, -2)
-                p.start(55, 11)
-                p.line(49.918, 12.055)
-                p.line(46, 15)
-                p.line(46, 21)
-                p.start(64, 2)
-                p.line(65.864, 5.948)
-                p.line(65, 9)
-                p.line(61, 12)
-                p.start(52, 22)
-                p.line(53.349, 25.139)
-                p.line(60, 29)
-                p.line(58.223, 32.333)
-                p.line(53, 36)
-                p.start(42, 44)
-                p.line(41.643, 47.434)
-                p.line(44, 51)
-                p.line(39.397, 54.429)
-                p.line(34, 55)
-                p.start(26, 49)
-                p.line(20.416, 46.176)
-                p.line(16, 46)
-                p.line(13, 51)
+            Layer(.ion) { p in
+                p.contour([
+                    12, -53, 9.13, -52.2, 0.96, -54.7, -2.24, -53.71, -7.86, -50.62, -10.75, -50.56,
+                    -14.14, -54.22, -19.82, -52.34, -24.44, -49.73, -22.59, -46.5, -32.18, -43.31, -38.32, -42.27,
+                    -35.64, -40.64, -34.88, -37.37, -38.75, -34.24, -45.33, -30.92, -48.18, -28.77, -50.02, -23.1,
+                    -47.17, -20.54, -54.01, -15.7, -56.74, -11.46, -56.5, -11.04, -53.24, -8.31, -54.29, -4.94,
+                    -55.12, 2.92, -55.16, 0.25, -49.16, -0.64, -48.66, 7.86, -46.34, 13.88, -47.28, 16.68,
+                    -51.27, 20, -47.35, 24.41, -42.36, 27.62, -43.76, 30.84, -43.64, 32.37, -37.42, 34.19,
+                    -34.71, 36.79, -32.36, 41.63, -28, 46, -28, 46, -32.7, 41.9, -35.29, 37.21,
+                    -37.85, 35.15, -44.36, 33.63, -45.29, 30.53, -43.64, 28.38, -48.4, 25.59, -52.73, 20,
+                    -48.57, 15.61, -47.66, 14.12, -50.27, 8.21, -50.84, 0.64, -54.09, 2.39, -56.88, 3.08,
+                    -56.12, -5.27, -54.76, -7.69, -58.15, -9.39, -59.26, -12.54, -55.3, -17.13, -48.83, -21.46,
+                    -51.98, -22.9, -49.55, -29.53, -46.67, -33.08, -39.84, -36.06, -37.12, -38.63, -37.38, -39.6,
+                    -39.68, -43.73, -32.52, -44.68, -23.41, -47.5, -25.56, -50.27, -20.38, -53.58, -13.86, -55.78,
+                    -9.84, -51.94, -8.14, -51.38, -2.58, -54.47, 1.04, -55.3, 9.24, -52.86, 12, -53
+                ])
+                p.closeSubpath()
+            },
+            Layer(.amethyst, .sparkDawn, alpha: 0.84) { p in
+                p.contour([
+                    -24.49, -45.76, -26.34, -48.99, -29.01, -58.5, -29.63, -57.97, -33.03, -57.34, -35.01, -59.22,
+                    -35, -64, -35, -64, -34.15, -59.51, -32.97, -58.66, -30.12, -60.4, -26.99, -59.5,
+                    -23.84, -50.03, -21.51, -48.24
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -46.04, -29.88, -50.28, -30.71, -56.94, -29.05, -55.02, -25.75, -59.17, -24.32, -63, -21,
+                    -63, -21, -59.62, -24.95, -56.98, -26.25, -59.06, -30.95, -50.74, -33.46, -45.96, -34.12
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -56.8, -10.62, -60.29, -7.91, -63.64, -4.1, -59.98, -2.36, -62.65, 1.61, -65, 8,
+                    -65, 8, -63.55, 1.25, -62.02, -1.64, -66.36, -3.9, -62.72, -10.03, -59.2, -13.38
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -45.86, 12.39, -43.52, 15.41, -41.11, 20.97, -44, 25, -44, 25, -42.89, 21.03,
+                    -45.01, 16.47, -48.14, 15.61
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -43.11, 34.06, -46.22, 36.9, -51.14, 37.25, -49.32, 37.04, -48.67, 40.29, -53, 41,
+                    -53, 41, -49.33, 39.71, -50.4, 37.85, -52.86, 34.75, -47.39, 33.8, -44.89, 31.94
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -14.78, -56.62, -8.55, -59.67, -5.42, -61.85, -3.03, -61.2, 1.79, -60.63, 5.27, -63.54,
+                    10, -65, 10, -65, 5.69, -62.87, 2.21, -59.37, -3.3, -59.33, -4.58, -60.15,
+                    -6.5, -56.6, -13.22, -53.38
+                ])
+                p.closeSubpath()
+            },
+            Layer(.cyan, .sparkDawn, alpha: 0.89) { p in
+                p.contour([
+                    -23.95, -46.21, -25.89, -49.18, -28.64, -58.68, -29.72, -58.41, -33.02, -57.58, -34.85, -59.28,
+                    -35, -64, -35, -64, -34.3, -59.46, -32.98, -58.42, -30.03, -59.96, -27.36, -59.32,
+                    -24.3, -49.84, -22.05, -47.79
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -46.03, -30.65, -50.36, -31.21, -57.33, -29.39, -55.38, -25.84, -59.25, -24.44, -63, -21,
+                    -63, -21, -59.53, -24.84, -56.62, -26.16, -58.67, -30.61, -50.65, -32.96, -45.97, -33.35
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -57.24, -11.12, -60.73, -8.29, -64.14, -4.06, -60.35, -2.23, -62.81, 1.54, -65, 8,
+                    -65, 8, -63.39, 1.31, -61.65, -1.77, -65.86, -3.94, -62.28, -9.65, -58.76, -12.88
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -46.27, 12.98, -43.79, 15.6, -41.43, 20.98, -44, 25, -44, 25, -42.57, 21.02,
+                    -44.74, 16.28, -47.73, 15.02
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -43.43, 33.68, -46.43, 36.34, -51.45, 36.8, -49.52, 37.18, -48.79, 40.18, -53, 41,
+                    -53, 41, -49.21, 39.82, -50.21, 37.7, -52.55, 35.2, -47.17, 34.37, -44.57, 32.32
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -14.5, -56.03, -8.17, -59.11, -5.27, -61.54, -3.08, -60.86, 1.86, -60.4, 5.35, -63.42,
+                    10, -65, 10, -65, 5.62, -62.99, 2.14, -59.6, -3.25, -59.67, -4.73, -60.46,
+                    -6.87, -57.16, -13.5, -53.97
+                ])
+                p.closeSubpath()
+            },
+            Layer(.cyan, .arcDawn, width: 3.3, alpha: 0.69) { p in
+                p.contour([
+                    12, -53, 9.18, -52.53, 1, -55, -2.41, -54.09, -8, -51, -10.29, -51.25,
+                    -14, -55, -20.1, -52.96, -25, -50, -23, -47, -32.35, -44, -39, -43,
+                    -36.51, -40.12, -36, -38, -39.3, -35.15, -46, -32, -48.86, -29.15, -51, -23,
+                    -48, -21, -54.65, -16.41, -58, -12, -57.33, -10.22, -54, -8, -55.2, -5.1,
+                    -56, 3, -54.62, 1.32, -50, 0, -49.46, 8.04, -47, 14, -47.93, 16.15,
+                    -52, 20, -47.87, 25, -43, 28, -44.53, 30.68, -44, 33, -37.63, 34.67,
+                    -35, 37, -32.53, 41.76, -28, 46
+                ])
+            },
+            Layer(.white, .arcDawn, width: 1.58) { p in
+                p.contour([
+                    12, -53, 9.18, -52.53, 1, -55, -2.41, -54.09, -8, -51, -10.29, -51.25,
+                    -14, -55, -20.1, -52.96, -25, -50, -23, -47, -32.35, -44, -39, -43,
+                    -36.51, -40.12, -36, -38, -39.3, -35.15, -46, -32, -48.86, -29.15, -51, -23,
+                    -48, -21, -54.65, -16.41, -58, -12, -57.33, -10.22, -54, -8, -55.2, -5.1,
+                    -56, 3, -54.62, 1.32, -50, 0, -49.46, 8.04, -47, 14, -47.93, 16.15,
+                    -52, 20, -47.87, 25, -43, 28, -44.53, 30.68, -44, 33, -37.63, 34.67,
+                    -35, 37, -32.53, 41.76, -28, 46
+                ])
+            },
+            Layer(.white, .veinDawn) { p in
+                p.contour([
+                    -23.9, -46.25, -25.85, -49.19, -28.61, -58.7, -29.73, -58.45, -33.02, -57.6, -34.84, -59.28,
+                    -35, -64, -35, -64, -34.32, -59.46, -32.98, -58.4, -30.02, -59.92, -27.39, -59.3,
+                    -24.33, -49.83, -22.1, -47.75
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -46.02, -30.71, -50.37, -31.25, -57.36, -29.42, -55.41, -25.85, -59.26, -24.45, -63, -21,
+                    -63, -21, -59.53, -24.83, -56.59, -26.15, -58.64, -30.58, -50.65, -32.92, -45.98, -33.29
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -57.27, -11.16, -60.77, -8.33, -64.18, -4.06, -60.38, -2.22, -62.83, 1.54, -65, 8,
+                    -65, 8, -63.38, 1.32, -61.62, -1.78, -65.82, -3.94, -62.24, -9.62, -58.73, -12.84
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -46.31, 13.02, -43.81, 15.61, -41.46, 20.98, -44, 25, -44, 25, -42.54, 21.02,
+                    -44.72, 16.26, -47.69, 14.98
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -43.46, 33.65, -46.45, 36.29, -51.48, 36.76, -49.54, 37.2, -48.8, 40.18, -53, 41,
+                    -53, 41, -49.2, 39.82, -50.19, 37.69, -52.52, 35.24, -47.16, 34.41, -44.54, 32.35
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -14.48, -55.98, -8.14, -59.06, -5.25, -61.52, -3.08, -60.84, 1.87, -60.38, 5.35, -63.41,
+                    10, -65, 10, -65, 5.61, -63, 2.13, -59.62, -3.25, -59.7, -4.75, -60.48,
+                    -6.9, -57.2, -13.52, -54.02
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -60.57, -2.45, -58.46, -0.54, -56.43, 7.01, -58.98, 10.43, -62, 17, -62, 17,
+                    -59.54, 10.15, -57.57, 6.99, -59.86, 0.08, -61.43, -1.55
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -45.32, -32.47, -43.69, -29.93, -38.92, -27.3, -35, -27, -35, -27, -39.08, -26.7,
+                    -44.57, -28.7, -46.68, -31.53
+                ])
+                p.closeSubpath()
+                p.start(-33.55, -58.47)
+                p.line(-31.53, -60.58)
+                p.line(-27, -62)
+                p.line(-27, -62)
+                p.line(-30.88, -59.61)
+                p.line(-32.45, -57.53)
+                p.closeSubpath()
+                p.contour([
+                    -51.47, -22.55, -56.67, -28.13, -61.02, -30.69, -64, -29, -64, -29, -60.98, -31.31,
+                    -55.94, -29.03, -50.53, -23.45
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -6.17, -50.43, -7.79, -48.81, -8.69, -44.8, -12.45, -42.42, -17, -42, -17, -42,
+                    -12.63, -42.89, -9.31, -45.2, -8.96, -49.2, -7.83, -51.57
+                ])
+                p.closeSubpath()
+            },
+            Layer(.aquaHaze, .hazeDawn, alpha: 0.83) { p in
+                p.disc(-51, -23, 13, 16)
+            },
+            Layer(.white, .veinDawn) { p in
+                p.start(-51, -30.1)
+                p.quad(-50.29, -23.85, -45.6, -23)
+                p.quad(-50.29, -22.15, -51, -15.9)
+                p.quad(-51.71, -22.15, -56.4, -23)
+                p.quad(-51.71, -23.85, -51, -30.1)
+                p.closeSubpath()
+            },
+            Layer(.blueFire, .hazeDusk, width: 7.5, alpha: 0.23) { p in
+                p.contour([
+                    -17, 51, -14.17, 51.34, -7, 56, -4.57, 55.04, -1, 52, 2.15, 51.83,
+                    9, 55, 14.14, 52.38, 18, 49, 21.3, 50.23, 23, 52, 32.94, 45.01,
+                    39, 42, 37.08, 41.49, 35, 39, 40.49, 36.93, 48, 31, 46, 27,
+                    52.22, 19.85, 55, 14, 51, 15, 53.26, 11.62, 56, 3, 55.46, 0.99,
+                    52, -3, 52.37, -6.02, 56, -12, 51.27, -12.01, 48, -10, 47.63, -13.22,
+                    49, -21, 45.09, -23.53, 41, -24, 41.97, -27.45, 41, -30, 32.45, -35.09,
+                    29, -39, 29.97, -41.31, 29, -44, 23.57, -47.8, 18, -49
+                ])
+            },
+            Layer(.cyan, .hazeDusk, width: 4.8, alpha: 0.31) { p in
+                p.contour([
+                    -17, 51, -14.17, 51.34, -7, 56, -4.57, 55.04, -1, 52, 2.15, 51.83,
+                    9, 55, 14.14, 52.38, 18, 49, 21.3, 50.23, 23, 52, 32.94, 45.01,
+                    39, 42, 37.08, 41.49, 35, 39, 40.49, 36.93, 48, 31, 46, 27,
+                    52.22, 19.85, 55, 14, 51, 15, 53.26, 11.62, 56, 3, 55.46, 0.99,
+                    52, -3, 52.37, -6.02, 56, -12, 51.27, -12.01, 48, -10, 47.63, -13.22,
+                    49, -21, 45.09, -23.53, 41, -24, 41.97, -27.45, 41, -30, 32.45, -35.09,
+                    29, -39, 29.97, -41.31, 29, -44, 23.57, -47.8, 18, -49
+                ])
+            },
+            Layer(.cyan, .sparkDusk, alpha: 0.82) { p in
+                p.contour([
+                    -17, 51, -13.98, 50.96, -6.6, 54.96, -5.25, 54.03, -1.49, 50.98, 2.46, 50.79,
+                    9.05, 53.82, 13.39, 51.26, 17.44, 47.13, 22.35, 48.49, 21.93, 49.6, 31.78, 43.14,
+                    37.26, 39.96, 36.07, 42.84, 33.29, 37.72, 39.39, 35.15, 46.11, 29.95, 43.09, 25.9,
+                    50, 18.31, 53.13, 14.47, 49.21, 16.31, 51.28, 10.8, 53.11, 2.4, 53.25, 2.46,
+                    50.07, -2.15, 50.76, -6.74, 53.78, -11.59, 51.76, -10.05, 47.28, -7.84, 45.39, -13.42,
+                    46.58, -20.4, 44.22, -21.21, 39.44, -22.75, 40.35, -27.45, 40.17, -28.96, 31.75, -34.15,
+                    27.55, -38.43, 29.19, -41.31, 28.26, -43.27, 23.37, -47.36, 18, -49, 18, -49,
+                    23.77, -48.24, 29.74, -44.73, 30.76, -41.31, 30.45, -39.57, 33.15, -36.02, 41.83, -31.04,
+                    43.59, -27.45, 42.56, -25.25, 45.96, -25.85, 51.42, -21.6, 49.86, -13.02, 48.72, -12.16,
+                    50.77, -13.97, 58.22, -12.41, 53.98, -5.31, 53.93, -3.85, 57.66, -0.48, 58.89, 3.6,
+                    55.24, 12.45, 52.79, 13.69, 56.87, 13.53, 54.44, 21.38, 48.91, 28.1, 49.89, 32.05,
+                    41.59, 38.72, 36.71, 40.28, 38.09, 40.15, 40.74, 44.04, 34.11, 46.88, 24.07, 54.4,
+                    20.26, 51.97, 18.56, 50.87, 14.88, 53.5, 8.95, 56.18, 1.83, 52.88, -0.51, 53.02,
+                    -3.9, 56.06, -7.4, 57.04, -14.35, 51.71, -17, 51
+                ])
+                p.closeSubpath()
+            },
+            Layer(.ion) { p in
+                p.contour([
+                    -17, 51, -14.09, 51.18, -6.83, 55.55, -4.87, 54.6, -1.21, 51.56, 2.28, 51.38,
+                    9.02, 54.49, 13.82, 51.89, 17.76, 48.19, 21.76, 49.48, 22.53, 50.96, 32.44, 44.2,
+                    38.25, 41.12, 36.64, 42.08, 34.26, 38.44, 40.02, 36.16, 47.18, 30.55, 44.74, 26.52,
+                    51.26, 19.18, 54.19, 14.2, 50.23, 15.57, 52.4, 11.26, 54.75, 2.74, 54.5, 1.62,
+                    51.16, -2.63, 51.68, -6.33, 55.04, -11.82, 51.48, -11.16, 47.69, -9.06, 46.66, -13.31,
+                    47.95, -20.74, 44.72, -22.53, 40.32, -23.46, 41.27, -27.45, 40.64, -29.55, 32.15, -34.68,
+                    28.37, -38.75, 29.63, -41.31, 28.68, -43.69, 23.49, -47.61, 18, -49, 18, -49,
+                    23.66, -47.99, 29.32, -44.31, 30.31, -41.31, 29.63, -39.25, 32.75, -35.49, 41.36, -30.45,
+                    42.67, -27.45, 41.68, -24.54, 45.47, -24.53, 50.05, -21.26, 48.6, -13.13, 48.31, -10.94,
+                    51.05, -12.86, 56.96, -12.18, 53.07, -5.71, 52.84, -3.37, 56.41, 0.35, 57.25, 3.26,
+                    54.12, 11.98, 51.77, 14.43, 55.81, 13.8, 53.18, 20.51, 47.26, 27.48, 48.82, 31.45,
+                    40.97, 37.71, 35.74, 39.56, 37.51, 40.91, 39.75, 42.88, 33.45, 45.82, 23.47, 53.04,
+                    20.85, 50.98, 18.24, 49.81, 14.46, 52.86, 8.98, 55.51, 2.01, 52.29, -0.79, 52.44,
+                    -4.28, 55.48, -7.17, 56.45, -14.25, 51.5, -17, 51
+                ])
+                p.closeSubpath()
+            },
+            Layer(.amethyst, .sparkDusk, alpha: 0.84) { p in
+                p.contour([
+                    0.68, 52.97, -1.62, 55.66, -9.15, 60.74, -7.76, 59.68, -3.68, 60.42, -4.06, 63.21,
+                    -8, 65, -8, 65, -4.71, 62.57, -4.32, 61.58, -8.17, 62.12, -10.85, 59.26,
+                    -3.42, 53.63, -2.68, 51.03
+                ])
+                p.closeSubpath()
+                p.contour([
+                    23.92, 50.62, 26.83, 53, 33.53, 55.57, 31, 60, 31, 60, 32.47, 56.43,
+                    25.84, 55.45, 22.08, 53.38
+                ])
+                p.closeSubpath()
+                p.contour([
+                    47.27, 29.66, 51.95, 27.63, 58.35, 27.17, 56.22, 24.99, 58.92, 24.6, 64, 23,
+                    64, 23, 59.15, 25.38, 57.78, 25.01, 59.65, 28.83, 52.53, 29.78, 48.73, 32.34
+                ])
+                p.closeSubpath()
+                p.contour([
+                    54.37, 1.68, 58.95, -3.08, 64.1, -5.74, 64.25, -7.49, 63, -11, 63, -11,
+                    65.07, -7.77, 65.9, -4.26, 61.03, -0.75, 57.63, 4.32
+                ])
+                p.closeSubpath()
+                p.contour([
+                    47.22, -21.78, 50.03, -26.24, 53.42, -30.2, 57.03, -29.55, 56.14, -33.46, 57, -37,
+                    57, -37, 56.93, -33.56, 58.97, -28.45, 54.58, -27.8, 52.02, -25, 50.78, -20.22
+                ])
+                p.closeSubpath()
+                p.contour([
+                    27.3, -37.54, 25.18, -41.16, 22.45, -51.85, 24.85, -53.97, 26.33, -56.83, 24.22, -57.4,
+                    20, -62, 20, -62, 24.68, -58.03, 27.67, -57.17, 26.16, -53.19, 25.55, -52.15,
+                    28.11, -42.29, 30.7, -40.46
+                ])
+                p.closeSubpath()
+            },
+            Layer(.cyan, .sparkDusk, alpha: 0.89) { p in
+                p.contour([
+                    0.07, 52.62, -1.95, 55.29, -9.46, 60.47, -7.84, 60.12, -3.79, 60.63, -4.18, 63.09,
+                    -8, 65, -8, 65, -4.59, 62.68, -4.21, 61.37, -8.1, 61.67, -10.54, 59.53,
+                    -3.09, 54, -2.07, 51.38
+                ])
+                p.closeSubpath()
+                p.contour([
+                    23.59, 51.12, 26.65, 53.44, 33.34, 55.73, 31, 60, 31, 60, 32.66, 56.27,
+                    26.02, 55.01, 22.41, 52.88
+                ])
+                p.closeSubpath()
+                p.contour([
+                    47.54, 30.15, 52.05, 28.02, 58.59, 27.47, 56.5, 24.99, 58.96, 24.74, 64, 23,
+                    64, 23, 59.11, 25.24, 57.5, 25.01, 59.41, 28.53, 52.43, 29.39, 48.46, 31.85
+                ])
+                p.closeSubpath()
+                p.contour([
+                    54.96, 2.16, 59.33, -2.66, 64.43, -5.47, 64.4, -7.54, 63, -11, 63, -11,
+                    64.92, -7.72, 65.57, -4.53, 60.65, -1.17, 57.04, 3.84
+                ])
+                p.closeSubpath()
+                p.contour([
+                    47.87, -21.5, 50.39, -26.02, 53.63, -29.76, 57.38, -29.35, 56.29, -33.48, 57, -37,
+                    57, -37, 56.79, -33.54, 58.62, -28.65, 54.37, -28.24, 51.66, -25.22, 50.13, -20.5
+                ])
+                p.closeSubpath()
+                p.contour([
+                    27.92, -38.07, 25.72, -41.37, 23.01, -51.91, 25.09, -53.83, 26.57, -56.89, 24.3, -57.51,
+                    20, -62, 20, -62, 24.59, -57.92, 27.43, -57.11, 25.92, -53.33, 24.99, -52.09,
+                    27.58, -42.08, 30.08, -39.93
+                ])
+                p.closeSubpath()
+            },
+            Layer(.cyan, .arcDusk, width: 3.3, alpha: 0.69) { p in
+                p.contour([
+                    -17, 51, -14.17, 51.34, -7, 56, -4.57, 55.04, -1, 52, 2.15, 51.83,
+                    9, 55, 14.14, 52.38, 18, 49, 21.3, 50.23, 23, 52, 32.94, 45.01,
+                    39, 42, 37.08, 41.49, 35, 39, 40.49, 36.93, 48, 31, 46, 27,
+                    52.22, 19.85, 55, 14, 51, 15, 53.26, 11.62, 56, 3, 55.46, 0.99,
+                    52, -3, 52.37, -6.02, 56, -12, 51.27, -12.01, 48, -10, 47.63, -13.22,
+                    49, -21, 45.09, -23.53, 41, -24, 41.97, -27.45, 41, -30, 32.45, -35.09,
+                    29, -39, 29.97, -41.31, 29, -44, 23.57, -47.8, 18, -49
+                ])
+            },
+            Layer(.white, .arcDusk, width: 1.58) { p in
+                p.contour([
+                    -17, 51, -14.17, 51.34, -7, 56, -4.57, 55.04, -1, 52, 2.15, 51.83,
+                    9, 55, 14.14, 52.38, 18, 49, 21.3, 50.23, 23, 52, 32.94, 45.01,
+                    39, 42, 37.08, 41.49, 35, 39, 40.49, 36.93, 48, 31, 46, 27,
+                    52.22, 19.85, 55, 14, 51, 15, 53.26, 11.62, 56, 3, 55.46, 0.99,
+                    52, -3, 52.37, -6.02, 56, -12, 51.27, -12.01, 48, -10, 47.63, -13.22,
+                    49, -21, 45.09, -23.53, 41, -24, 41.97, -27.45, 41, -30, 32.45, -35.09,
+                    29, -39, 29.97, -41.31, 29, -44, 23.57, -47.8, 18, -49
+                ])
+            },
+            Layer(.white, .veinDusk) { p in
+                p.contour([
+                    0.02, 52.59, -1.97, 55.26, -9.49, 60.45, -7.84, 60.16, -3.8, 60.65, -4.19, 63.08,
+                    -8, 65, -8, 65, -4.58, 62.69, -4.2, 61.35, -8.09, 61.64, -10.51, 59.55,
+                    -3.07, 54.03, -2.02, 51.41
+                ])
+                p.closeSubpath()
+                p.contour([
+                    23.56, 51.16, 26.63, 53.48, 33.32, 55.74, 31, 60, 31, 60, 32.68, 56.26,
+                    26.04, 54.97, 22.44, 52.84
+                ])
+                p.closeSubpath()
+                p.contour([
+                    47.56, 30.19, 52.06, 28.05, 58.61, 27.5, 56.53, 24.99, 58.97, 24.75, 64, 23,
+                    64, 23, 59.1, 25.22, 57.47, 25.01, 59.39, 28.5, 52.42, 29.36, 48.44, 31.81
+                ])
+                p.closeSubpath()
+                p.contour([
+                    55.01, 2.2, 59.36, -2.62, 64.45, -5.45, 64.41, -7.55, 63, -11, 63, -11,
+                    64.91, -7.71, 65.55, -4.55, 60.62, -1.21, 56.99, 3.8
+                ])
+                p.closeSubpath()
+                p.contour([
+                    47.92, -21.47, 50.42, -26, 53.65, -29.73, 57.41, -29.33, 56.3, -33.48, 57, -37,
+                    57, -37, 56.78, -33.54, 58.59, -28.67, 54.35, -28.27, 51.63, -25.24, 50.08, -20.53
+                ])
+                p.closeSubpath()
+                p.contour([
+                    27.97, -38.11, 25.76, -41.38, 23.06, -51.91, 25.11, -53.82, 26.59, -56.9, 24.31, -57.52,
+                    20, -62, 20, -62, 24.59, -57.91, 27.41, -57.1, 25.9, -53.34, 24.94, -52.09,
+                    27.54, -42.07, 30.03, -39.89
+                ])
+                p.closeSubpath()
+                p.contour([
+                    62.61, -10.51, 60.69, -12, 59.43, -18.04, 61.6, -19.62, 64, -23, 64, -23,
+                    62.09, -19.23, 60.57, -17.96, 62.1, -12.6, 63.39, -11.49
+                ])
+                p.closeSubpath()
+                p.start(57.57, -29.7)
+                p.line(59.49, -30.54)
+                p.line(61, -34)
+                p.line(61, -34)
+                p.line(60.53, -29.92)
+                p.line(58.43, -28.3)
+                p.closeSubpath()
+                p.contour([
+                    59.64, 28.43, 57.75, 31.22, 56.54, 34.86, 58.43, 35.7, 60, 38, 60, 38,
+                    58.17, 36.04, 55.46, 35.14, 56.31, 30.6, 58.36, 27.57
+                ])
+                p.closeSubpath()
+                p.contour([
+                    17.17, 48.82, 17.93, 45.98, 17.51, 41.76, 20.71, 41.19, 25, 39, 25, 39,
+                    20.98, 41.84, 18.49, 42.24, 19.36, 45.98, 18.83, 49.18
+                ])
+                p.closeSubpath()
+                p.contour([
+                    35.79, 38.57, 37.42, 42.02, 39.25, 51, 37, 54, 37, 54, 38.75, 51,
+                    36.14, 42.45, 34.21, 39.43
+                ])
+                p.closeSubpath()
+                p.contour([
+                    -10.18, 60.88, -14.67, 59.58, -17.97, 57.54, -22.18, 59.91, -26, 60, -26, 60,
+                    -22.43, 59.23, -18.03, 56.46, -14.31, 58.61, -9.82, 59.12
+                ])
+                p.closeSubpath()
+            },
+            Layer(.aquaHaze, .hazeDusk, alpha: 0.83) { p in
+                p.disc(48, 31, 13, 16)
+            },
+            Layer(.white, .veinDusk) { p in
+                p.start(48, 23.9)
+                p.quad(48.71, 30.15, 53.4, 31)
+                p.quad(48.71, 31.85, 48, 38.1)
+                p.quad(47.29, 31.85, 42.6, 31)
+                p.quad(47.29, 30.15, 48, 23.9)
+                p.closeSubpath()
+            },
+            Layer(.light, .flickerA, alpha: 0.95) { p in
+                p.start(-19, -61.4)
+                p.quad(-18.76, -59.29, -17.18, -59)
+                p.quad(-18.76, -58.71, -19, -56.6)
+                p.quad(-19.24, -58.71, -20.82, -59)
+                p.quad(-19.24, -59.29, -19, -61.4)
+                p.closeSubpath()
+                p.disc(-39, -49, 1.3, 1.3)
+                p.start(-58, 11)
+                p.quad(-57.8, 12.76, -56.48, 13)
+                p.quad(-57.8, 13.24, -58, 15)
+                p.quad(-58.2, 13.24, -59.52, 13)
+                p.quad(-58.2, 12.76, -58, 11)
+                p.closeSubpath()
+                p.disc(-35, 45, 1.2, 1.2)
+                p.start(18, 54)
+                p.quad(18.3, 56.64, 20.28, 57)
+                p.quad(18.3, 57.36, 18, 60)
+                p.quad(17.7, 57.36, 15.72, 57)
+                p.quad(17.7, 56.64, 18, 54)
+                p.closeSubpath()
+                p.disc(42, 39, 1.35, 1.35)
+                p.start(59, -20.4)
+                p.quad(59.24, -18.29, 60.82, -18)
+                p.quad(59.24, -17.71, 59, -15.6)
+                p.quad(58.76, -17.71, 57.18, -18)
+                p.quad(58.76, -18.29, 59, -20.4)
+                p.closeSubpath()
+                p.disc(14, -54, 1.4, 1.4)
+            },
+            Layer(.light, .flotsam, alpha: 0.95) { p in
+                p.disc(-54, 19, 1.35, 1.35)
+                p.disc(-43, -20, 1.1, 1.1)
+                p.disc(-15, 53, 1, 1)
+                p.disc(60, 6, 1.5, 1.5)
+                p.disc(34, 48, 0.81, 0.81)
             }
         ],
         tag: [
             Layer(.ink) { p in
-                p.start(6, 20)
-                p.line(14, 10)
-                p.line(60, 6)
-                p.line(112, 9)
-                p.line(139, 6)
-                p.line(194, 11)
-                p.line(188, 30)
-                p.line(182, 38)
-                p.line(133, 41)
-                p.line(81, 39)
-                p.line(32, 42)
-                p.line(3, 38)
+                p.start(3, 27)
+                p.cubic(10, 20, 14, 13, 30, 12)
+                p.quad(53, 4, 87, 8)
+                p.quad(100, 6, 111, 8)
+                p.cubic(135, 8, 146, 4, 168, 11)
+                p.quad(182, 11, 196, 19)
+                p.quad(187, 31, 176, 34)
+                p.quad(154, 43, 120, 39)
+                p.quad(102, 42, 80, 39)
+                p.quad(41, 45, 25, 35)
+                p.quad(10, 34, 3, 27)
                 p.closeSubpath()
             },
-            Layer(.light) { p in
-                p.start(25, 11)
-                p.line(10, 25)
-                p.line(17, 25)
-                p.line(12, 37)
-                p.line(27, 20)
-                p.line(19, 21)
+            Layer(.depth, alpha: 0.59) { p in
+                p.start(3, 27)
+                p.cubic(10, 20, 14, 13, 30, 12)
+                p.quad(53, 4, 87, 8)
+                p.quad(100, 6, 111, 8)
+                p.cubic(135, 8, 146, 4, 168, 11)
+                p.quad(182, 11, 196, 19)
+                p.quad(187, 31, 176, 34)
+                p.quad(154, 43, 120, 39)
+                p.quad(102, 42, 80, 39)
+                p.quad(41, 45, 25, 35)
+                p.quad(10, 34, 3, 27)
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1.45, alpha: 0.8) { p in
-                p.start(0, 36)
-                p.line(14, 16)
-                p.line(10, 16)
-                p.line(24, 4)
-                p.line(41, 9)
-                p.start(141, 9)
-                p.line(156, 2)
-                p.line(164, 8)
-                p.line(176, 4)
-                p.line(199, 15)
-                p.line(191, 21)
-                p.line(198, 26)
-                p.line(177, 43)
-                p.line(161, 39)
+            Layer(.sky, width: 1.58, alpha: 0.94) { p in
+                p.start(3, 27)
+                p.cubic(10, 20, 14, 13, 30, 12)
+                p.quad(53, 4, 87, 8)
+                p.quad(100, 6, 111, 8)
+                p.cubic(135, 8, 146, 4, 168, 11)
+                p.quad(182, 11, 196, 19)
+                p.quad(187, 31, 176, 34)
+                p.quad(154, 43, 120, 39)
+                p.quad(102, 42, 80, 39)
+                p.quad(41, 45, 25, 35)
+                p.quad(10, 34, 3, 27)
+                p.closeSubpath()
             },
-            Layer(.light, .flick, width: 1.2) { p in
-                p.start(13, 31)
-                p.line(5, 36)
-                p.line(14, 44)
-                p.line(32, 39)
-                p.start(182, 8)
-                p.line(189, 3)
-                p.line(197, 6)
-                p.start(156, 42)
-                p.line(146, 38)
-                p.line(133, 42)
+            Layer(.blueHaze, .hazeDawn, alpha: 0.95) { p in
+                p.disc(21, 21, 27, 22)
             },
-            Layer(.rim, .bolt, width: 5.4, alpha: 0.10079999999999999) { p in
-                p.start(19, 13)
-                p.line(6, 26)
-                p.line(16, 24)
-                p.line(9, 38)
-                p.line(18, 44)
-                p.line(35, 39)
-                p.line(62, 42)
-                p.line(76, 40)
-                p.line(104, 41)
-                p.line(131, 39)
-                p.line(152, 42)
-                p.line(176, 41)
-                p.line(197, 26)
-                p.line(192, 20)
-                p.line(199, 14)
-                p.line(177, 4)
-                p.line(162, 9)
+            Layer(.violetHaze, .hazeDusk, alpha: 0.98) { p in
+                p.disc(178, 26, 26, 22)
             },
-            Layer(.light, .bolt, width: 1.8, alpha: 0.42) { p in
-                p.start(19, 13)
-                p.line(6, 26)
-                p.line(16, 24)
-                p.line(9, 38)
-                p.line(18, 44)
-                p.line(35, 39)
-                p.line(62, 42)
-                p.line(76, 40)
-                p.line(104, 41)
-                p.line(131, 39)
-                p.line(152, 42)
-                p.line(176, 41)
-                p.line(197, 26)
-                p.line(192, 20)
-                p.line(199, 14)
-                p.line(177, 4)
-                p.line(162, 9)
+            Layer(.sky, .silkLift, alpha: 0.85) { p in
+                p.start(5, 30)
+                p.quad(2, 18, 23, 13)
+                p.cubic(11, 16, 18, 4, 36, 7)
+                p.quad(31, 9, 29, 13)
+                p.cubic(43, 7, 56, 13, 66, 5)
+                p.quad(57, 13, 45, 13)
+                p.cubic(27, 14, 38, 24, 26, 25)
+                p.quad(19, 25, 23, 19)
+                p.quad(4, 23, 12, 30)
+                p.quad(13, 34, 30, 34)
+                p.quad(15, 40, 5, 30)
+                p.closeSubpath()
+                p.start(195, 18)
+                p.quad(198, 30, 177, 35)
+                p.cubic(189, 32, 182, 44, 164, 41)
+                p.quad(169, 39, 171, 35)
+                p.cubic(157, 41, 144, 35, 134, 43)
+                p.quad(143, 35, 155, 35)
+                p.cubic(173, 34, 162, 24, 174, 23)
+                p.quad(181, 23, 177, 29)
+                p.quad(196, 25, 188, 18)
+                p.quad(187, 14, 170, 14)
+                p.quad(185, 8, 195, 18)
+                p.closeSubpath()
             },
-            Layer(.rim, .westLeader, width: 6.5, alpha: 0.135) { p in
-                p.start(97, 8)
-                p.line(90.575, 7.433)
-                p.line(76, 2)
-                p.line(70.901, 3.322)
-                p.line(64, 9)
-                p.line(60.313, 8.056)
-                p.line(58, 4)
-                p.line(49.332, 5.948)
-                p.line(42, 10)
-                p.line(33.102, 7.147)
-                p.line(28, 3)
-                p.line(25.421, 4.219)
-                p.line(24, 10)
-                p.line(20.111, 10.466)
-                p.line(14, 8)
-                p.line(8.39, 14.283)
-                p.line(4, 24)
-                p.line(7.546, 20.924)
-                p.line(12, 21)
-                p.line(5.612, 30.459)
-                p.line(3, 38)
-                p.line(6.134, 35.745)
-                p.line(15, 35)
-                p.line(12.374, 37.346)
-                p.line(12, 43)
-                p.line(22.359, 40.037)
-                p.line(36, 39)
-                p.line(42.572, 43.882)
-                p.line(50, 46)
-                p.line(57.616, 40.957)
-                p.line(64, 40)
+            Layer(.ion, .silkFall, width: 0.71, alpha: 0.97) { p in
+                p.start(3, 23)
+                p.cubic(7, 15, 21, 21, 22, 14)
+                p.quad(23, 11, 17, 14)
+                p.quad(23, 4, 39, 7)
+                p.quad(42, 7, 52, 5)
+                p.start(14, 32)
+                p.cubic(20, 39, 33, 33, 30, 27)
+                p.quad(27, 24, 26, 30)
+                p.start(31, 36)
+                p.quad(40, 40, 54, 37)
+                p.start(197, 25)
+                p.cubic(193, 33, 179, 27, 178, 34)
+                p.quad(177, 37, 183, 34)
+                p.quad(177, 44, 161, 41)
+                p.quad(158, 41, 148, 43)
+                p.start(186, 16)
+                p.cubic(180, 9, 167, 15, 170, 21)
+                p.quad(173, 24, 174, 18)
+                p.start(169, 12)
+                p.quad(160, 8, 146, 11)
             },
-            Layer(.light, .westLeader, width: 2.85, alpha: 0.33) { p in
-                p.start(97, 8)
-                p.line(90.575, 7.433)
-                p.line(76, 2)
-                p.line(70.901, 3.322)
-                p.line(64, 9)
-                p.line(60.313, 8.056)
-                p.line(58, 4)
-                p.line(49.332, 5.948)
-                p.line(42, 10)
-                p.line(33.102, 7.147)
-                p.line(28, 3)
-                p.line(25.421, 4.219)
-                p.line(24, 10)
-                p.line(20.111, 10.466)
-                p.line(14, 8)
-                p.line(8.39, 14.283)
-                p.line(4, 24)
-                p.line(7.546, 20.924)
-                p.line(12, 21)
-                p.line(5.612, 30.459)
-                p.line(3, 38)
-                p.line(6.134, 35.745)
-                p.line(15, 35)
-                p.line(12.374, 37.346)
-                p.line(12, 43)
-                p.line(22.359, 40.037)
-                p.line(36, 39)
-                p.line(42.572, 43.882)
-                p.line(50, 46)
-                p.line(57.616, 40.957)
-                p.line(64, 40)
+            Layer(.blueFire, .hazeDawn, width: 6.225, alpha: 0.23) { p in
+                p.contour([
+                    88, 8, 85.41, 8.47, 78, 6, 73.24, 6.89, 65, 10, 62.82, 10.1,
+                    59, 7, 51.92, 8.48, 46, 11, 42.7, 9.77, 41, 8, 32.98, 13.71,
+                    28, 16, 28.42, 13.13, 31, 9, 24.37, 11.83, 15, 19, 18.88, 21.19,
+                    22, 21, 16.29, 24.69, 5, 35, 9.06, 34.25, 19, 30, 18.9, 32.17,
+                    16, 36, 23.58, 34.88, 29, 32, 29.04, 33.68, 27, 37, 33.47, 37.46,
+                    39, 36, 44.31, 39.74, 49, 41, 59.42, 38.63, 65, 39
+                ])
             },
-            Layer(.white, .westLeader, width: 1.3) { p in
-                p.start(97, 8)
-                p.line(90.575, 7.433)
-                p.line(76, 2)
-                p.line(70.901, 3.322)
-                p.line(64, 9)
-                p.line(60.313, 8.056)
-                p.line(58, 4)
-                p.line(49.332, 5.948)
-                p.line(42, 10)
-                p.line(33.102, 7.147)
-                p.line(28, 3)
-                p.line(25.421, 4.219)
-                p.line(24, 10)
-                p.line(20.111, 10.466)
-                p.line(14, 8)
-                p.line(8.39, 14.283)
-                p.line(4, 24)
-                p.line(7.546, 20.924)
-                p.line(12, 21)
-                p.line(5.612, 30.459)
-                p.line(3, 38)
-                p.line(6.134, 35.745)
-                p.line(15, 35)
-                p.line(12.374, 37.346)
-                p.line(12, 43)
-                p.line(22.359, 40.037)
-                p.line(36, 39)
-                p.line(42.572, 43.882)
-                p.line(50, 46)
-                p.line(57.616, 40.957)
-                p.line(64, 40)
+            Layer(.cyan, .hazeDawn, width: 3.9839999999999995, alpha: 0.31) { p in
+                p.contour([
+                    88, 8, 85.41, 8.47, 78, 6, 73.24, 6.89, 65, 10, 62.82, 10.1,
+                    59, 7, 51.92, 8.48, 46, 11, 42.7, 9.77, 41, 8, 32.98, 13.71,
+                    28, 16, 28.42, 13.13, 31, 9, 24.37, 11.83, 15, 19, 18.88, 21.19,
+                    22, 21, 16.29, 24.69, 5, 35, 9.06, 34.25, 19, 30, 18.9, 32.17,
+                    16, 36, 23.58, 34.88, 29, 32, 29.04, 33.68, 27, 37, 33.47, 37.46,
+                    39, 36, 44.31, 39.74, 49, 41, 59.42, 38.63, 65, 39
+                ])
             },
-            Layer(.light, .westFork, width: 1.02, alpha: 0.96) { p in
-                p.start(64, 9)
-                p.line(61.099, 10.931)
-                p.line(53, 12)
-                p.line(51.084, 9.423)
-                p.line(46, 8)
-                p.start(28, 3)
-                p.line(23.027, 4.028)
-                p.line(17, 2)
-                p.line(13.075, 4.889)
-                p.line(11, 9)
-                p.start(12, 21)
-                p.line(16.787, 17.464)
-                p.line(21, 17)
-                p.line(18.99, 18.963)
-                p.line(19, 25)
-                p.line(25, 23)
-                p.start(15, 35)
-                p.line(18.732, 35.455)
-                p.line(24, 39)
-                p.line(27.11, 37.71)
-                p.line(29, 34)
-                p.start(36, 39)
-                p.line(35.22, 43.336)
-                p.line(32, 46)
-                p.line(25.707, 43.738)
-                p.line(21, 44)
-                p.start(76, 2)
-                p.line(80.005, 3.614)
-                p.line(87, 11)
-                p.line(91.502, 12.104)
-                p.line(99, 10)
+            Layer(.cyan, .sparkDawn, alpha: 0.82) { p in
+                p.contour([
+                    88, 8, 85.29, 9.05, 77.92, 6.62, 73.57, 7.95, 65.44, 11.42, 62.37, 11.01,
+                    58.82, 8.21, 52.24, 9.54, 46.3, 13.11, 41.69, 11.44, 41.6, 9.49, 33.73, 14.92,
+                    27.82, 17.44, 26.99, 12.52, 30.34, 11.04, 25.5, 13.63, 17.29, 20.34, 19.47, 19.14,
+                    24.01, 22.49, 17.25, 25.86, 6.48, 36.12, 8.47, 32.61, 18.64, 28.3, 21.05, 33.24,
+                    16.99, 34.28, 23.18, 33.59, 28.69, 30.57, 30.28, 34.18, 28.11, 35.7, 33.35, 36.06,
+                    39.21, 35.01, 44.64, 39.09, 48.94, 40.24, 59.36, 38.16, 65, 39, 65, 39,
+                    59.48, 39.1, 49.06, 41.76, 43.99, 40.4, 38.79, 36.99, 33.59, 38.87, 25.89, 38.3,
+                    27.8, 33.19, 29.31, 33.43, 23.97, 36.17, 15.01, 37.72, 16.76, 31.1, 19.36, 31.7,
+                    9.65, 35.9, 3.52, 33.88, 15.33, 23.52, 19.99, 19.51, 18.3, 23.25, 12.71, 17.66,
+                    23.24, 10.02, 31.66, 6.96, 29.84, 13.74, 28.18, 14.56, 32.23, 12.49, 40.4, 6.51,
+                    43.7, 8.1, 45.7, 8.89, 51.59, 7.42, 59.18, 5.79, 63.27, 9.19, 64.56, 8.58,
+                    72.91, 5.83, 78.08, 5.38, 85.52, 7.89, 88, 8
+                ])
+                p.closeSubpath()
             },
-            Layer(.rim, .eastLeader, width: 6.5, alpha: 0.135) { p in
-                p.start(111, 7)
-                p.line(115.955, 4.649)
-                p.line(129, 3)
-                p.line(130.276, 5.922)
-                p.line(135, 8)
-                p.line(142.944, 4.219)
-                p.line(154, 3)
-                p.line(156.742, 7.468)
-                p.line(161, 10)
-                p.line(168.072, 5.164)
-                p.line(174, 4)
-                p.line(174.874, 7.186)
-                p.line(181, 11)
-                p.line(186.236, 8.709)
-                p.line(196, 8)
-                p.line(191.241, 13.452)
-                p.line(188, 22)
-                p.line(192.68, 18.889)
-                p.line(198, 19)
-                p.line(191.085, 27.173)
-                p.line(188, 34)
-                p.line(193, 38)
-                p.line(187.92, 41.101)
-                p.line(174, 44)
-                p.line(172.061, 40.502)
-                p.line(166, 38)
-                p.line(158.062, 42.225)
-                p.line(147, 45)
-                p.line(143.058, 41.177)
-                p.line(138, 40)
-                p.line(128.861, 43.377)
-                p.line(122, 43)
+            Layer(.ion) { p in
+                p.contour([
+                    88, 8, 85.36, 8.72, 77.97, 6.27, 73.38, 7.35, 65.19, 10.62, 62.62, 10.49,
+                    58.92, 7.53, 52.06, 8.94, 46.13, 11.91, 42.26, 10.5, 41.26, 8.65, 33.31, 14.23,
+                    27.92, 16.62, 27.8, 12.86, 30.72, 9.89, 24.86, 12.61, 15.99, 19.58, 19.14, 20.3,
+                    22.87, 21.65, 16.71, 25.19, 5.64, 35.48, 8.81, 33.54, 18.84, 29.26, 19.83, 32.63,
+                    16.43, 35.26, 23.41, 34.32, 28.86, 31.38, 29.58, 33.9, 27.48, 36.44, 33.42, 36.85,
+                    39.09, 35.57, 44.46, 39.46, 48.98, 40.67, 59.4, 38.42, 65, 39, 65, 39,
+                    59.45, 38.83, 49.02, 41.33, 44.17, 40.03, 38.91, 36.43, 33.52, 38.07, 26.52, 37.56,
+                    28.5, 33.47, 29.14, 32.62, 23.75, 35.44, 15.57, 36.74, 17.98, 31.71, 19.16, 30.74,
+                    9.32, 34.97, 4.36, 34.52, 15.87, 24.18, 21.13, 20.35, 18.63, 22.08, 14.01, 18.42,
+                    23.88, 11.04, 31.28, 8.11, 29.03, 13.39, 28.08, 15.38, 32.66, 13.18, 40.74, 7.35,
+                    43.13, 9.05, 45.87, 10.09, 51.78, 8.02, 59.08, 6.47, 63.02, 9.71, 64.81, 9.38,
+                    73.1, 6.43, 78.03, 5.73, 85.46, 8.21, 88, 8
+                ])
+                p.closeSubpath()
             },
-            Layer(.light, .eastLeader, width: 2.85, alpha: 0.33) { p in
-                p.start(111, 7)
-                p.line(115.955, 4.649)
-                p.line(129, 3)
-                p.line(130.276, 5.922)
-                p.line(135, 8)
-                p.line(142.944, 4.219)
-                p.line(154, 3)
-                p.line(156.742, 7.468)
-                p.line(161, 10)
-                p.line(168.072, 5.164)
-                p.line(174, 4)
-                p.line(174.874, 7.186)
-                p.line(181, 11)
-                p.line(186.236, 8.709)
-                p.line(196, 8)
-                p.line(191.241, 13.452)
-                p.line(188, 22)
-                p.line(192.68, 18.889)
-                p.line(198, 19)
-                p.line(191.085, 27.173)
-                p.line(188, 34)
-                p.line(193, 38)
-                p.line(187.92, 41.101)
-                p.line(174, 44)
-                p.line(172.061, 40.502)
-                p.line(166, 38)
-                p.line(158.062, 42.225)
-                p.line(147, 45)
-                p.line(143.058, 41.177)
-                p.line(138, 40)
-                p.line(128.861, 43.377)
-                p.line(122, 43)
+            Layer(.amethyst, .sparkDawn, alpha: 0.84) { p in
+                p.contour([
+                    58.91, 8.61, 56.28, 7.85, 51.56, 3.82, 50.41, 4.15, 47.22, 5.51, 44.62, 5.82,
+                    40, 3, 40, 3, 44.82, 5.09, 46.78, 4.49, 49.65, 2.24, 52.44, 2.18,
+                    57.4, 5.9, 59.09, 5.39
+                ])
+                p.closeSubpath()
+                p.contour([
+                    27.49, 17.69, 23.96, 15.97, 16.5, 16.07, 15.51, 11.68, 12.11, 11.72, 7, 14,
+                    7, 14, 11.91, 11.12, 16.49, 10.32, 17.5, 13.93, 24.17, 13.66, 28.51, 14.31
+                ])
+                p.closeSubpath()
+                p.contour([
+                    15.27, 20.78, 10.84, 20.82, 5.57, 22.6, 6.53, 23.41, 9.75, 25.92, 6.53, 28.26,
+                    3, 28, 3, 28, 6.26, 27.48, 8.25, 26.08, 5.46, 24.49, 4.43, 21.4,
+                    10.16, 18.53, 14.73, 17.22
+                ])
+                p.closeSubpath()
+                p.contour([
+                    20.37, 30.67, 18.47, 33.79, 11, 39.44, 14.52, 40.75, 12.52, 44.03, 8, 45,
+                    8, 45, 11.99, 43.23, 13.48, 41.25, 9, 38.56, 16.71, 32.03, 17.63, 29.33
+                ])
+                p.closeSubpath()
+                p.contour([
+                    39.56, 36.94, 37.46, 37.89, 33.36, 42.57, 28.9, 42.89, 27, 44, 27, 44,
+                    28.57, 41.87, 32.64, 41.43, 36.23, 36.67, 38.44, 35.06
+                ])
+                p.closeSubpath()
             },
-            Layer(.white, .eastLeader, width: 1.3) { p in
-                p.start(111, 7)
-                p.line(115.955, 4.649)
-                p.line(129, 3)
-                p.line(130.276, 5.922)
-                p.line(135, 8)
-                p.line(142.944, 4.219)
-                p.line(154, 3)
-                p.line(156.742, 7.468)
-                p.line(161, 10)
-                p.line(168.072, 5.164)
-                p.line(174, 4)
-                p.line(174.874, 7.186)
-                p.line(181, 11)
-                p.line(186.236, 8.709)
-                p.line(196, 8)
-                p.line(191.241, 13.452)
-                p.line(188, 22)
-                p.line(192.68, 18.889)
-                p.line(198, 19)
-                p.line(191.085, 27.173)
-                p.line(188, 34)
-                p.line(193, 38)
-                p.line(187.92, 41.101)
-                p.line(174, 44)
-                p.line(172.061, 40.502)
-                p.line(166, 38)
-                p.line(158.062, 42.225)
-                p.line(147, 45)
-                p.line(143.058, 41.177)
-                p.line(138, 40)
-                p.line(128.861, 43.377)
-                p.line(122, 43)
+            Layer(.cyan, .sparkDawn, alpha: 0.89) { p in
+                p.contour([
+                    58.94, 8.02, 56.48, 7.5, 51.72, 3.52, 50.27, 3.8, 47.14, 5.32, 44.65, 5.69,
+                    40, 3, 40, 3, 44.79, 5.22, 46.86, 4.68, 49.78, 2.59, 52.28, 2.48,
+                    57.2, 6.26, 59.06, 5.98
+                ])
+                p.closeSubpath()
+                p.contour([
+                    27.68, 17.07, 24, 15.55, 16.68, 15.68, 15.69, 11.43, 12.08, 11.61, 7, 14,
+                    7, 14, 11.95, 11.23, 16.31, 10.57, 17.32, 14.32, 24.13, 14.08, 28.32, 14.93
+                ])
+                p.closeSubpath()
+                p.contour([
+                    15.17, 20.14, 10.72, 20.41, 5.36, 22.38, 6.34, 23.61, 9.48, 25.95, 6.48, 28.12,
+                    3, 28, 3, 28, 6.31, 27.62, 8.52, 26.05, 5.65, 24.29, 4.64, 21.62,
+                    10.28, 18.95, 14.83, 17.86
+                ])
+                p.closeSubpath()
+                p.contour([
+                    19.87, 30.42, 18.15, 33.47, 10.64, 39.28, 14.33, 40.84, 12.42, 43.88, 8, 45,
+                    8, 45, 12.08, 43.38, 13.67, 41.16, 9.36, 38.72, 17.03, 32.35, 18.13, 29.58
+                ])
+                p.closeSubpath()
+                p.contour([
+                    39.36, 36.6, 37.24, 37.67, 33.23, 42.36, 28.84, 42.71, 27, 44, 27, 44,
+                    28.63, 42.06, 32.77, 41.64, 36.46, 36.89, 38.64, 35.4
+                ])
+                p.closeSubpath()
             },
-            Layer(.light, .eastFork, width: 1.02, alpha: 0.96) { p in
-                p.start(135, 8)
-                p.line(137.576, 8.205)
-                p.line(142, 12)
-                p.line(146.787, 11.761)
-                p.line(154, 8)
-                p.start(154, 3)
-                p.line(161.757, 0.655)
-                p.line(172, 1)
-                p.line(173.797, 4.353)
-                p.line(177, 6)
-                p.start(181, 11)
-                p.line(177.618, 14.997)
-                p.line(174, 16)
-                p.line(179, 18)
-                p.start(188, 22)
-                p.line(185.021, 21.842)
-                p.line(180, 26)
-                p.line(179.935, 29.306)
-                p.line(177, 34)
-                p.start(188, 34)
-                p.line(184.319, 31.864)
-                p.line(179, 32)
-                p.line(176.252, 35.774)
-                p.line(172, 37)
-                p.start(166, 38)
-                p.line(161.58, 42.06)
-                p.line(160, 46)
-                p.line(157.104, 45.991)
-                p.line(152, 42)
+            Layer(.cyan, .arcDawn, width: 2.739, alpha: 0.69) { p in
+                p.contour([
+                    88, 8, 85.41, 8.47, 78, 6, 73.24, 6.89, 65, 10, 62.82, 10.1,
+                    59, 7, 51.92, 8.48, 46, 11, 42.7, 9.77, 41, 8, 32.98, 13.71,
+                    28, 16, 28.42, 13.13, 31, 9, 24.37, 11.83, 15, 19, 18.88, 21.19,
+                    22, 21, 16.29, 24.69, 5, 35, 9.06, 34.25, 19, 30, 18.9, 32.17,
+                    16, 36, 23.58, 34.88, 29, 32, 29.04, 33.68, 27, 37, 33.47, 37.46,
+                    39, 36, 44.31, 39.74, 49, 41, 59.42, 38.63, 65, 39
+                ])
+            },
+            Layer(.white, .arcDawn, width: 1.3114) { p in
+                p.contour([
+                    88, 8, 85.41, 8.47, 78, 6, 73.24, 6.89, 65, 10, 62.82, 10.1,
+                    59, 7, 51.92, 8.48, 46, 11, 42.7, 9.77, 41, 8, 32.98, 13.71,
+                    28, 16, 28.42, 13.13, 31, 9, 24.37, 11.83, 15, 19, 18.88, 21.19,
+                    22, 21, 16.29, 24.69, 5, 35, 9.06, 34.25, 19, 30, 18.9, 32.17,
+                    16, 36, 23.58, 34.88, 29, 32, 29.04, 33.68, 27, 37, 33.47, 37.46,
+                    39, 36, 44.31, 39.74, 49, 41, 59.42, 38.63, 65, 39
+                ])
+            },
+            Layer(.white, .veinDawn) { p in
+                p.contour([
+                    58.94, 7.98, 56.5, 7.47, 51.73, 3.5, 50.26, 3.78, 47.13, 5.31, 44.66, 5.68,
+                    40, 3, 40, 3, 44.78, 5.23, 46.87, 4.69, 49.8, 2.62, 52.27, 2.5,
+                    57.18, 6.28, 59.06, 6.02
+                ])
+                p.closeSubpath()
+                p.contour([
+                    27.69, 17.02, 24, 15.51, 16.69, 15.65, 15.7, 11.41, 12.07, 11.6, 7, 14,
+                    7, 14, 11.95, 11.23, 16.3, 10.59, 17.31, 14.35, 24.13, 14.11, 28.31, 14.98
+                ])
+                p.closeSubpath()
+                p.contour([
+                    15.16, 20.08, 10.71, 20.37, 5.35, 22.36, 6.32, 23.63, 9.46, 25.95, 6.47, 28.11,
+                    3, 28, 3, 28, 6.32, 27.63, 8.54, 26.05, 5.67, 24.28, 4.65, 21.64,
+                    10.29, 18.98, 14.84, 17.92
+                ])
+                p.closeSubpath()
+                p.contour([
+                    19.83, 30.4, 18.12, 33.44, 10.61, 39.27, 14.31, 40.85, 12.41, 43.87, 8, 45,
+                    8, 45, 12.09, 43.39, 13.69, 41.15, 9.39, 38.73, 17.05, 32.37, 18.17, 29.6
+                ])
+                p.closeSubpath()
+                p.contour([
+                    39.34, 36.57, 37.22, 37.65, 33.22, 42.34, 28.84, 42.69, 27, 44, 27, 44,
+                    28.63, 42.07, 32.78, 41.66, 36.47, 36.91, 38.66, 35.43
+                ])
+                p.closeSubpath()
+                p.contour([
+                    30.3, 8.75, 31.39, 6.51, 36.6, 2.83, 33.45, 3.64, 27.06, 5.25, 25.12, 5.14,
+                    23, 2, 23, 2, 25.33, 4.86, 26.94, 4.75, 33.26, 2.7, 37.4, 3.17,
+                    32.13, 7.25, 31.7, 9.25
+                ])
+                p.closeSubpath()
+                p.start(46.18, 11.61)
+                p.line(43.58, 12.11)
+                p.line(40, 15)
+                p.line(40, 15)
+                p.line(43.13, 11.43)
+                p.line(45.82, 10.39)
+                p.closeSubpath()
+                p.contour([
+                    21.87, 20.36, 28.56, 19.18, 33.28, 19.88, 29.98, 22.64, 28, 25, 28, 25,
+                    29.68, 22.35, 32.72, 20.12, 28.65, 20.12, 22.13, 21.64
+                ])
+                p.closeSubpath()
+                p.contour([
+                    28.34, 31.59, 29.71, 29.83, 33.74, 28.9, 32, 25, 32, 25, 34.26, 29.1,
+                    30.34, 30.88, 29.66, 32.41
+                ])
+                p.closeSubpath()
+                p.start(49.68, 41.34)
+                p.line(48.02, 43.55)
+                p.line(44, 45)
+                p.line(44, 45)
+                p.line(47.67, 43.11)
+                p.line(48.32, 40.66)
+                p.closeSubpath()
+            },
+            Layer(.aquaHaze, .hazeDawn, alpha: 0.83) { p in
+                p.disc(15, 19, 10.79, 13.28)
+            },
+            Layer(.white, .veinDawn) { p in
+                p.start(15, 13.11)
+                p.quad(15.59, 18.29, 19.48, 19)
+                p.quad(15.59, 19.71, 15, 24.89)
+                p.quad(14.41, 19.71, 10.52, 19)
+                p.quad(14.41, 18.29, 15, 13.11)
+                p.closeSubpath()
+            },
+            Layer(.blueFire, .hazeDusk, width: 6.225, alpha: 0.23) { p in
+                p.contour([
+                    112, 40, 114.59, 39.53, 122, 42, 126.76, 41.11, 135, 38, 137.18, 37.9,
+                    141, 41, 148.08, 39.52, 154, 37, 157.3, 38.23, 159, 40, 167.02, 34.29,
+                    172, 32, 171.58, 34.87, 169, 39, 175.63, 36.17, 185, 29, 181.12, 26.81,
+                    178, 27, 183.71, 23.31, 195, 13, 190.94, 13.75, 181, 18, 181.1, 15.83,
+                    184, 12, 176.42, 13.12, 171, 16, 170.96, 14.32, 173, 11, 166.53, 10.54,
+                    161, 12, 155.69, 8.26, 151, 7, 140.58, 9.37, 135, 9
+                ])
+            },
+            Layer(.cyan, .hazeDusk, width: 3.9839999999999995, alpha: 0.31) { p in
+                p.contour([
+                    112, 40, 114.59, 39.53, 122, 42, 126.76, 41.11, 135, 38, 137.18, 37.9,
+                    141, 41, 148.08, 39.52, 154, 37, 157.3, 38.23, 159, 40, 167.02, 34.29,
+                    172, 32, 171.58, 34.87, 169, 39, 175.63, 36.17, 185, 29, 181.12, 26.81,
+                    178, 27, 183.71, 23.31, 195, 13, 190.94, 13.75, 181, 18, 181.1, 15.83,
+                    184, 12, 176.42, 13.12, 171, 16, 170.96, 14.32, 173, 11, 166.53, 10.54,
+                    161, 12, 155.69, 8.26, 151, 7, 140.58, 9.37, 135, 9
+                ])
+            },
+            Layer(.cyan, .sparkDusk, alpha: 0.82) { p in
+                p.contour([
+                    112, 40, 114.71, 38.95, 122.08, 41.38, 126.43, 40.05, 134.56, 36.58, 137.63, 36.99,
+                    141.18, 39.79, 147.76, 38.46, 153.7, 34.89, 158.31, 36.56, 158.4, 38.51, 166.27, 33.08,
+                    172.18, 30.56, 173.01, 35.48, 169.66, 36.96, 174.5, 34.37, 182.71, 27.66, 180.53, 28.86,
+                    175.99, 25.51, 182.75, 22.14, 193.52, 11.88, 191.53, 15.39, 181.36, 19.7, 178.95, 14.76,
+                    183.01, 13.72, 176.82, 14.41, 171.31, 17.43, 169.72, 13.82, 171.89, 12.3, 166.65, 11.94,
+                    160.79, 12.99, 155.36, 8.91, 151.06, 7.76, 140.64, 9.84, 135, 9, 135, 9,
+                    140.52, 8.9, 150.94, 6.24, 156.01, 7.6, 161.21, 11.01, 166.41, 9.13, 174.11, 9.7,
+                    172.2, 14.81, 170.69, 14.57, 176.03, 11.83, 184.99, 10.28, 183.24, 16.9, 180.64, 16.3,
+                    190.35, 12.1, 196.48, 14.12, 184.67, 24.48, 180.01, 28.49, 181.7, 24.75, 187.29, 30.34,
+                    176.76, 37.98, 168.34, 41.04, 170.16, 34.26, 171.82, 33.44, 167.77, 35.51, 159.6, 41.49,
+                    156.3, 39.9, 154.3, 39.11, 148.41, 40.58, 140.82, 42.21, 136.73, 38.81, 135.44, 39.42,
+                    127.09, 42.17, 121.92, 42.62, 114.48, 40.11, 112, 40
+                ])
+                p.closeSubpath()
+            },
+            Layer(.ion) { p in
+                p.contour([
+                    112, 40, 114.64, 39.28, 122.03, 41.73, 126.62, 40.65, 134.81, 37.38, 137.38, 37.51,
+                    141.08, 40.47, 147.94, 39.06, 153.87, 36.09, 157.74, 37.5, 158.74, 39.35, 166.69, 33.77,
+                    172.08, 31.38, 172.2, 35.14, 169.28, 38.11, 175.14, 35.39, 184.01, 28.42, 180.86, 27.7,
+                    177.13, 26.35, 183.29, 22.81, 194.36, 12.52, 191.19, 14.46, 181.16, 18.74, 180.17, 15.37,
+                    183.57, 12.74, 176.59, 13.68, 171.14, 16.62, 170.42, 14.1, 172.52, 11.56, 166.58, 11.15,
+                    160.91, 12.43, 155.54, 8.54, 151.02, 7.33, 140.6, 9.58, 135, 9, 135, 9,
+                    140.55, 9.17, 150.98, 6.67, 155.83, 7.97, 161.09, 11.57, 166.48, 9.93, 173.48, 10.44,
+                    171.5, 14.53, 170.86, 15.38, 176.25, 12.56, 184.43, 11.26, 182.02, 16.29, 180.84, 17.26,
+                    190.68, 13.03, 195.64, 13.48, 184.13, 23.82, 178.87, 27.65, 181.37, 25.92, 185.99, 29.58,
+                    176.12, 36.96, 168.72, 39.89, 170.97, 34.61, 171.92, 32.62, 167.34, 34.82, 159.26, 40.65,
+                    156.87, 38.95, 154.13, 37.91, 148.22, 39.98, 140.92, 41.53, 136.98, 38.29, 135.19, 38.62,
+                    126.9, 41.57, 121.97, 42.27, 114.54, 39.79, 112, 40
+                ])
+                p.closeSubpath()
+            },
+            Layer(.amethyst, .sparkDusk, alpha: 0.84) { p in
+                p.contour([
+                    141.09, 39.39, 143.72, 40.15, 148.44, 44.18, 149.59, 43.85, 152.78, 42.49, 155.38, 42.18,
+                    160, 45, 160, 45, 155.18, 42.91, 153.22, 43.51, 150.35, 45.76, 147.56, 45.82,
+                    142.6, 42.1, 140.91, 42.61
+                ])
+                p.closeSubpath()
+                p.contour([
+                    172.51, 30.31, 176.04, 32.03, 183.5, 31.93, 184.49, 36.32, 187.89, 36.28, 193, 34,
+                    193, 34, 188.09, 36.88, 183.51, 37.68, 182.5, 34.07, 175.83, 34.34, 171.49, 33.69
+                ])
+                p.closeSubpath()
+                p.contour([
+                    184.73, 27.22, 189.16, 27.18, 194.43, 25.4, 193.47, 24.59, 190.25, 22.08, 193.47, 19.74,
+                    197, 20, 197, 20, 193.74, 20.52, 191.75, 21.92, 194.54, 23.51, 195.57, 26.6,
+                    189.84, 29.47, 185.27, 30.78
+                ])
+                p.closeSubpath()
+                p.contour([
+                    179.63, 17.33, 181.53, 14.21, 189, 8.56, 185.48, 7.25, 187.48, 3.97, 192, 3,
+                    192, 3, 188.01, 4.77, 186.52, 6.75, 191, 9.44, 183.29, 15.97, 182.37, 18.67
+                ])
+                p.closeSubpath()
+                p.contour([
+                    160.44, 11.06, 162.54, 10.11, 166.64, 5.43, 171.1, 5.11, 173, 4, 173, 4,
+                    171.43, 6.13, 167.36, 6.57, 163.77, 11.33, 161.56, 12.94
+                ])
+                p.closeSubpath()
+            },
+            Layer(.cyan, .sparkDusk, alpha: 0.89) { p in
+                p.contour([
+                    141.06, 39.98, 143.52, 40.5, 148.28, 44.48, 149.73, 44.2, 152.86, 42.68, 155.35, 42.31,
+                    160, 45, 160, 45, 155.21, 42.78, 153.14, 43.32, 150.22, 45.41, 147.72, 45.52,
+                    142.8, 41.74, 140.94, 42.02
+                ])
+                p.closeSubpath()
+                p.contour([
+                    172.32, 30.93, 176, 32.45, 183.32, 32.32, 184.31, 36.57, 187.92, 36.39, 193, 34,
+                    193, 34, 188.05, 36.77, 183.69, 37.43, 182.68, 33.68, 175.87, 33.92, 171.68, 33.07
+                ])
+                p.closeSubpath()
+                p.contour([
+                    184.83, 27.86, 189.28, 27.59, 194.64, 25.62, 193.66, 24.39, 190.52, 22.05, 193.52, 19.88,
+                    197, 20, 197, 20, 193.69, 20.38, 191.48, 21.95, 194.35, 23.71, 195.36, 26.38,
+                    189.72, 29.05, 185.17, 30.14
+                ])
+                p.closeSubpath()
+                p.contour([
+                    180.13, 17.58, 181.85, 14.53, 189.36, 8.72, 185.67, 7.16, 187.58, 4.12, 192, 3,
+                    192, 3, 187.92, 4.62, 186.33, 6.84, 190.64, 9.28, 182.97, 15.65, 181.87, 18.42
+                ])
+                p.closeSubpath()
+                p.contour([
+                    160.64, 11.4, 162.76, 10.33, 166.77, 5.64, 171.16, 5.29, 173, 4, 173, 4,
+                    171.37, 5.94, 167.23, 6.36, 163.54, 11.11, 161.36, 12.6
+                ])
+                p.closeSubpath()
+            },
+            Layer(.cyan, .arcDusk, width: 2.739, alpha: 0.69) { p in
+                p.contour([
+                    112, 40, 114.59, 39.53, 122, 42, 126.76, 41.11, 135, 38, 137.18, 37.9,
+                    141, 41, 148.08, 39.52, 154, 37, 157.3, 38.23, 159, 40, 167.02, 34.29,
+                    172, 32, 171.58, 34.87, 169, 39, 175.63, 36.17, 185, 29, 181.12, 26.81,
+                    178, 27, 183.71, 23.31, 195, 13, 190.94, 13.75, 181, 18, 181.1, 15.83,
+                    184, 12, 176.42, 13.12, 171, 16, 170.96, 14.32, 173, 11, 166.53, 10.54,
+                    161, 12, 155.69, 8.26, 151, 7, 140.58, 9.37, 135, 9
+                ])
+            },
+            Layer(.white, .arcDusk, width: 1.3114) { p in
+                p.contour([
+                    112, 40, 114.59, 39.53, 122, 42, 126.76, 41.11, 135, 38, 137.18, 37.9,
+                    141, 41, 148.08, 39.52, 154, 37, 157.3, 38.23, 159, 40, 167.02, 34.29,
+                    172, 32, 171.58, 34.87, 169, 39, 175.63, 36.17, 185, 29, 181.12, 26.81,
+                    178, 27, 183.71, 23.31, 195, 13, 190.94, 13.75, 181, 18, 181.1, 15.83,
+                    184, 12, 176.42, 13.12, 171, 16, 170.96, 14.32, 173, 11, 166.53, 10.54,
+                    161, 12, 155.69, 8.26, 151, 7, 140.58, 9.37, 135, 9
+                ])
+            },
+            Layer(.white, .veinDusk) { p in
+                p.contour([
+                    141.06, 40.02, 143.5, 40.53, 148.27, 44.5, 149.74, 44.22, 152.87, 42.69, 155.34, 42.32,
+                    160, 45, 160, 45, 155.22, 42.77, 153.13, 43.31, 150.2, 45.38, 147.73, 45.5,
+                    142.82, 41.72, 140.94, 41.98
+                ])
+                p.closeSubpath()
+                p.contour([
+                    172.31, 30.98, 176, 32.49, 183.31, 32.35, 184.3, 36.59, 187.93, 36.4, 193, 34,
+                    193, 34, 188.05, 36.77, 183.7, 37.41, 182.69, 33.65, 175.87, 33.89, 171.69, 33.02
+                ])
+                p.closeSubpath()
+                p.contour([
+                    184.84, 27.92, 189.29, 27.63, 194.65, 25.64, 193.68, 24.37, 190.54, 22.05, 193.53, 19.89,
+                    197, 20, 197, 20, 193.68, 20.37, 191.46, 21.95, 194.33, 23.72, 195.35, 26.36,
+                    189.71, 29.02, 185.16, 30.08
+                ])
+                p.closeSubpath()
+                p.contour([
+                    180.17, 17.6, 181.88, 14.56, 189.39, 8.73, 185.69, 7.15, 187.59, 4.13, 192, 3,
+                    192, 3, 187.91, 4.61, 186.31, 6.85, 190.61, 9.27, 182.95, 15.63, 181.83, 18.4
+                ])
+                p.closeSubpath()
+                p.contour([
+                    160.66, 11.43, 162.78, 10.35, 166.78, 5.66, 171.16, 5.31, 173, 4, 173, 4,
+                    171.37, 5.93, 167.22, 6.34, 163.53, 11.09, 161.34, 12.57
+                ])
+                p.closeSubpath()
+                p.contour([
+                    169.7, 39.25, 168.61, 41.49, 163.4, 45.17, 166.55, 44.36, 172.94, 42.75, 174.88, 42.86,
+                    177, 46, 177, 46, 174.67, 43.14, 173.06, 43.25, 166.74, 45.3, 162.6, 44.83,
+                    167.87, 40.75, 168.3, 38.75
+                ])
+                p.closeSubpath()
+                p.start(153.82, 36.39)
+                p.line(156.42, 35.89)
+                p.line(160, 33)
+                p.line(160, 33)
+                p.line(156.87, 36.57)
+                p.line(154.18, 37.61)
+                p.closeSubpath()
+                p.contour([
+                    178.13, 27.64, 171.44, 28.82, 166.72, 28.12, 170.02, 25.36, 172, 23, 172, 23,
+                    170.32, 25.65, 167.28, 27.88, 171.35, 27.88, 177.87, 26.36
+                ])
+                p.closeSubpath()
+                p.contour([
+                    171.66, 16.41, 170.29, 18.17, 166.26, 19.1, 168, 23, 168, 23, 165.74, 18.9,
+                    169.66, 17.12, 170.34, 15.59
+                ])
+                p.closeSubpath()
+                p.start(150.32, 6.66)
+                p.line(151.98, 4.45)
+                p.line(156, 3)
+                p.line(156, 3)
+                p.line(152.33, 4.89)
+                p.line(151.68, 7.34)
+                p.closeSubpath()
+            },
+            Layer(.aquaHaze, .hazeDusk, alpha: 0.83) { p in
+                p.disc(185, 29, 10.79, 13.28)
+            },
+            Layer(.white, .veinDusk) { p in
+                p.start(185, 23.11)
+                p.quad(185.59, 28.29, 189.48, 29)
+                p.quad(185.59, 29.71, 185, 34.89)
+                p.quad(184.41, 29.71, 180.52, 29)
+                p.quad(184.41, 28.29, 185, 23.11)
+                p.closeSubpath()
+            },
+            Layer(.light, .flickerA, alpha: 0.95) { p in
+                p.start(25, 9.6)
+                p.quad(25.24, 11.71, 26.82, 12)
+                p.quad(25.24, 12.29, 25, 14.4)
+                p.quad(24.76, 12.29, 23.18, 12)
+                p.quad(24.76, 11.71, 25, 9.6)
+                p.closeSubpath()
+                p.start(11, 28)
+                p.quad(11.2, 29.76, 12.52, 30)
+                p.quad(11.2, 30.24, 11, 32)
+                p.quad(10.8, 30.24, 9.48, 30)
+                p.quad(10.8, 29.76, 11, 28)
+                p.closeSubpath()
+                p.disc(42, 6, 0.9, 0.9)
+                p.start(170, 36.4)
+                p.quad(170.26, 38.69, 171.98, 39)
+                p.quad(170.26, 39.31, 170, 41.6)
+                p.quad(169.74, 39.31, 168.02, 39)
+                p.quad(169.74, 38.69, 170, 36.4)
+                p.closeSubpath()
+                p.disc(191, 16, 1.2, 1.2)
+                p.disc(152, 6, 1.3, 1.3)
+                p.disc(99, 40, 1.4, 1.4)
+            },
+            Layer(.ion, .silkLift, width: 0.8, alpha: 0.57) { p in
+                p.start(58, 39)
+                p.quad(94, 43, 119, 39)
+                p.start(73, 9)
+                p.quad(99, 4, 126, 9)
             }
         ])
 
@@ -4804,6 +5366,12 @@ private extension FrameArt {
     // Lưu Ly · rainbow_spin
     static let glass = FrameArt("15183D", "425499", "7CF3FA", "FFF7E5",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.opal, width: 6, alpha: 0.33) { p in
                 p.disc(0, 0, 53, 53)
             },
@@ -4960,47 +5528,190 @@ private extension FrameArt {
                 p.quad(-44, -33, -30, -42)
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(-28, -46, 10.2)
+                p.start(-28, -56.2)
+                p.quad(-26.98, -47.22, -20.25, -46)
+                p.quad(-26.98, -44.78, -28, -35.8)
+                p.quad(-29.02, -44.78, -35.75, -46)
+                p.quad(-29.02, -47.22, -28, -56.2)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(-28, -46, 6)
+                p.start(-28, -52)
+                p.quad(-27.4, -46.72, -23.44, -46)
+                p.quad(-27.4, -45.28, -28, -40)
+                p.quad(-28.6, -45.28, -32.56, -46)
+                p.quad(-28.6, -46.72, -28, -52)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(31, 43, 6.8)
+                p.start(31, 36.2)
+                p.quad(31.68, 42.18, 36.17, 43)
+                p.quad(31.68, 43.82, 31, 49.8)
+                p.quad(30.32, 43.82, 25.83, 43)
+                p.quad(30.32, 42.18, 31, 36.2)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(31, 43, 4)
+                p.start(31, 39)
+                p.quad(31.4, 42.52, 34.04, 43)
+                p.quad(31.4, 43.48, 31, 47)
+                p.quad(30.6, 43.48, 27.96, 43)
+                p.quad(30.6, 42.52, 31, 39)
+                p.closeSubpath()
+            },
+            Layer(.shell, .refraction, alpha: 0.64, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-16, -56)
+                p.quad(-4, -54, 2, -64)
+                p.line(-1, -53)
+                p.quad(-11, -50, -16, -56)
+                p.closeSubpath()
+                p.start(2, -55)
+                p.quad(13, -53, 30, -51)
+                p.line(11, -50)
+                p.line(6, -45)
+                p.closeSubpath()
+                p.start(-37, -45)
+                p.quad(-26, -54, -20, -56)
+                p.line(-21, -51)
+                p.closeSubpath()
+                p.start(56, -16)
+                p.quad(54, -4, 64, 2)
+                p.line(53, -1)
+                p.quad(50, -11, 56, -16)
+                p.closeSubpath()
+                p.start(55, 2)
+                p.quad(53, 13, 51, 30)
+                p.line(50, 11)
+                p.line(45, 6)
+                p.closeSubpath()
+                p.start(45, -37)
+                p.quad(54, -26, 56, -20)
+                p.line(51, -21)
+                p.closeSubpath()
+                p.start(16, 56)
+                p.quad(4, 54, -2, 64)
+                p.line(1, 53)
+                p.quad(11, 50, 16, 56)
+                p.closeSubpath()
+                p.start(-2, 55)
+                p.quad(-13, 53, -30, 51)
+                p.line(-11, 50)
+                p.line(-6, 45)
+                p.closeSubpath()
+                p.start(37, 45)
+                p.quad(26, 54, 20, 56)
+                p.line(21, 51)
+                p.closeSubpath()
+                p.start(-56, 16)
+                p.quad(-54, 4, -64, -2)
+                p.line(-53, 1)
+                p.quad(-50, 11, -56, 16)
+                p.closeSubpath()
+                p.start(-55, -2)
+                p.quad(-53, -13, -51, -30)
+                p.line(-50, -11)
+                p.line(-45, -6)
+                p.closeSubpath()
+                p.start(-45, 37)
+                p.quad(-54, 26, -56, 20)
+                p.line(-51, 21)
+                p.closeSubpath()
+            },
+            Layer(.white, .refraction, width: 0.77, alpha: 0.78, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-27, -53)
+                p.quad(-15, -59, -8, -60)
+                p.line(-3, -63)
+                p.start(10, -59)
+                p.quad(19, -58, 29, -51)
+                p.start(32, -44)
+                p.quad(38, -43, 40, -39)
+                p.start(53, -27)
+                p.quad(59, -15, 60, -8)
+                p.line(63, -3)
+                p.start(59, 10)
+                p.quad(58, 19, 51, 29)
+                p.start(44, 32)
+                p.quad(43, 38, 39, 40)
+                p.start(27, 53)
+                p.quad(15, 59, 8, 60)
+                p.line(3, 63)
+                p.start(-10, 59)
+                p.quad(-19, 58, -29, 51)
+                p.start(-32, 44)
+                p.quad(-38, 43, -40, 39)
+                p.start(-53, 27)
+                p.quad(-59, 15, -60, 8)
+                p.line(-63, 3)
+                p.start(-59, -10)
+                p.quad(-58, -19, -51, -29)
+                p.start(-44, -32)
+                p.quad(-43, -38, -39, -40)
+            },
+            Layer(.opal, .silkLift, alpha: 0.71) { p in
+                p.start(-39, 46)
+                p.cubic(-64, 24, -61, -18, -43, -30)
+                p.quad(-61, 1, -44, 30)
+                p.quad(-52, 22, -55, 12)
+                p.quad(-54, 31, -39, 46)
+                p.closeSubpath()
+                p.start(39, -46)
+                p.cubic(64, -24, 61, 18, 43, 30)
+                p.quad(61, -1, 44, -30)
+                p.quad(52, -22, 55, -12)
+                p.quad(54, -31, 39, -46)
+                p.closeSubpath()
+            },
+            Layer(.light, .lightOne, alpha: 0.95) { p in
+                p.start(37, -47.7)
+                p.quad(37.37, -44.44, 39.81, -44)
+                p.quad(37.37, -43.56, 37, -40.3)
+                p.quad(36.63, -43.56, 34.19, -44)
+                p.quad(36.63, -44.44, 37, -47.7)
+                p.closeSubpath()
+                p.start(-35, 39.2)
+                p.quad(-34.62, 42.54, -32.11, 43)
+                p.quad(-34.62, 43.46, -35, 46.8)
+                p.quad(-35.38, 43.46, -37.89, 43)
+                p.quad(-35.38, 42.54, -35, 39.2)
+                p.closeSubpath()
+                p.start(-59, -12.5)
+                p.quad(-58.75, -10.3, -57.1, -10)
+                p.quad(-58.75, -9.7, -59, -7.5)
+                p.quad(-59.25, -9.7, -60.9, -10)
+                p.quad(-59.25, -10.3, -59, -12.5)
+                p.closeSubpath()
+                p.disc(54, 20, 1.1, 1.1)
+                p.start(45, 29.1)
+                p.quad(45.19, 30.77, 46.44, 31)
+                p.quad(45.19, 31.23, 45, 32.9)
+                p.quad(44.81, 31.23, 43.56, 31)
+                p.quad(44.81, 30.77, 45, 29.1)
+                p.closeSubpath()
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
-                p.start(4, 24)
-                p.line(22, 7)
-                p.line(61, 7)
-                p.line(100, 4)
-                p.line(139, 7)
-                p.line(178, 7)
-                p.line(196, 24)
-                p.line(178, 41)
-                p.line(137, 41)
-                p.line(100, 44)
-                p.line(63, 41)
-                p.line(22, 41)
+                p.contour([
+                    4, 24, 22, 7, 61, 7, 100, 4, 139, 7, 178, 7,
+                    196, 24, 178, 41, 137, 41, 100, 44, 63, 41, 22, 41
+                ])
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
+                p.contour([
+                    4, 24, 22, 7, 61, 7, 100, 4, 139, 7, 178, 7,
+                    196, 24, 178, 41, 137, 41, 100, 44, 63, 41, 22, 41
+                ])
                 p.closeSubpath()
             },
             Layer(.opal, width: 1.7, alpha: 0.95) { p in
-                p.start(4, 24)
-                p.line(22, 7)
-                p.line(61, 7)
-                p.line(100, 4)
-                p.line(139, 7)
-                p.line(178, 7)
-                p.line(196, 24)
-                p.line(178, 41)
-                p.line(137, 41)
-                p.line(100, 44)
-                p.line(63, 41)
-                p.line(22, 41)
+                p.contour([
+                    4, 24, 22, 7, 61, 7, 100, 4, 139, 7, 178, 7,
+                    196, 24, 178, 41, 137, 41, 100, 44, 63, 41, 22, 41
+                ])
                 p.closeSubpath()
             },
             Layer(.nimbus, .flickerA, alpha: 0.62) { p in
@@ -5057,7 +5768,7 @@ private extension FrameArt {
                 p.line(181, 42)
                 p.closeSubpath()
             },
-            Layer(.light, width: 0.78, alpha: 0.74) { p in
+            Layer(.light, width: 0.78, alpha: 0.65) { p in
                 p.start(7, 24)
                 p.line(19, 13)
                 p.line(23, 24)
@@ -5074,40 +5785,111 @@ private extension FrameArt {
                 p.line(132, 9)
             },
             Layer(.rim, .shimmer, width: 3.3000000000000003, alpha: 0.21) { p in
-                p.start(10, 22)
-                p.line(24, 7)
-                p.line(62, 7)
-                p.line(100, 4)
-                p.line(146, 7)
-                p.line(177, 7)
-                p.line(194, 24)
+                p.contour([
+                    10, 22, 24, 7, 62, 7, 100, 4, 146, 7, 177, 7,
+                    194, 24
+                ])
             },
-            Layer(.light, .shimmer, width: 1.1, alpha: 0.98) { p in
-                p.start(10, 22)
-                p.line(24, 7)
-                p.line(62, 7)
-                p.line(100, 4)
-                p.line(146, 7)
-                p.line(177, 7)
-                p.line(194, 24)
+            Layer(.light, .shimmer, width: 1.1, alpha: 0.86) { p in
+                p.contour([
+                    10, 22, 24, 7, 62, 7, 100, 4, 146, 7, 177, 7,
+                    194, 24
+                ])
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(18, 24, 8.5)
+                p.start(18, 15.5)
+                p.quad(18.85, 22.98, 24.46, 24)
+                p.quad(18.85, 25.02, 18, 32.5)
+                p.quad(17.15, 25.02, 11.54, 24)
+                p.quad(17.15, 22.98, 18, 15.5)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(18, 24, 5)
+                p.start(18, 19)
+                p.quad(18.5, 23.4, 21.8, 24)
+                p.quad(18.5, 24.6, 18, 29)
+                p.quad(17.5, 24.6, 14.2, 24)
+                p.quad(17.5, 23.4, 18, 19)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(180, 24, 8.5)
+                p.start(180, 15.5)
+                p.quad(180.85, 22.98, 186.46, 24)
+                p.quad(180.85, 25.02, 180, 32.5)
+                p.quad(179.15, 25.02, 173.54, 24)
+                p.quad(179.15, 22.98, 180, 15.5)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(180, 24, 5)
+                p.start(180, 19)
+                p.quad(180.5, 23.4, 183.8, 24)
+                p.quad(180.5, 24.6, 180, 29)
+                p.quad(179.5, 24.6, 176.2, 24)
+                p.quad(179.5, 23.4, 180, 19)
+                p.closeSubpath()
+            },
+            Layer(.opal, .silkLift, alpha: 0.86) { p in
+                p.start(3, 29)
+                p.quad(18, 42, 58, 35)
+                p.quad(25, 49, 3, 29)
+                p.closeSubpath()
+                p.start(5, 20)
+                p.quad(14, 7, 47, 12)
+                p.quad(19, 3, 5, 20)
+                p.closeSubpath()
+                p.start(197, 29)
+                p.quad(182, 42, 142, 35)
+                p.quad(175, 49, 197, 29)
+                p.closeSubpath()
+                p.start(195, 20)
+                p.quad(186, 7, 153, 12)
+                p.quad(181, 3, 195, 20)
+                p.closeSubpath()
+            },
+            Layer(.shell, .silkFall, width: 0.73, alpha: 0.8) { p in
+                p.start(3, 20)
+                p.quad(12, 14, 16, 5)
+                p.quad(26, 9, 44, 8)
+                p.start(22, 34)
+                p.quad(35, 45, 60, 40)
+                p.start(197, 20)
+                p.quad(188, 14, 184, 5)
+                p.quad(174, 9, 156, 8)
+                p.start(178, 34)
+                p.quad(165, 45, 140, 40)
+            },
+            Layer(.light, .flickerB, alpha: 0.95) { p in
+                p.start(32, 12)
+                p.quad(32.2, 13.76, 33.52, 14)
+                p.quad(32.2, 14.24, 32, 16)
+                p.quad(31.8, 14.24, 30.48, 14)
+                p.quad(31.8, 13.76, 32, 12)
+                p.closeSubpath()
+                p.start(27, 28.2)
+                p.quad(27.38, 31.54, 29.89, 32)
+                p.quad(27.38, 32.46, 27, 35.8)
+                p.quad(26.62, 32.46, 24.11, 32)
+                p.quad(26.62, 31.54, 27, 28.2)
+                p.closeSubpath()
+                p.start(169, 30.2)
+                p.quad(169.28, 32.66, 171.13, 33)
+                p.quad(169.28, 33.34, 169, 35.8)
+                p.quad(168.72, 33.34, 166.87, 33)
+                p.quad(168.72, 32.66, 169, 30.2)
+                p.closeSubpath()
+                p.disc(173, 10, 1.2, 1.2)
             }
         ])
 
     // Linh Mạch · neon_pulse
     static let meridian = FrameArt("092237", "125F74", "35EDCF", "DBFFF8",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.enamel, width: 5, alpha: 0.6) { p in
                 p.disc(0, 0, 52, 52)
             },
@@ -5120,7 +5902,7 @@ private extension FrameArt {
             Layer(.nimbus, .flickerB, alpha: 0.79) { p in
                 p.disc(0, 53, 20, 14)
             },
-            Layer(.rim, width: 1.1, alpha: 0.84) { p in
+            Layer(.rim, width: 1.1, alpha: 0.71) { p in
                 p.disc(0, 0, 51, 51)
             },
             Layer(.aura, width: 2.5, alpha: 0.56) { p in
@@ -5133,7 +5915,7 @@ private extension FrameArt {
                 p.line(58, 16)
                 p.cubic(54, 37, 33, 52, 10, 54)
             },
-            Layer(.rim, width: 1.1, alpha: 0.85) { p in
+            Layer(.rim, width: 1.1, alpha: 0.71) { p in
                 p.start(-19, -55)
                 p.quad(-48, -46, -54, -18)
                 p.line(-61, -11)
@@ -5170,18 +5952,6 @@ private extension FrameArt {
                 p.cubic(41, -54, 61, -19, 54, 9)
                 p.line(58, 16)
                 p.cubic(54, 37, 33, 52, 10, 54)
-            },
-            Layer(.aura, .flickerB, alpha: 0.95) { p in
-                p.start(-61, -16)
-                p.quad(-54, -4, -56, 9)
-                p.line(-61, 18)
-                p.line(-65, 2)
-                p.closeSubpath()
-                p.start(61, -16)
-                p.quad(54, -4, 56, 9)
-                p.line(61, 18)
-                p.line(65, 2)
-                p.closeSubpath()
             },
             Layer(.enamel, alpha: 0.92) { p in
                 p.start(-20, 49)
@@ -5222,10 +5992,100 @@ private extension FrameArt {
                 p.cubic(62.7, 13.06, 61.94, 12.3, 61, 12.3)
                 p.cubic(60.06, 12.3, 59.3, 13.06, 59.3, 14)
                 p.closeSubpath()
+            },
+            Layer(.satin, .silkLift, alpha: 0.81) { p in
+                p.start(-56, -32)
+                p.cubic(-52, -2, -71, 3, -56, 25)
+                p.quad(-62, 9, -53, 1)
+                p.quad(-49, -6, -56, -32)
+                p.closeSubpath()
+                p.start(-45, 31)
+                p.cubic(-40, 48, -16, 42, -8, 56)
+                p.quad(-20, 49, -34, 48)
+                p.quad(-26, 55, -20, 54)
+                p.quad(-42, 55, -45, 31)
+                p.closeSubpath()
+                p.start(56, -32)
+                p.cubic(52, -2, 71, 3, 56, 25)
+                p.quad(62, 9, 53, 1)
+                p.quad(49, -6, 56, -32)
+                p.closeSubpath()
+                p.start(45, 31)
+                p.cubic(40, 48, 16, 42, 8, 56)
+                p.quad(20, 49, 34, 48)
+                p.quad(26, 55, 20, 54)
+                p.quad(42, 55, 45, 31)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkLift, width: 0.98, alpha: 0.83) { p in
+                p.start(-57, -37)
+                p.cubic(-48, -12, -72, -2, -60, 16)
+                p.quad(-61, 2, -52, 0)
+                p.start(-53, 22)
+                p.cubic(-51, 29, -49, 37, -31, 43)
+                p.start(-28, 47)
+                p.quad(-11, 46, -5, 58)
+                p.start(57, -37)
+                p.cubic(48, -12, 72, -2, 60, 16)
+                p.quad(61, 2, 52, 0)
+                p.start(53, 22)
+                p.cubic(51, 29, 49, 37, 31, 43)
+                p.start(28, 47)
+                p.quad(11, 46, 5, 58)
+            },
+            Layer(.dusk, .glyph, alpha: 0.88) { p in
+                p.disc(-59, -3, 3.8, 7)
+                p.start(55.2, -3)
+                p.cubic(55.2, 0.87, 56.9, 4, 59, 4)
+                p.cubic(61.1, 4, 62.8, 0.87, 62.8, -3)
+                p.cubic(62.8, -6.87, 61.1, -10, 59, -10)
+                p.cubic(56.9, -10, 55.2, -6.87, 55.2, -3)
+                p.closeSubpath()
+            },
+            Layer(.light, .lightTwo, alpha: 0.95) { p in
+                p.start(-59, -7.2)
+                p.quad(-58.58, -3.5, -55.81, -3)
+                p.quad(-58.58, -2.5, -59, 1.2)
+                p.quad(-59.42, -2.5, -62.19, -3)
+                p.quad(-59.42, -3.5, -59, -7.2)
+                p.closeSubpath()
+                p.start(59, -7.2)
+                p.quad(59.42, -3.5, 62.19, -3)
+                p.quad(59.42, -2.5, 59, 1.2)
+                p.quad(58.58, -2.5, 55.81, -3)
+                p.quad(58.58, -3.5, 59, -7.2)
+                p.closeSubpath()
+                p.start(0, -59.7)
+                p.quad(0.57, -54.68, 4.33, -54)
+                p.quad(0.57, -53.32, 0, -48.3)
+                p.quad(-0.57, -53.32, -4.33, -54)
+                p.quad(-0.57, -54.68, 0, -59.7)
+                p.closeSubpath()
+                p.disc(9, -55, 1.2, 1.2)
+                p.disc(-9, -55, 1.2, 1.2)
+            },
+            Layer(.nimbus, .breathe, alpha: 0.87) { p in
+                p.disc(0, -55, 12, 12)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
+                p.start(4, 26)
+                p.quad(19, 21, 24, 10)
+                p.quad(57, 5, 100, 7)
+                p.quad(143, 5, 176, 10)
+                p.quad(181, 21, 196, 26)
+                p.line(179, 30)
+                p.line(170, 40)
+                p.quad(101, 37, 100, 44)
+                p.quad(99, 37, 30, 40)
+                p.line(21, 30)
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
                 p.start(4, 26)
                 p.quad(19, 21, 24, 10)
                 p.quad(57, 5, 100, 7)
@@ -5257,7 +6117,7 @@ private extension FrameArt {
             Layer(.nimbus, .flickerA, alpha: 0.8) { p in
                 p.disc(180, 26, 23, 18)
             },
-            Layer(.rim, width: 1, alpha: 0.65) { p in
+            Layer(.rim, width: 1, alpha: 0.55) { p in
                 p.start(8, 25)
                 p.quad(19, 25, 28, 13)
                 p.quad(63, 8, 100, 10)
@@ -5271,7 +6131,7 @@ private extension FrameArt {
                 p.quad(137, 8, 172, 13)
                 p.quad(181, 25, 192, 25)
             },
-            Layer(.light, .currents, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .currents, width: 1.1, alpha: 0.86) { p in
                 p.start(8, 25)
                 p.quad(19, 25, 28, 13)
                 p.quad(63, 8, 100, 10)
@@ -5292,7 +6152,7 @@ private extension FrameArt {
                 p.line(184, 29)
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1.1, alpha: 0.9) { p in
+            Layer(.rim, width: 1.1, alpha: 0.76) { p in
                 p.start(4, 31)
                 p.line(15, 34)
                 p.line(24, 42)
@@ -5330,12 +6190,70 @@ private extension FrameArt {
                 p.cubic(184.6, 23.56, 183.44, 22.4, 182, 22.4)
                 p.cubic(180.56, 22.4, 179.4, 23.56, 179.4, 25)
                 p.closeSubpath()
+            },
+            Layer(.satin, .silkLift, alpha: 0.81) { p in
+                p.start(6, 24)
+                p.cubic(18, 28, 16, 7, 39, 5)
+                p.quad(28, 11, 25, 20)
+                p.cubic(21, 26, 13, 30, 6, 24)
+                p.closeSubpath()
+                p.start(1, 28)
+                p.quad(14, 28, 23, 33)
+                p.quad(32, 40, 61, 35)
+                p.cubic(33, 45, 29, 45, 16, 34)
+                p.closeSubpath()
+                p.start(194, 24)
+                p.cubic(182, 28, 184, 7, 161, 5)
+                p.quad(172, 11, 175, 20)
+                p.cubic(179, 26, 187, 30, 194, 24)
+                p.closeSubpath()
+                p.start(199, 28)
+                p.quad(186, 28, 177, 33)
+                p.quad(168, 40, 139, 35)
+                p.cubic(167, 45, 171, 45, 184, 34)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 0.73, alpha: 0.94) { p in
+                p.start(3, 23)
+                p.quad(16, 25, 19, 17)
+                p.quad(27, 3, 47, 7)
+                p.start(6, 31)
+                p.quad(20, 30, 26, 39)
+                p.quad(35, 45, 66, 39)
+                p.start(197, 23)
+                p.quad(184, 25, 181, 17)
+                p.quad(173, 3, 153, 7)
+                p.start(194, 31)
+                p.quad(180, 30, 174, 39)
+                p.quad(165, 45, 134, 39)
+            },
+            Layer(.light, .flickerA, alpha: 0.95) { p in
+                p.start(20, 19.8)
+                p.quad(20.42, 23.5, 23.19, 24)
+                p.quad(20.42, 24.5, 20, 28.2)
+                p.quad(19.58, 24.5, 16.81, 24)
+                p.quad(19.58, 23.5, 20, 19.8)
+                p.closeSubpath()
+                p.start(180, 19.8)
+                p.quad(180.42, 23.5, 183.19, 24)
+                p.quad(180.42, 24.5, 180, 28.2)
+                p.quad(179.58, 24.5, 176.81, 24)
+                p.quad(179.58, 23.5, 180, 19.8)
+                p.closeSubpath()
+                p.disc(27, 13, 1.1, 1.1)
+                p.disc(173, 13, 1.1, 1.1)
             }
         ])
 
     // Lưu Tinh · comet
     static let meteor = FrameArt("191635", "5D317F", "FFAA65", "FFF6D5",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.silk, width: 1.4, alpha: 0.84) { p in
                 p.disc(0, 0, 51.2, 51.2)
             },
@@ -5367,29 +6285,138 @@ private extension FrameArt {
                 p.disc(43, -37, 8.4, 8.4)
             },
             Layer(.light, .cometTail, pivot: CGPoint(x: 0, y: 0)) { p in
-                p.twinkle(43, -37, 11)
+                p.start(43, -48)
+                p.quad(44.1, -38.32, 51.36, -37)
+                p.quad(44.1, -35.68, 43, -26)
+                p.quad(41.9, -35.68, 34.64, -37)
+                p.quad(41.9, -38.32, 43, -48)
+                p.closeSubpath()
                 p.disc(43, -37, 4.3, 4.3)
             },
             Layer(.light, .cometTail, alpha: 0.87, pivot: CGPoint(x: 0, y: 0)) { p in
                 p.disc(-46, -32, 1.2, 1.2)
                 p.disc(-24, -57, 1.6, 1.6)
-                p.twinkle(10, -60, 4)
+                p.start(10, -64)
+                p.quad(10.4, -60.48, 13.04, -60)
+                p.quad(10.4, -59.52, 10, -56)
+                p.quad(9.6, -59.52, 6.96, -60)
+                p.quad(9.6, -60.48, 10, -64)
+                p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(-31, 43, 8.5)
+                p.start(-31, 34.5)
+                p.quad(-30.15, 41.98, -24.54, 43)
+                p.quad(-30.15, 44.02, -31, 51.5)
+                p.quad(-31.85, 44.02, -37.46, 43)
+                p.quad(-31.85, 41.98, -31, 34.5)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(-31, 43, 5)
+                p.start(-31, 38)
+                p.quad(-30.5, 42.4, -27.2, 43)
+                p.quad(-30.5, 43.6, -31, 48)
+                p.quad(-31.5, 43.6, -34.8, 43)
+                p.quad(-31.5, 42.4, -31, 38)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(25, 49, 5.1)
+                p.start(25, 43.9)
+                p.quad(25.51, 48.39, 28.88, 49)
+                p.quad(25.51, 49.61, 25, 54.1)
+                p.quad(24.49, 49.61, 21.12, 49)
+                p.quad(24.49, 48.39, 25, 43.9)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(25, 49, 3)
+                p.start(25, 46)
+                p.quad(25.3, 48.64, 27.28, 49)
+                p.quad(25.3, 49.36, 25, 52)
+                p.quad(24.7, 49.36, 22.72, 49)
+                p.quad(24.7, 48.64, 25, 46)
+                p.closeSubpath()
+            },
+            Layer(.satin, .cometTail, alpha: 0.87, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(41, -39)
+                p.cubic(18, -71, -34, -72, -52, -28)
+                p.cubic(-25, -60, 0, -68, 41, -39)
+                p.closeSubpath()
+                p.start(27, -48)
+                p.cubic(-21, -79, -63, -32, -61, 3)
+                p.quad(-58, -39, -20, -48)
+                p.quad(4, -55, 27, -48)
+                p.closeSubpath()
+                p.start(-49, -27)
+                p.quad(-66, 7, -45, 35)
+                p.quad(-65, 18, -49, -27)
+                p.closeSubpath()
+            },
+            Layer(.light, .cometTail, width: 0.82, alpha: 0.89, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(37, -41)
+                p.quad(10, -62, -27, -50)
+                p.start(17, -57)
+                p.quad(-20, -66, -42, -41)
+                p.start(-30, -43)
+                p.quad(-54, -31, -58, -5)
+            },
+            Layer(.white, .cometTail, alpha: 0.9, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(40, -47)
+                p.quad(40.7, -40.84, 45.32, -40)
+                p.quad(40.7, -39.16, 40, -33)
+                p.quad(39.3, -39.16, 34.68, -40)
+                p.quad(39.3, -40.84, 40, -47)
+                p.closeSubpath()
+                p.start(23, -56.1)
+                p.quad(23.31, -53.37, 25.36, -53)
+                p.quad(23.31, -52.63, 23, -49.9)
+                p.quad(22.69, -52.63, 20.64, -53)
+                p.quad(22.69, -53.37, 23, -56.1)
+                p.closeSubpath()
+                p.disc(-5, -58, 1.2, 1.2)
+                p.start(-34, -50.2)
+                p.quad(-33.68, -47.38, -31.57, -47)
+                p.quad(-33.68, -46.62, -34, -43.8)
+                p.quad(-34.32, -46.62, -36.43, -47)
+                p.quad(-34.32, -47.38, -34, -50.2)
+                p.closeSubpath()
+                p.disc(-60, -7, 1.2, 1.2)
+            },
+            Layer(.rim, .flickerB, alpha: 0.28) { p in
+                p.start(17, 45.2)
+                p.quad(17.68, 51.18, 22.17, 52)
+                p.quad(17.68, 52.82, 17, 58.8)
+                p.quad(16.32, 52.82, 11.83, 52)
+                p.quad(16.32, 51.18, 17, 45.2)
+                p.closeSubpath()
+            },
+            Layer(.light, .flickerB, alpha: 0.99) { p in
+                p.start(17, 48)
+                p.quad(17.4, 51.52, 20.04, 52)
+                p.quad(17.4, 52.48, 17, 56)
+                p.quad(16.6, 52.48, 13.96, 52)
+                p.quad(16.6, 51.52, 17, 48)
+                p.closeSubpath()
+            },
+            Layer(.rim, .silkFall, width: 0.73, alpha: 0.91) { p in
+                p.start(-7, 50)
+                p.quad(16, 62, 38, 39)
+                p.quad(27, 48, 21, 48)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
+                p.start(2, 32)
+                p.quad(30, 27, 52, 8)
+                p.quad(97, 11, 136, 8)
+                p.cubic(175, 2, 195, 12, 191, 26)
+                p.cubic(188, 41, 160, 42, 143, 41)
+                p.quad(66, 38, 13, 43)
+                p.line(34, 32)
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
                 p.start(2, 32)
                 p.quad(30, 27, 52, 8)
                 p.quad(97, 11, 136, 8)
@@ -5442,28 +6469,119 @@ private extension FrameArt {
                 p.disc(181, 22, 20, 19)
             },
             Layer(.rim, .flickerA, alpha: 0.28) { p in
-                p.twinkle(182, 22, 18.7)
+                p.start(182, 3.3)
+                p.quad(183.87, 19.76, 196.21, 22)
+                p.quad(183.87, 24.24, 182, 40.7)
+                p.quad(180.13, 24.24, 167.79, 22)
+                p.quad(180.13, 19.76, 182, 3.3)
+                p.closeSubpath()
             },
             Layer(.light, .flickerA, alpha: 0.99) { p in
-                p.twinkle(182, 22, 11)
+                p.start(182, 11)
+                p.quad(183.1, 20.68, 190.36, 22)
+                p.quad(183.1, 23.32, 182, 33)
+                p.quad(180.9, 23.32, 173.64, 22)
+                p.quad(180.9, 20.68, 182, 11)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(28, 30, 6.8)
+                p.start(28, 23.2)
+                p.quad(28.68, 29.18, 33.17, 30)
+                p.quad(28.68, 30.82, 28, 36.8)
+                p.quad(27.32, 30.82, 22.83, 30)
+                p.quad(27.32, 29.18, 28, 23.2)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(28, 30, 4)
+                p.start(28, 26)
+                p.quad(28.4, 29.52, 31.04, 30)
+                p.quad(28.4, 30.48, 28, 34)
+                p.quad(27.6, 30.48, 24.96, 30)
+                p.quad(27.6, 29.52, 28, 26)
+                p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(158, 36, 5.1)
+                p.start(158, 30.9)
+                p.quad(158.51, 35.39, 161.88, 36)
+                p.quad(158.51, 36.61, 158, 41.1)
+                p.quad(157.49, 36.61, 154.12, 36)
+                p.quad(157.49, 35.39, 158, 30.9)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(158, 36, 3)
+                p.start(158, 33)
+                p.quad(158.3, 35.64, 160.28, 36)
+                p.quad(158.3, 36.36, 158, 39)
+                p.quad(157.7, 36.36, 155.72, 36)
+                p.quad(157.7, 35.64, 158, 33)
+                p.closeSubpath()
+            },
+            Layer(.satin, .silkFall, alpha: 0.92) { p in
+                p.start(2, 38)
+                p.quad(25, 27, 44, 5)
+                p.quad(35, 19, 33, 25)
+                p.quad(26, 32, 2, 38)
+                p.closeSubpath()
+                p.start(3, 42)
+                p.quad(41, 31, 60, 37)
+                p.quad(43, 42, 3, 42)
+                p.closeSubpath()
+                p.start(125, 11)
+                p.quad(184, -2, 193, 21)
+                p.quad(181, 8, 125, 11)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkLift, width: 0.73, alpha: 0.73) { p in
+                p.start(3, 33)
+                p.cubic(24, 27, 26, 15, 56, 6)
+                p.start(19, 42)
+                p.quad(42, 37, 73, 38)
+                p.start(121, 8)
+                p.cubic(161, 7, 184, 14, 181, 23)
+            },
+            Layer(.light, .lightOne, alpha: 0.95) { p in
+                p.disc(12, 31, 1.2, 1.2)
+                p.start(26, 19)
+                p.quad(26.3, 21.64, 28.28, 22)
+                p.quad(26.3, 22.36, 26, 25)
+                p.quad(25.7, 22.36, 23.72, 22)
+                p.quad(25.7, 21.64, 26, 19)
+                p.closeSubpath()
+                p.disc(33, 15, 0.94, 0.94)
+                p.start(169, 10.7)
+                p.quad(169.23, 12.72, 170.75, 13)
+                p.quad(169.23, 13.28, 169, 15.3)
+                p.quad(168.77, 13.28, 167.25, 13)
+                p.quad(168.77, 12.72, 169, 10.7)
+                p.closeSubpath()
+                p.start(189, 29.8)
+                p.quad(189.22, 31.74, 190.67, 32)
+                p.quad(189.22, 32.26, 189, 34.2)
+                p.quad(188.78, 32.26, 187.33, 32)
+                p.quad(188.78, 31.74, 189, 29.8)
+                p.closeSubpath()
+            },
+            Layer(.light, .flotsam, alpha: 0.93) { p in
+                p.start(20, 25.3)
+                p.quad(20.17, 26.8, 21.29, 27)
+                p.quad(20.17, 27.2, 20, 28.7)
+                p.quad(19.83, 27.2, 18.71, 27)
+                p.quad(19.83, 26.8, 20, 25.3)
+                p.closeSubpath()
+                p.disc(32, 35, 1, 1)
+                p.disc(11, 36, 0.88, 0.88)
             }
         ])
 
     // Nhật Nguyệt · twin_orbit
     static let eclipse = FrameArt("101E42", "194B79", "FFB755", "FFF2BE",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.moonbeam, width: 1.3, alpha: 0.86) { p in
                 p.disc(0, 0, 51, 51)
             },
@@ -5554,20 +6672,146 @@ private extension FrameArt {
                 p.closeSubpath()
             },
             Layer(.white, .noon, pivot: CGPoint(x: 0, y: 0)) { p in
-                p.twinkle(46, 33, 3.9)
+                p.start(46, 29.1)
+                p.quad(46.39, 32.53, 48.96, 33)
+                p.quad(46.39, 33.47, 46, 36.9)
+                p.quad(45.61, 33.47, 43.04, 33)
+                p.quad(45.61, 32.53, 46, 29.1)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.86) { p in
-                p.twinkle(-21, 52, 3.7)
+                p.start(-21, 48.3)
+                p.quad(-20.63, 51.56, -18.19, 52)
+                p.quad(-20.63, 52.44, -21, 55.7)
+                p.quad(-21.37, 52.44, -23.81, 52)
+                p.quad(-21.37, 51.56, -21, 48.3)
+                p.closeSubpath()
                 p.start(21, 48.3)
                 p.quad(20.63, 51.56, 18.19, 52)
                 p.quad(20.63, 52.44, 21, 55.7)
                 p.quad(21.37, 52.44, 23.81, 52)
                 p.quad(21.37, 51.56, 21, 48.3)
                 p.closeSubpath()
+            },
+            Layer(.sunbeam, .noon, alpha: 0.58, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-32, -47)
+                p.quad(-2, -69, 33, -47)
+                p.quad(0, -62, -32, -47)
+                p.closeSubpath()
+                p.start(-55, -20)
+                p.quad(-59, 4, -51, 18)
+                p.quad(-62, 5, -55, -20)
+                p.closeSubpath()
+            },
+            Layer(.moonbeam, .noon, alpha: 0.76, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(32, 47)
+                p.quad(2, 69, -33, 47)
+                p.quad(0, 62, 32, 47)
+                p.closeSubpath()
+                p.start(55, 20)
+                p.quad(59, -4, 51, -18)
+                p.quad(62, -5, 55, 20)
+                p.closeSubpath()
+            },
+            Layer(.light, .noon, width: 0.94, alpha: 0.75, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-29, -53)
+                p.quad(-6, -63, 10, -58)
+                p.start(29, -45)
+                p.quad(45, -37, 52, -17)
+                p.start(54, -15)
+                p.line(56, -11)
+                p.start(29, 53)
+                p.quad(6, 63, -10, 58)
+                p.start(-29, 45)
+                p.quad(-45, 37, -52, 17)
+                p.start(-54, 15)
+                p.line(-56, 11)
+            },
+            Layer(.white, .backward, alpha: 0.9, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(0, -61.5)
+                p.quad(0.45, -57.54, 3.42, -57)
+                p.quad(0.45, -56.46, 0, -52.5)
+                p.quad(-0.45, -56.46, -3.42, -57)
+                p.quad(-0.45, -57.54, 0, -61.5)
+                p.closeSubpath()
+                p.disc(9, -56, 1, 1)
+                p.disc(-9, -56, 1.2, 1.2)
+                p.start(61.5, 0)
+                p.quad(57.54, 0.45, 57, 3.42)
+                p.quad(56.46, 0.45, 52.5, 0)
+                p.quad(56.46, -0.45, 57, -3.42)
+                p.quad(57.54, -0.45, 61.5, 0)
+                p.closeSubpath()
+                p.start(56, 10)
+                p.cubic(55.45, 10, 55, 9.55, 55, 9)
+                p.cubic(55, 8.45, 55.45, 8, 56, 8)
+                p.cubic(56.55, 8, 57, 8.45, 57, 9)
+                p.cubic(57, 9.55, 56.55, 10, 56, 10)
+                p.closeSubpath()
+                p.start(56, -7.8)
+                p.cubic(55.34, -7.8, 54.8, -8.34, 54.8, -9)
+                p.cubic(54.8, -9.66, 55.34, -10.2, 56, -10.2)
+                p.cubic(56.66, -10.2, 57.2, -9.66, 57.2, -9)
+                p.cubic(57.2, -8.34, 56.66, -7.8, 56, -7.8)
+                p.closeSubpath()
+                p.start(0, 61.5)
+                p.quad(-0.45, 57.54, -3.42, 57)
+                p.quad(-0.45, 56.46, 0, 52.5)
+                p.quad(0.45, 56.46, 3.42, 57)
+                p.quad(0.45, 57.54, 0, 61.5)
+                p.closeSubpath()
+                p.start(-10, 56)
+                p.cubic(-10, 55.45, -9.55, 55, -9, 55)
+                p.cubic(-8.45, 55, -8, 55.45, -8, 56)
+                p.cubic(-8, 56.55, -8.45, 57, -9, 57)
+                p.cubic(-9.55, 57, -10, 56.55, -10, 56)
+                p.closeSubpath()
+                p.start(7.8, 56)
+                p.cubic(7.8, 55.34, 8.34, 54.8, 9, 54.8)
+                p.cubic(9.66, 54.8, 10.2, 55.34, 10.2, 56)
+                p.cubic(10.2, 56.66, 9.66, 57.2, 9, 57.2)
+                p.cubic(8.34, 57.2, 7.8, 56.66, 7.8, 56)
+                p.closeSubpath()
+                p.start(-61.5, 0)
+                p.quad(-57.54, -0.45, -57, -3.42)
+                p.quad(-56.46, -0.45, -52.5, 0)
+                p.quad(-56.46, 0.45, -57, 3.42)
+                p.quad(-57.54, 0.45, -61.5, 0)
+                p.closeSubpath()
+                p.start(-56, -10)
+                p.cubic(-55.45, -10, -55, -9.55, -55, -9)
+                p.cubic(-55, -8.45, -55.45, -8, -56, -8)
+                p.cubic(-56.55, -8, -57, -8.45, -57, -9)
+                p.cubic(-57, -9.55, -56.55, -10, -56, -10)
+                p.closeSubpath()
+                p.start(-56, 7.8)
+                p.cubic(-55.34, 7.8, -54.8, 8.34, -54.8, 9)
+                p.cubic(-54.8, 9.66, -55.34, 10.2, -56, 10.2)
+                p.cubic(-56.66, 10.2, -57.2, 9.66, -57.2, 9)
+                p.cubic(-57.2, 8.34, -56.66, 7.8, -56, 7.8)
+                p.closeSubpath()
+            },
+            Layer(.vapor, width: 1.2, alpha: 0.91) { p in
+                p.disc(0, 0, 53.4, 53.4)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
+                p.start(4, 24)
+                p.quad(5, 6, 25, 7)
+                p.quad(80, 14, 100, 6)
+                p.quad(120, 14, 175, 7)
+                p.quad(195, 6, 196, 24)
+                p.quad(195, 42, 175, 41)
+                p.quad(120, 35, 100, 42)
+                p.quad(80, 35, 25, 41)
+                p.quad(5, 42, 4, 24)
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
                 p.start(4, 24)
                 p.quad(5, 6, 25, 7)
                 p.quad(80, 14, 100, 6)
@@ -5673,19 +6917,44 @@ private extension FrameArt {
                 p.closeSubpath()
             },
             Layer(.white, .moon, pivot: CGPoint(x: 178, y: 24)) { p in
-                p.twinkle(182.72, 21.64, 4.6)
+                p.start(182.72, 17.04)
+                p.quad(183.18, 21.09, 186.22, 21.64)
+                p.quad(183.18, 22.19, 182.72, 26.24)
+                p.quad(182.26, 22.19, 179.22, 21.64)
+                p.quad(182.26, 21.09, 182.72, 17.04)
+                p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(100, 7, 8.5)
+                p.start(100, -1.5)
+                p.quad(100.85, 5.98, 106.46, 7)
+                p.quad(100.85, 8.02, 100, 15.5)
+                p.quad(99.15, 8.02, 93.54, 7)
+                p.quad(99.15, 5.98, 100, -1.5)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(100, 7, 5)
+                p.start(100, 2)
+                p.quad(100.5, 6.4, 103.8, 7)
+                p.quad(100.5, 7.6, 100, 12)
+                p.quad(99.5, 7.6, 96.2, 7)
+                p.quad(99.5, 6.4, 100, 2)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(100, 41, 6.46)
+                p.start(100, 34.54)
+                p.quad(100.65, 40.22, 104.91, 41)
+                p.quad(100.65, 41.78, 100, 47.46)
+                p.quad(99.35, 41.78, 95.09, 41)
+                p.quad(99.35, 40.22, 100, 34.54)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(100, 41, 3.8)
+                p.start(100, 37.2)
+                p.quad(100.38, 40.54, 102.89, 41)
+                p.quad(100.38, 41.46, 100, 44.8)
+                p.quad(99.62, 41.46, 97.11, 41)
+                p.quad(99.62, 40.54, 100, 37.2)
+                p.closeSubpath()
             },
             Layer(.rim, .trailOfStars, width: 3.3000000000000003, alpha: 0.21) { p in
                 p.start(21, 7)
@@ -5696,13 +6965,63 @@ private extension FrameArt {
                 p.start(21, 7)
                 p.quad(75, 14, 100, 6)
                 p.quad(127, 14, 178, 7)
+            },
+            Layer(.sunbeam, .silkLift, alpha: 0.69) { p in
+                p.start(3, 23)
+                p.quad(4, 4, 27, 4)
+                p.quad(42, 6, 74, 11)
+                p.quad(28, 6, 26, 9)
+                p.quad(6, 13, 3, 23)
+                p.closeSubpath()
+                p.start(18, 38)
+                p.quad(29, 36, 72, 41)
+                p.quad(23, 43, 18, 38)
+                p.closeSubpath()
+            },
+            Layer(.moonbeam, .silkFall, alpha: 0.7) { p in
+                p.start(197, 26)
+                p.quad(185, 52, 139, 38)
+                p.quad(180, 42, 197, 26)
+                p.closeSubpath()
+                p.start(182, 10)
+                p.quad(164, 6, 112, 10)
+                p.quad(157, 1, 182, 10)
+                p.closeSubpath()
+            },
+            Layer(.light, .lightTwo, alpha: 0.95) { p in
+                p.disc(12, 13, 1, 1)
+                p.start(35, 13.2)
+                p.quad(35.28, 15.66, 37.13, 16)
+                p.quad(35.28, 16.34, 35, 18.8)
+                p.quad(34.72, 16.34, 32.87, 16)
+                p.quad(34.72, 15.66, 35, 13.2)
+                p.closeSubpath()
+                p.start(163, 29.9)
+                p.quad(163.21, 31.75, 164.6, 32)
+                p.quad(163.21, 32.25, 163, 34.1)
+                p.quad(162.79, 32.25, 161.4, 32)
+                p.quad(162.79, 31.75, 163, 29.9)
+                p.closeSubpath()
+                p.start(171, 12.4)
+                p.quad(171.26, 14.69, 172.98, 15)
+                p.quad(171.26, 15.31, 171, 17.6)
+                p.quad(170.74, 15.31, 169.02, 15)
+                p.quad(170.74, 14.69, 171, 12.4)
+                p.closeSubpath()
+                p.disc(189, 22, 1.4, 1.4)
             }
         ])
 
     // Thiên Phù · rune_circle
     static let talisman = FrameArt("321419", "912F1A", "FCC05D", "FFF1B2",
         ring: [
-            Layer(.rim, width: 1.7, alpha: 0.96) { p in
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
+            Layer(.rim, width: 1.7, alpha: 0.81) { p in
                 p.disc(0, 0, 50.7, 50.7)
             },
             Layer(.enamel, width: 8, alpha: 0.57) { p in
@@ -5870,22 +7189,8 @@ private extension FrameArt {
                 p.start(-11.6, -55.11)
                 p.line(-10.67, -52.26)
             },
-            Layer(.rim, width: 1, alpha: 0.68) { p in
+            Layer(.rim, width: 1, alpha: 0.57) { p in
                 p.disc(0, 0, 61, 61)
-            },
-            Layer(.rim, width: 1.4, alpha: 0.84) { p in
-                p.start(-6, -63)
-                p.line(0, -66)
-                p.line(6, -63)
-                p.start(63, -6)
-                p.line(66, 0)
-                p.line(63, 6)
-                p.start(6, 63)
-                p.line(0, 66)
-                p.line(-6, 63)
-                p.start(-63, 6)
-                p.line(-66, 0)
-                p.line(-63, -6)
             },
             Layer(.nimbus, .flickerA, alpha: 0.87) { p in
                 p.disc(39, 36, 20, 20)
@@ -5919,48 +7224,137 @@ private extension FrameArt {
                 p.line(40.16, 19.77)
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(-29, -50, 10.2)
+                p.start(-29, -60.2)
+                p.quad(-27.98, -51.22, -21.25, -50)
+                p.quad(-27.98, -48.78, -29, -39.8)
+                p.quad(-30.02, -48.78, -36.75, -50)
+                p.quad(-30.02, -51.22, -29, -60.2)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(-29, -50, 6)
+                p.start(-29, -56)
+                p.quad(-28.4, -50.72, -24.44, -50)
+                p.quad(-28.4, -49.28, -29, -44)
+                p.quad(-29.6, -49.28, -33.56, -50)
+                p.quad(-29.6, -50.72, -29, -56)
+                p.closeSubpath()
+            },
+            Layer(.satin, .silkFall, alpha: 0.89) { p in
+                p.start(-61, -18)
+                p.cubic(-57, -45, -19, -54, -5, -66)
+                p.quad(-42, -59, -54, -35)
+                p.quad(-56, -30, -61, -18)
+                p.closeSubpath()
+                p.start(61, 18)
+                p.cubic(57, 45, 19, 54, 5, 66)
+                p.quad(42, 59, 54, 35)
+                p.quad(56, 30, 61, 18)
+                p.closeSubpath()
+            },
+            Layer(.light, .backward, width: 0.68, alpha: 0.81, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-12, -62)
+                p.quad(-1, -66, 11, -62)
+                p.start(13, -62)
+                p.line(14, -62)
+                p.start(35.36, -52.33)
+                p.quad(45.96, -47.38, 51.62, -36.06)
+                p.start(53.03, -34.65)
+                p.line(53.74, -33.94)
+                p.start(62, -12)
+                p.quad(66, -1, 62, 11)
+                p.start(62, 13)
+                p.line(62, 14)
+                p.start(52.33, 35.36)
+                p.quad(47.38, 45.96, 36.06, 51.62)
+                p.start(34.65, 53.03)
+                p.line(33.94, 53.74)
+                p.start(12, 62)
+                p.quad(1, 66, -11, 62)
+                p.start(-13, 62)
+                p.line(-14, 62)
+                p.start(-35.36, 52.33)
+                p.quad(-45.96, 47.38, -51.62, 36.06)
+                p.start(-53.03, 34.65)
+                p.line(-53.74, 33.94)
+                p.start(-62, 12)
+                p.quad(-66, 1, -62, -11)
+                p.start(-62, -13)
+                p.line(-62, -14)
+                p.start(-52.33, -35.36)
+                p.quad(-47.38, -45.96, -36.06, -51.62)
+                p.start(-34.65, -53.03)
+                p.line(-33.94, -53.74)
+            },
+            Layer(.light, .flickerA, alpha: 0.95) { p in
+                p.start(0, -66.1)
+                p.quad(0.51, -61.61, 3.88, -61)
+                p.quad(0.51, -60.39, 0, -55.9)
+                p.quad(-0.51, -60.39, -3.88, -61)
+                p.quad(-0.51, -61.61, 0, -66.1)
+                p.closeSubpath()
+                p.start(-61, -7.2)
+                p.quad(-60.68, -4.38, -58.57, -4)
+                p.quad(-60.68, -3.62, -61, -0.8)
+                p.quad(-61.32, -3.62, -63.43, -4)
+                p.quad(-61.32, -4.38, -61, -7.2)
+                p.closeSubpath()
+                p.start(61, 1.1)
+                p.quad(61.29, 3.65, 63.2, 4)
+                p.quad(61.29, 4.35, 61, 6.9)
+                p.quad(60.71, 4.35, 58.8, 4)
+                p.quad(60.71, 3.65, 61, 1.1)
+                p.closeSubpath()
+                p.disc(-27, 56, 1.3, 1.3)
+            },
+            Layer(.solar, .breathe, alpha: 0.7) { p in
+                p.disc(-29, -49, 17, 17)
+            },
+            Layer(.sunbeam, .flotsam, alpha: 0.93) { p in
+                p.disc(-53, 30, 1.6, 1.6)
+                p.start(57, 12.2)
+                p.quad(57.18, 13.78, 58.37, 14)
+                p.quad(57.18, 14.22, 57, 15.8)
+                p.quad(56.82, 14.22, 55.63, 14)
+                p.quad(56.82, 13.78, 57, 12.2)
+                p.closeSubpath()
+                p.start(20, 54.6)
+                p.quad(20.24, 56.71, 21.82, 57)
+                p.quad(20.24, 57.29, 20, 59.4)
+                p.quad(19.76, 57.29, 18.18, 57)
+                p.quad(19.76, 56.71, 20, 54.6)
+                p.closeSubpath()
+                p.disc(50, 22, 1.1, 1.1)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
-                p.start(7, 10)
-                p.line(21, 10)
-                p.line(21, 5)
-                p.line(57, 8)
-                p.line(143, 8)
-                p.line(179, 5)
-                p.line(179, 10)
-                p.line(193, 10)
-                p.line(189, 39)
-                p.line(156, 39)
-                p.line(150, 42)
-                p.line(50, 42)
-                p.line(44, 39)
-                p.line(11, 39)
+                p.contour([
+                    7, 10, 21, 10, 21, 5, 57, 8, 143, 8, 179, 5,
+                    179, 10, 193, 10, 189, 39, 156, 39, 150, 42, 50, 42,
+                    44, 39, 11, 39
+                ])
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1.15, alpha: 0.95) { p in
-                p.start(7, 10)
-                p.line(21, 10)
-                p.line(21, 5)
-                p.line(57, 8)
-                p.line(143, 8)
-                p.line(179, 5)
-                p.line(179, 10)
-                p.line(193, 10)
-                p.line(189, 39)
-                p.line(156, 39)
-                p.line(150, 42)
-                p.line(50, 42)
-                p.line(44, 39)
-                p.line(11, 39)
+            Layer(.depth, alpha: 0.52) { p in
+                p.contour([
+                    7, 10, 21, 10, 21, 5, 57, 8, 143, 8, 179, 5,
+                    179, 10, 193, 10, 189, 39, 156, 39, 150, 42, 50, 42,
+                    44, 39, 11, 39
+                ])
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1, alpha: 0.76) { p in
+            Layer(.rim, width: 1.15, alpha: 0.8) { p in
+                p.contour([
+                    7, 10, 21, 10, 21, 5, 57, 8, 143, 8, 179, 5,
+                    179, 10, 193, 10, 189, 39, 156, 39, 150, 42, 50, 42,
+                    44, 39, 11, 39
+                ])
+                p.closeSubpath()
+            },
+            Layer(.rim, width: 1, alpha: 0.64) { p in
                 p.start(25, 13)
                 p.line(32, 13)
                 p.line(32, 10)
@@ -6050,7 +7444,7 @@ private extension FrameArt {
                 p.line(153, 38)
                 p.line(174, 38)
             },
-            Layer(.light, .shimmer, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .shimmer, width: 1.1, alpha: 0.86) { p in
                 p.start(25, 38)
                 p.line(53, 38)
                 p.line(61, 41)
@@ -6071,12 +7465,78 @@ private extension FrameArt {
                 p.line(100, 9.65)
                 p.line(97.6, 7)
                 p.closeSubpath()
+            },
+            Layer(.satin, .silkLift, alpha: 0.74) { p in
+                p.start(5, 15)
+                p.quad(10, 5, 32, 7)
+                p.quad(42, 9, 52, 4)
+                p.quad(36, 12, 14, 14)
+                p.closeSubpath()
+                p.start(3, 21)
+                p.quad(10, 32, 2, 43)
+                p.quad(14, 38, 11, 26)
+                p.closeSubpath()
+                p.start(25, 37)
+                p.quad(32, 46, 57, 41)
+                p.quad(37, 40, 25, 37)
+                p.closeSubpath()
+                p.start(195, 15)
+                p.quad(190, 5, 168, 7)
+                p.quad(158, 9, 148, 4)
+                p.quad(164, 12, 186, 14)
+                p.closeSubpath()
+                p.start(197, 21)
+                p.quad(190, 32, 198, 43)
+                p.quad(186, 38, 189, 26)
+                p.closeSubpath()
+                p.start(175, 37)
+                p.quad(168, 46, 143, 41)
+                p.quad(163, 40, 175, 37)
+                p.closeSubpath()
+            },
+            Layer(.light, .lightTwo, alpha: 0.95) { p in
+                p.start(34, 10.3)
+                p.quad(34.27, 12.68, 36.05, 13)
+                p.quad(34.27, 13.32, 34, 15.7)
+                p.quad(33.73, 13.32, 31.95, 13)
+                p.quad(33.73, 12.68, 34, 10.3)
+                p.closeSubpath()
+                p.start(166, 10.3)
+                p.quad(166.27, 12.68, 168.05, 13)
+                p.quad(166.27, 13.32, 166, 15.7)
+                p.quad(165.73, 13.32, 163.95, 13)
+                p.quad(165.73, 12.68, 166, 10.3)
+                p.closeSubpath()
+                p.start(24, 34.8)
+                p.quad(24.22, 36.74, 25.67, 37)
+                p.quad(24.22, 37.26, 24, 39.2)
+                p.quad(23.78, 37.26, 22.33, 37)
+                p.quad(23.78, 36.74, 24, 34.8)
+                p.closeSubpath()
+                p.start(176, 34.8)
+                p.quad(176.22, 36.74, 177.67, 37)
+                p.quad(176.22, 37.26, 176, 39.2)
+                p.quad(175.78, 37.26, 174.33, 37)
+                p.quad(175.78, 36.74, 176, 34.8)
+                p.closeSubpath()
+                p.start(101, 35.3)
+                p.quad(101.37, 38.56, 103.81, 39)
+                p.quad(101.37, 39.44, 101, 42.7)
+                p.quad(100.63, 39.44, 98.19, 39)
+                p.quad(100.63, 38.56, 101, 35.3)
+                p.closeSubpath()
             }
         ])
 
     // Càn Khôn · double_ring
     static let heavens = FrameArt("141B2E", "314365", "D5B378", "FFF3CC",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.rim, width: 1.8, alpha: 0.84) { p in
                 p.disc(0, 0, 53, 53)
             },
@@ -6230,9 +7690,99 @@ private extension FrameArt {
                 p.line(-40.31, -47.38)
                 p.start(-34.65, -48.79)
                 p.line(-36.06, -50.2)
+            },
+            Layer(.satin, .sail, alpha: 0.86, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-55, -22)
+                p.quad(-28, -69, 18, -55)
+                p.quad(-21, -55, -55, -22)
+                p.closeSubpath()
+                p.start(-55, -17)
+                p.quad(-62, 8, -41, 37)
+                p.quad(-60, 20, -55, -17)
+                p.closeSubpath()
+                p.start(55, 22)
+                p.quad(28, 69, -18, 55)
+                p.quad(21, 55, 55, 22)
+                p.closeSubpath()
+                p.start(55, 17)
+                p.quad(62, -8, 41, -37)
+                p.quad(60, -20, 55, 17)
+                p.closeSubpath()
+            },
+            Layer(.moonbeam, .pendulum, alpha: 0.74, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-44, -32)
+                p.quad(-58, -20, -56, 9)
+                p.quad(-65, -16, -44, -32)
+                p.closeSubpath()
+                p.start(-56, 16)
+                p.quad(-49, 32, -37, 39)
+                p.quad(-51, 35, -56, 16)
+                p.closeSubpath()
+                p.start(44, 32)
+                p.quad(58, 20, 56, -9)
+                p.quad(65, 16, 44, 32)
+                p.closeSubpath()
+                p.start(56, -16)
+                p.quad(49, -32, 37, -39)
+                p.quad(51, -35, 56, -16)
+                p.closeSubpath()
+            },
+            Layer(.light, .mantra, alpha: 0.98, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.disc(41, 40, 1.3, 1.3)
+                p.start(37, 40)
+                p.quad(37.3, 42.64, 39.28, 43)
+                p.quad(37.3, 43.36, 37, 46)
+                p.quad(36.7, 43.36, 34.72, 43)
+                p.quad(36.7, 42.64, 37, 40)
+                p.closeSubpath()
+                p.start(-40, 42.3)
+                p.cubic(-40.72, 42.3, -41.3, 41.72, -41.3, 41)
+                p.cubic(-41.3, 40.28, -40.72, 39.7, -40, 39.7)
+                p.cubic(-39.28, 39.7, -38.7, 40.28, -38.7, 41)
+                p.cubic(-38.7, 41.72, -39.28, 42.3, -40, 42.3)
+                p.closeSubpath()
+                p.start(-40, 37)
+                p.quad(-42.64, 37.3, -43, 39.28)
+                p.quad(-43.36, 37.3, -46, 37)
+                p.quad(-43.36, 36.7, -43, 34.72)
+                p.quad(-42.64, 36.7, -40, 37)
+                p.closeSubpath()
+                p.start(-42.3, -40)
+                p.cubic(-42.3, -40.72, -41.72, -41.3, -41, -41.3)
+                p.cubic(-40.28, -41.3, -39.7, -40.72, -39.7, -40)
+                p.cubic(-39.7, -39.28, -40.28, -38.7, -41, -38.7)
+                p.cubic(-41.72, -38.7, -42.3, -39.28, -42.3, -40)
+                p.closeSubpath()
+                p.start(-37, -40)
+                p.quad(-37.3, -42.64, -39.28, -43)
+                p.quad(-37.3, -43.36, -37, -46)
+                p.quad(-36.7, -43.36, -34.72, -43)
+                p.quad(-36.7, -42.64, -37, -40)
+                p.closeSubpath()
+                p.start(40, -42.3)
+                p.cubic(40.72, -42.3, 41.3, -41.72, 41.3, -41)
+                p.cubic(41.3, -40.28, 40.72, -39.7, 40, -39.7)
+                p.cubic(39.28, -39.7, 38.7, -40.28, 38.7, -41)
+                p.cubic(38.7, -41.72, 39.28, -42.3, 40, -42.3)
+                p.closeSubpath()
+                p.start(40, -37)
+                p.quad(42.64, -37.3, 43, -39.28)
+                p.quad(43.36, -37.3, 46, -37)
+                p.quad(43.36, -36.7, 43, -34.72)
+                p.quad(42.64, -36.7, 40, -37)
+                p.closeSubpath()
+            },
+            Layer(.solar, .afterglow, alpha: 0.81) { p in
+                p.disc(54, 0, 14, 14)
+            },
+            Layer(.solar, .breathe, alpha: 0.81) { p in
+                p.disc(-54, 0, 14, 14)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
                 p.start(15, 24)
                 p.line(29, 9)
@@ -6244,7 +7794,18 @@ private extension FrameArt {
                 p.cubic(87, 41, 60, 39, 29, 39)
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1.15, alpha: 0.95) { p in
+            Layer(.depth, alpha: 0.52) { p in
+                p.start(15, 24)
+                p.line(29, 9)
+                p.cubic(60, 9, 87, 7, 100, 5)
+                p.cubic(113, 7, 140, 9, 171, 9)
+                p.line(185, 24)
+                p.line(171, 39)
+                p.cubic(140, 39, 113, 41, 100, 43)
+                p.cubic(87, 41, 60, 39, 29, 39)
+                p.closeSubpath()
+            },
+            Layer(.rim, width: 1.15, alpha: 0.8) { p in
                 p.start(15, 24)
                 p.line(29, 9)
                 p.cubic(60, 9, 87, 7, 100, 5)
@@ -6292,16 +7853,36 @@ private extension FrameArt {
                 p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(22, 24, 8.5)
+                p.start(22, 15.5)
+                p.quad(22.85, 22.98, 28.46, 24)
+                p.quad(22.85, 25.02, 22, 32.5)
+                p.quad(21.15, 25.02, 15.54, 24)
+                p.quad(21.15, 22.98, 22, 15.5)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(22, 24, 5)
+                p.start(22, 19)
+                p.quad(22.5, 23.4, 25.8, 24)
+                p.quad(22.5, 24.6, 22, 29)
+                p.quad(21.5, 24.6, 18.2, 24)
+                p.quad(21.5, 23.4, 22, 19)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(178, 24, 8.5)
+                p.start(178, 15.5)
+                p.quad(178.85, 22.98, 184.46, 24)
+                p.quad(178.85, 25.02, 178, 32.5)
+                p.quad(177.15, 25.02, 171.54, 24)
+                p.quad(177.15, 22.98, 178, 15.5)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(178, 24, 5)
+                p.start(178, 19)
+                p.quad(178.5, 23.4, 181.8, 24)
+                p.quad(178.5, 24.6, 178, 29)
+                p.quad(177.5, 24.6, 174.2, 24)
+                p.quad(177.5, 23.4, 178, 19)
+                p.closeSubpath()
             },
             Layer(.rim, .trailOfStars, width: 3.3000000000000003, alpha: 0.21) { p in
                 p.start(24, 12)
@@ -6309,56 +7890,74 @@ private extension FrameArt {
                 p.quad(100, 46, 141, 39)
                 p.quad(188, 43, 188, 23)
             },
-            Layer(.light, .trailOfStars, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .trailOfStars, width: 1.1, alpha: 0.86) { p in
                 p.start(24, 12)
                 p.cubic(4, 17, 12, 48, 65, 39)
                 p.quad(100, 46, 141, 39)
                 p.quad(188, 43, 188, 23)
+            },
+            Layer(.satin, .silkLift, alpha: 0.9) { p in
+                p.start(3, 24)
+                p.quad(18, -2, 54, 11)
+                p.quad(17, 6, 3, 24)
+                p.closeSubpath()
+                p.start(7, 31)
+                p.quad(19, 44, 55, 37)
+                p.quad(16, 49, 7, 31)
+                p.closeSubpath()
+                p.start(197, 24)
+                p.quad(182, -2, 146, 11)
+                p.quad(183, 6, 197, 24)
+                p.closeSubpath()
+                p.start(193, 31)
+                p.quad(181, 44, 145, 37)
+                p.quad(184, 49, 193, 31)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 0.73, alpha: 0.81) { p in
+                p.start(10, 32)
+                p.cubic(18, 46, 40, 36, 55, 42)
+                p.start(18, 11)
+                p.quad(44, 13, 52, 8)
+                p.start(190, 32)
+                p.cubic(182, 46, 160, 36, 145, 42)
+                p.start(182, 11)
+                p.quad(156, 13, 148, 8)
+            },
+            Layer(.light, .flickerB, alpha: 0.95) { p in
+                p.start(99, 1.8)
+                p.quad(99.42, 5.5, 102.19, 6)
+                p.quad(99.42, 6.5, 99, 10.2)
+                p.quad(98.58, 6.5, 95.81, 6)
+                p.quad(98.58, 5.5, 99, 1.8)
+                p.closeSubpath()
+                p.start(101, 36.9)
+                p.quad(101.41, 40.51, 104.12, 41)
+                p.quad(101.41, 41.49, 101, 45.1)
+                p.quad(100.59, 41.49, 97.88, 41)
+                p.quad(100.59, 40.51, 101, 36.9)
+                p.closeSubpath()
+                p.disc(34, 11, 1.1, 1.1)
+                p.disc(166, 37, 1.1, 1.1)
             }
         ])
 
     // Bích Thủy · ripple
     static let water = FrameArt("08243B", "125480", "52D6FC", "D9FFFD",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.silk, width: 1.8, alpha: 0.84) { p in
                 p.disc(0, 0, 51, 51)
             },
             Layer(.rim, width: 2, alpha: 0.3) { p in
                 p.disc(0, 0, 54, 54)
             },
-            Layer(.aura, .floating, alpha: 0.82) { p in
-                p.start(-52, -20)
-                p.quad(-49, -1, -59, -2)
-                p.quad(-63, 6, -54, 8)
-                p.quad(-50, 7, -53, 4)
-                p.cubic(-61, 13, -48, 34, -29, 45)
-                p.quad(-61, 38, -64, 1)
-                p.quad(-61, 3, -58, -5)
-                p.closeSubpath()
-                p.start(52, -20)
-                p.quad(49, -1, 59, -2)
-                p.quad(63, 6, 54, 8)
-                p.quad(50, 7, 53, 4)
-                p.cubic(61, 13, 48, 34, 29, 45)
-                p.quad(61, 38, 64, 1)
-                p.quad(61, 3, 58, -5)
-                p.closeSubpath()
-            },
-            Layer(.light, .glyph, alpha: 0.79) { p in
-                p.start(-51, 9)
-                p.quad(-49, 25, -38, 34)
-                p.quad(-48, 30, -51, 21)
-                p.quad(-57, 24, -58, 14)
-                p.quad(-54, 21, -51, 9)
-                p.closeSubpath()
-                p.start(51, 9)
-                p.quad(49, 25, 38, 34)
-                p.quad(48, 30, 51, 21)
-                p.quad(57, 24, 58, 14)
-                p.quad(54, 21, 51, 9)
-                p.closeSubpath()
-            },
-            Layer(.rim, width: 1.45, alpha: 0.95) { p in
+            Layer(.rim, width: 1.45, alpha: 0.8) { p in
                 p.disc(0, 54, 20, 3)
             },
             Layer(.light, .pool, width: 1.95, pivot: CGPoint(x: 0, y: 54)) { p in
@@ -6410,10 +8009,93 @@ private extension FrameArt {
                 p.cubic(58.4, 21.23, 57.77, 20.6, 57, 20.6)
                 p.cubic(56.23, 20.6, 55.6, 21.23, 55.6, 22)
                 p.closeSubpath()
+            },
+            Layer(.aura, .foam, alpha: 0.94) { p in
+                p.start(-46, 39)
+                p.cubic(-54, 35, -70, 10, -57, -15)
+                p.quad(-61, -3, -52, 0)
+                p.cubic(-58, 4, -57, 15, -49, 14)
+                p.quad(-58, 9, -50, 3)
+                p.cubic(-50, 20, -44, 15, -44, 24)
+                p.quad(-46, 20, -50, 22)
+                p.quad(-47, 36, -22, 49)
+                p.quad(-34, 49, -46, 39)
+                p.closeSubpath()
+                p.start(46, 39)
+                p.cubic(54, 35, 70, 10, 57, -15)
+                p.quad(61, -3, 52, 0)
+                p.cubic(58, 4, 57, 15, 49, 14)
+                p.quad(58, 9, 50, 3)
+                p.cubic(50, 20, 44, 15, 44, 24)
+                p.quad(46, 20, 50, 22)
+                p.quad(47, 36, 22, 49)
+                p.quad(34, 49, 46, 39)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 1.18, alpha: 0.94) { p in
+                p.start(-58, -14)
+                p.cubic(-65, 4, -60, 17, -54, 23)
+                p.quad(-57, 17, -54, 14)
+                p.cubic(-54, 31, -37, 45, -28, 47)
+                p.quad(-48, 40, -51, 31)
+                p.start(58, -14)
+                p.cubic(65, 4, 60, 17, 54, 23)
+                p.quad(57, 17, 54, 14)
+                p.cubic(54, 31, 37, 45, 28, 47)
+                p.quad(48, 40, 51, 31)
+            },
+            Layer(.satin, .foam, alpha: 0.87) { p in
+                p.start(-44, 37)
+                p.quad(-28, 49, -1, 52)
+                p.quad(-34, 55, -52, 29)
+                p.closeSubpath()
+                p.start(-65, 10)
+                p.quad(-63, 25, -54, 30)
+                p.quad(-61, 20, -65, 10)
+                p.closeSubpath()
+                p.start(44, 37)
+                p.quad(28, 49, 1, 52)
+                p.quad(34, 55, 52, 29)
+                p.closeSubpath()
+                p.start(65, 10)
+                p.quad(63, 25, 54, 30)
+                p.quad(61, 20, 65, 10)
+                p.closeSubpath()
+            },
+            Layer(.nimbus, .breathe, alpha: 0.7) { p in
+                p.disc(-51, 22, 17, 17)
+            },
+            Layer(.nimbus, .afterglow, alpha: 0.72) { p in
+                p.disc(51, 22, 17, 17)
+            },
+            Layer(.light, .flotsam, alpha: 0.93) { p in
+                p.start(-58, 14.15)
+                p.quad(-57.81, 15.78, -56.59, 16)
+                p.quad(-57.81, 16.22, -58, 17.85)
+                p.quad(-58.19, 16.22, -59.41, 16)
+                p.quad(-58.19, 15.78, -58, 14.15)
+                p.closeSubpath()
+                p.disc(55, 10, 1.6, 1.6)
+                p.disc(32, 47, 1.25, 1.25)
+                p.disc(-49, 6, 1, 1)
+                p.disc(59, 21, 1, 1)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
+                p.start(7, 24)
+                p.cubic(7, 5, 41, 4, 67, 8)
+                p.quad(97, 11, 121, 8)
+                p.cubic(167, 2, 193, 11, 193, 23)
+                p.cubic(193, 40, 165, 45, 132, 40)
+                p.quad(101, 36, 71, 40)
+                p.cubic(34, 45, 7, 41, 7, 24)
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
                 p.start(7, 24)
                 p.cubic(7, 5, 41, 4, 67, 8)
                 p.quad(97, 11, 121, 8)
@@ -6433,7 +8115,7 @@ private extension FrameArt {
                 p.cubic(34, 45, 7, 41, 7, 24)
                 p.closeSubpath()
             },
-            Layer(.aura, .floating, alpha: 0.92) { p in
+            Layer(.aura, .foam, alpha: 0.92) { p in
                 p.start(4, 29)
                 p.cubic(0, 19, 12, 12, 18, 20)
                 p.quad(10, 16, 10, 24)
@@ -6480,7 +8162,7 @@ private extension FrameArt {
             Layer(.rim, .pool, width: 1.7, pivot: CGPoint(x: 100, y: 40)) { p in
                 p.disc(100, 40, 28, 5)
             },
-            Layer(.light, .afterwave, width: 1, pivot: CGPoint(x: 100, y: 40)) { p in
+            Layer(.light, .afterwave, width: 1, alpha: 0.88, pivot: CGPoint(x: 100, y: 40)) { p in
                 p.disc(100, 40, 40, 7)
             },
             Layer(.rim, .shimmer, width: 3.3000000000000003, alpha: 0.21) { p in
@@ -6489,17 +8171,73 @@ private extension FrameArt {
                 p.quad(104, 35, 168, 41)
                 p.quad(188, 40, 194, 26)
             },
-            Layer(.light, .shimmer, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .shimmer, width: 1.1, alpha: 0.86) { p in
                 p.start(7, 28)
                 p.quad(10, 44, 50, 41)
                 p.quad(104, 35, 168, 41)
                 p.quad(188, 40, 194, 26)
+            },
+            Layer(.satin, .silkLift, alpha: 0.81) { p in
+                p.start(4, 31)
+                p.cubic(12, 40, 26, 31, 27, 27)
+                p.quad(21, 40, 49, 36)
+                p.quad(19, 46, 4, 31)
+                p.closeSubpath()
+                p.start(1, 21)
+                p.quad(9, 10, 17, 16)
+                p.quad(8, 5, 1, 21)
+                p.closeSubpath()
+                p.start(196, 31)
+                p.cubic(188, 40, 174, 31, 173, 27)
+                p.quad(179, 40, 151, 36)
+                p.quad(181, 46, 196, 31)
+                p.closeSubpath()
+                p.start(199, 21)
+                p.quad(191, 10, 183, 16)
+                p.quad(192, 5, 199, 21)
+                p.closeSubpath()
+            },
+            Layer(.light, .foam, width: 0.73, alpha: 0.91) { p in
+                p.start(4, 19)
+                p.cubic(5, 10, 15, 11, 16, 15)
+                p.quad(15, 11, 23, 9)
+                p.start(9, 33)
+                p.cubic(16, 39, 23, 29, 28, 32)
+                p.quad(29, 37, 52, 38)
+                p.start(196, 19)
+                p.cubic(195, 10, 185, 11, 184, 15)
+                p.quad(185, 11, 177, 9)
+                p.start(191, 33)
+                p.cubic(184, 39, 177, 29, 172, 32)
+                p.quad(171, 37, 148, 38)
+            },
+            Layer(.light, .flickerA, alpha: 0.95) { p in
+                p.disc(12, 21, 1.3, 1.3)
+                p.disc(35, 29, 1.6, 1.6)
+                p.start(175, 20.3)
+                p.quad(175.17, 21.8, 176.29, 22)
+                p.quad(175.17, 22.2, 175, 23.7)
+                p.quad(174.83, 22.2, 173.71, 22)
+                p.quad(174.83, 21.8, 175, 20.3)
+                p.closeSubpath()
+                p.start(182, 10.5)
+                p.quad(182.25, 12.7, 183.9, 13)
+                p.quad(182.25, 13.3, 182, 15.5)
+                p.quad(181.75, 13.3, 180.1, 13)
+                p.quad(181.75, 12.7, 182, 10.5)
+                p.closeSubpath()
             }
         ])
 
     // Huyết Tâm · heartbeat
     static let heart = FrameArt("340D2A", "861E43", "FF5066", "FFD5C4",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.silk, width: 1.7, alpha: 0.84) { p in
                 p.disc(0, 0, 51, 51)
             },
@@ -6523,34 +8261,6 @@ private extension FrameArt {
                 p.quad(36, 38, 35, 34)
                 p.quad(29, 41, 5, 53)
                 p.closeSubpath()
-            },
-            Layer(.rim, .lifeblood, width: 3.5, alpha: 0.53) { p in
-                p.start(-62, -18)
-                p.line(-55, -18)
-                p.line(-52, -23)
-                p.line(-48, -9)
-                p.line(-44, -17)
-                p.line(-40, -17)
-                p.start(62, -18)
-                p.line(55, -18)
-                p.line(52, -23)
-                p.line(48, -9)
-                p.line(44, -17)
-                p.line(40, -17)
-            },
-            Layer(.light, width: 1.6, alpha: 0.95) { p in
-                p.start(-62, -18)
-                p.line(-55, -18)
-                p.line(-52, -23)
-                p.line(-48, -9)
-                p.line(-44, -17)
-                p.line(-40, -17)
-                p.start(62, -18)
-                p.line(55, -18)
-                p.line(52, -23)
-                p.line(48, -9)
-                p.line(44, -17)
-                p.line(40, -17)
             },
             Layer(.nimbus, .lifeblood, alpha: 0.92) { p in
                 p.disc(0, 51, 29, 17)
@@ -6604,9 +8314,109 @@ private extension FrameArt {
                 p.cubic(26, -49.55, 25.55, -50, 25, -50)
                 p.cubic(24.45, -50, 24, -49.55, 24, -49)
                 p.closeSubpath()
+            },
+            Layer(.satin, .silkLift, alpha: 0.81) { p in
+                p.start(-5, 50)
+                p.cubic(-32, 47, -42, 39, -51, 14)
+                p.cubic(-49, 35, -35, 47, -20, 51)
+                p.quad(-32, 53, -45, 43)
+                p.quad(-31, 56, -14, 54)
+                p.closeSubpath()
+                p.start(-30, 44)
+                p.cubic(-53, 29, -59, 7, -54, -8)
+                p.quad(-66, 12, -48, 37)
+                p.quad(-50, 29, -48, 30)
+                p.quad(-45, 38, -30, 44)
+                p.closeSubpath()
+                p.start(5, 50)
+                p.cubic(32, 47, 42, 39, 51, 14)
+                p.cubic(49, 35, 35, 47, 20, 51)
+                p.quad(32, 53, 45, 43)
+                p.quad(31, 56, 14, 54)
+                p.closeSubpath()
+                p.start(30, 44)
+                p.cubic(53, 29, 59, 7, 54, -8)
+                p.quad(66, 12, 48, 37)
+                p.quad(50, 29, 48, 30)
+                p.quad(45, 38, 30, 44)
+                p.closeSubpath()
+            },
+            Layer(.rim, .lifeblood, width: 4.25, alpha: 0.54) { p in
+                p.start(-63, -12)
+                p.quad(-60, -10, -57, -11)
+                p.line(-54, -22)
+                p.quad(-52, -26, -51, -18)
+                p.line(-48, -4)
+                p.line(-45, -14)
+                p.quad(-43, -17, -39, -16)
+                p.start(63, -12)
+                p.quad(60, -10, 57, -11)
+                p.line(54, -22)
+                p.quad(52, -26, 51, -18)
+                p.line(48, -4)
+                p.line(45, -14)
+                p.quad(43, -17, 39, -16)
+            },
+            Layer(.light, width: 1.39, alpha: 0.96) { p in
+                p.start(-63, -12)
+                p.quad(-60, -10, -57, -11)
+                p.line(-54, -22)
+                p.quad(-52, -26, -51, -18)
+                p.line(-48, -4)
+                p.line(-45, -14)
+                p.quad(-43, -17, -39, -16)
+                p.start(63, -12)
+                p.quad(60, -10, 57, -11)
+                p.line(54, -22)
+                p.quad(52, -26, 51, -18)
+                p.line(48, -4)
+                p.line(45, -14)
+                p.quad(43, -17, 39, -16)
+            },
+            Layer(.light, .silkFall, width: 0.94, alpha: 0.9) { p in
+                p.start(-10, 51)
+                p.quad(-45, 46, -56, 18)
+                p.quad(-53, 28, -45, 33)
+                p.start(-30, -45)
+                p.quad(-18, -53, -6, -53)
+                p.start(10, 51)
+                p.quad(45, 46, 56, 18)
+                p.quad(53, 28, 45, 33)
+                p.start(30, -45)
+                p.quad(18, -53, 6, -53)
+            },
+            Layer(.nimbus, .lifeblood, alpha: 0.88) { p in
+                p.disc(-53, -14, 14, 14)
+            },
+            Layer(.nimbus, .lifeblood, alpha: 0.88) { p in
+                p.disc(53, -14, 14, 14)
+            },
+            Layer(.light, .lifeblood, alpha: 0.95) { p in
+                p.start(-40, 34.6)
+                p.quad(-39.66, 37.59, -37.42, 38)
+                p.quad(-39.66, 38.41, -40, 41.4)
+                p.quad(-40.34, 38.41, -42.58, 38)
+                p.quad(-40.34, 37.59, -40, 34.6)
+                p.closeSubpath()
+                p.start(40, 34.6)
+                p.quad(40.34, 37.59, 42.58, 38)
+                p.quad(40.34, 38.41, 40, 41.4)
+                p.quad(39.66, 38.41, 37.42, 38)
+                p.quad(39.66, 37.59, 40, 34.6)
+                p.closeSubpath()
+                p.start(0, -56)
+                p.quad(0.3, -53.36, 2.28, -53)
+                p.quad(0.3, -52.64, 0, -50)
+                p.quad(-0.3, -52.64, -2.28, -53)
+                p.quad(-0.3, -53.36, 0, -56)
+                p.closeSubpath()
+                p.disc(26, -48, 1.2, 1.2)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
                 p.start(2, 24)
                 p.quad(18, 7, 42, 7)
@@ -6619,7 +8429,19 @@ private extension FrameArt {
                 p.quad(29, 42, 2, 24)
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1.15, alpha: 0.95) { p in
+            Layer(.depth, alpha: 0.52) { p in
+                p.start(2, 24)
+                p.quad(18, 7, 42, 7)
+                p.quad(77, 7, 100, 10)
+                p.quad(123, 7, 158, 7)
+                p.quad(182, 7, 198, 24)
+                p.quad(171, 42, 154, 41)
+                p.quad(123, 38, 100, 43)
+                p.quad(77, 38, 46, 41)
+                p.quad(29, 42, 2, 24)
+                p.closeSubpath()
+            },
+            Layer(.rim, width: 1.15, alpha: 0.8) { p in
                 p.start(2, 24)
                 p.quad(18, 7, 42, 7)
                 p.quad(77, 7, 100, 10)
@@ -6659,44 +8481,96 @@ private extension FrameArt {
                 p.disc(100, 34, 25, 16)
             },
             Layer(.rim, .lifeblood, width: 5, alpha: 0.22) { p in
-                p.start(100, 45.81)
-                p.cubic(97.87, 43.68, 88.64, 37.29, 92.9, 32.32)
-                p.quad(96.45, 28.77, 100, 33.03)
-                p.quad(103.55, 28.77, 107.1, 32.32)
-                p.cubic(111.36, 37.29, 102.13, 43.68, 100, 45.81)
+                p.start(100, 45.96)
+                p.cubic(98.32, 44.28, 91.04, 39.24, 94.4, 35.32)
+                p.quad(97.2, 32.52, 100, 35.88)
+                p.quad(102.8, 32.52, 105.6, 35.32)
+                p.cubic(108.96, 39.24, 101.68, 44.28, 100, 45.96)
                 p.closeSubpath()
             },
-            Layer(.rim, .sparkBeat, pivot: CGPoint(x: 100, y: 38)) { p in
-                p.start(100, 45.81)
-                p.cubic(97.87, 43.68, 88.64, 37.29, 92.9, 32.32)
-                p.quad(96.45, 28.77, 100, 33.03)
-                p.quad(103.55, 28.77, 107.1, 32.32)
-                p.cubic(111.36, 37.29, 102.13, 43.68, 100, 45.81)
+            Layer(.rim, .sparkBeat, pivot: CGPoint(x: 100, y: 39.8)) { p in
+                p.start(100, 45.96)
+                p.cubic(98.32, 44.28, 91.04, 39.24, 94.4, 35.32)
+                p.quad(97.2, 32.52, 100, 35.88)
+                p.quad(102.8, 32.52, 105.6, 35.32)
+                p.cubic(108.96, 39.24, 101.68, 44.28, 100, 45.96)
                 p.closeSubpath()
             },
-            Layer(.blush, .sparkBeat, alpha: 0.95, pivot: CGPoint(x: 100, y: 38)) { p in
-                p.start(92.9, 33.03)
-                p.line(95.74, 38.71)
-                p.line(100, 45.81)
-                p.line(100, 34.45)
-                p.line(97.16, 35.87)
+            Layer(.blush, .sparkBeat, alpha: 0.95, pivot: CGPoint(x: 100, y: 39.8)) { p in
+                p.start(94.4, 35.88)
+                p.line(96.64, 40.36)
+                p.line(100, 45.96)
+                p.line(100, 37)
+                p.line(97.76, 38.12)
                 p.closeSubpath()
-                p.start(100, 34.45)
-                p.line(104.97, 33.03)
-                p.line(102.84, 38)
+                p.start(100, 37)
+                p.line(103.92, 35.88)
+                p.line(102.24, 39.8)
                 p.closeSubpath()
             },
-            Layer(.light, .sparkBeat, width: 1.5, alpha: 0.98, pivot: CGPoint(x: 100, y: 38)) { p in
-                p.start(94.32, 34.45)
-                p.quad(95.74, 31.61, 97.87, 33.74)
-                p.start(101.42, 34.45)
-                p.quad(103.55, 31.61, 105.68, 33.74)
+            Layer(.light, .sparkBeat, width: 1.5, alpha: 0.98, pivot: CGPoint(x: 100, y: 39.8)) { p in
+                p.start(95.52, 37)
+                p.quad(96.64, 34.76, 98.32, 36.44)
+                p.start(101.12, 37)
+                p.quad(102.8, 34.76, 104.48, 36.44)
+            },
+            Layer(.satin, .silkLift, alpha: 0.79) { p in
+                p.start(5, 27)
+                p.quad(14, 41, 33, 32)
+                p.quad(40, 42, 67, 39)
+                p.quad(10, 47, 5, 27)
+                p.closeSubpath()
+                p.start(4, 19)
+                p.quad(11, 10, 38, 10)
+                p.quad(29, 3, 4, 19)
+                p.closeSubpath()
+                p.start(195, 27)
+                p.quad(186, 41, 167, 32)
+                p.quad(160, 42, 133, 39)
+                p.quad(190, 47, 195, 27)
+                p.closeSubpath()
+                p.start(196, 19)
+                p.quad(189, 10, 162, 10)
+                p.quad(171, 3, 196, 19)
+                p.closeSubpath()
+            },
+            Layer(.rim, .silkFall, width: 1.02, alpha: 0.83) { p in
+                p.start(8, 28)
+                p.quad(18, 44, 60, 38)
+                p.start(76, 37)
+                p.quad(94, 38, 99, 44)
+                p.start(192, 28)
+                p.quad(182, 44, 140, 38)
+                p.start(124, 37)
+                p.quad(106, 38, 101, 44)
+            },
+            Layer(.light, .lifeblood, alpha: 0.95) { p in
+                p.start(15, 21)
+                p.quad(15.3, 23.64, 17.28, 24)
+                p.quad(15.3, 24.36, 15, 27)
+                p.quad(14.7, 24.36, 12.72, 24)
+                p.quad(14.7, 23.64, 15, 21)
+                p.closeSubpath()
+                p.start(185, 21)
+                p.quad(185.3, 23.64, 187.28, 24)
+                p.quad(185.3, 24.36, 185, 27)
+                p.quad(184.7, 24.36, 182.72, 24)
+                p.quad(184.7, 23.64, 185, 21)
+                p.closeSubpath()
+                p.disc(92, 36, 1.1, 1.1)
+                p.disc(108, 36, 1.1, 1.1)
             }
         ])
 
     // Tinh Hà · starlight
     static let galaxy = FrameArt("161234", "493385", "BBA2FF", "FFF8D8",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.silk, width: 1.9, alpha: 0.84) { p in
                 p.disc(0, 0, 51.7, 51.7)
             },
@@ -6735,7 +8609,12 @@ private extension FrameArt {
                 p.line(49, 1)
             },
             Layer(.light, .backward, alpha: 0.95, pivot: CGPoint(x: 0, y: 0)) { p in
-                p.twinkle(-55, 1, 2.4)
+                p.start(-55, -1.4)
+                p.quad(-54.76, 0.71, -53.18, 1)
+                p.quad(-54.76, 1.29, -55, 3.4)
+                p.quad(-55.24, 1.29, -56.82, 1)
+                p.quad(-55.24, 0.71, -55, -1.4)
+                p.closeSubpath()
                 p.disc(-55, 11, 1.1, 1.1)
                 p.disc(-59, -9, 1.3, 1.3)
                 p.start(-33.2, -43.87)
@@ -6848,50 +8727,317 @@ private extension FrameArt {
                 p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(-59, 5, 8.5)
+                p.start(-59, -3.5)
+                p.quad(-58.15, 3.98, -52.54, 5)
+                p.quad(-58.15, 6.02, -59, 13.5)
+                p.quad(-59.85, 6.02, -65.46, 5)
+                p.quad(-59.85, 3.98, -59, -3.5)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(-59, 5, 5)
+                p.start(-59, 0)
+                p.quad(-58.5, 4.4, -55.2, 5)
+                p.quad(-58.5, 5.6, -59, 10)
+                p.quad(-59.5, 5.6, -62.8, 5)
+                p.quad(-59.5, 4.4, -59, 0)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(-46, 37, 11.9)
+                p.start(-46, 25.1)
+                p.quad(-44.81, 35.57, -36.96, 37)
+                p.quad(-44.81, 38.43, -46, 48.9)
+                p.quad(-47.19, 38.43, -55.04, 37)
+                p.quad(-47.19, 35.57, -46, 25.1)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(-46, 37, 7)
+                p.start(-46, 30)
+                p.quad(-45.3, 36.16, -40.68, 37)
+                p.quad(-45.3, 37.84, -46, 44)
+                p.quad(-46.7, 37.84, -51.32, 37)
+                p.quad(-46.7, 36.16, -46, 30)
+                p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(-25, 47, 5.95)
+                p.start(-25, 41.05)
+                p.quad(-24.41, 46.29, -20.48, 47)
+                p.quad(-24.41, 47.71, -25, 52.95)
+                p.quad(-25.59, 47.71, -29.52, 47)
+                p.quad(-25.59, 46.29, -25, 41.05)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(-25, 47, 3.5)
+                p.start(-25, 43.5)
+                p.quad(-24.65, 46.58, -22.34, 47)
+                p.quad(-24.65, 47.42, -25, 50.5)
+                p.quad(-25.35, 47.42, -27.66, 47)
+                p.quad(-25.35, 46.58, -25, 43.5)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(31, -49, 17)
+                p.start(31, -66)
+                p.quad(32.7, -51.04, 43.92, -49)
+                p.quad(32.7, -46.96, 31, -32)
+                p.quad(29.3, -46.96, 18.08, -49)
+                p.quad(29.3, -51.04, 31, -66)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(31, -49, 10)
+                p.start(31, -59)
+                p.quad(32, -50.2, 38.6, -49)
+                p.quad(32, -47.8, 31, -39)
+                p.quad(30, -47.8, 23.4, -49)
+                p.quad(30, -50.2, 31, -59)
+                p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(46, -30, 6.12)
+                p.start(46, -36.12)
+                p.quad(46.61, -30.73, 50.65, -30)
+                p.quad(46.61, -29.27, 46, -23.88)
+                p.quad(45.39, -29.27, 41.35, -30)
+                p.quad(45.39, -30.73, 46, -36.12)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(46, -30, 3.6)
+                p.start(46, -33.6)
+                p.quad(46.36, -30.43, 48.74, -30)
+                p.quad(46.36, -29.57, 46, -26.4)
+                p.quad(45.64, -29.57, 43.26, -30)
+                p.quad(45.64, -30.43, 46, -33.6)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(55, -20, 8.5)
+                p.start(55, -28.5)
+                p.quad(55.85, -21.02, 61.46, -20)
+                p.quad(55.85, -18.98, 55, -11.5)
+                p.quad(54.15, -18.98, 48.54, -20)
+                p.quad(54.15, -21.02, 55, -28.5)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(55, -20, 5)
+                p.start(55, -25)
+                p.quad(55.5, -20.6, 58.8, -20)
+                p.quad(55.5, -19.4, 55, -15)
+                p.quad(54.5, -19.4, 51.2, -20)
+                p.quad(54.5, -20.6, 55, -25)
+                p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(1, 54, 8.5)
+                p.start(1, 45.5)
+                p.quad(1.85, 52.98, 7.46, 54)
+                p.quad(1.85, 55.02, 1, 62.5)
+                p.quad(0.15, 55.02, -5.46, 54)
+                p.quad(0.15, 52.98, 1, 45.5)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(1, 54, 5)
+                p.start(1, 49)
+                p.quad(1.5, 53.4, 4.8, 54)
+                p.quad(1.5, 54.6, 1, 59)
+                p.quad(0.5, 54.6, -2.8, 54)
+                p.quad(0.5, 53.4, 1, 49)
+                p.closeSubpath()
+            },
+            Layer(.vapor, .silkFall, alpha: 0.82) { p in
+                p.start(-61, -3)
+                p.cubic(-54, 48, 11, 64, 49, 27)
+                p.cubic(25, 62, -46, 73, -61, -3)
+                p.closeSubpath()
+                p.start(-44, -35)
+                p.quad(25, -74, 54, -7)
+                p.quad(43, -63, -16, -56)
+                p.quad(-35, -49, -44, -35)
+                p.closeSubpath()
+            },
+            Layer(.shell, .silkLift, width: 0.73, alpha: 0.79) { p in
+                p.start(-55, 2)
+                p.cubic(-58, 52, 10, 72, 47, 36)
+                p.start(-39, -40)
+                p.cubic(-19, -65, 40, -57, 55, -16)
+            },
+            Layer(.shell, .mantra, alpha: 0.87, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(12, -63.8)
+                p.quad(12.28, -61.34, 14.13, -61)
+                p.quad(12.28, -60.66, 12, -58.2)
+                p.quad(11.72, -60.66, 9.87, -61)
+                p.quad(11.72, -61.34, 12, -63.8)
+                p.closeSubpath()
+                p.start(-15, -56.65)
+                p.quad(-14.84, -55.2, -13.75, -55)
+                p.quad(-14.84, -54.8, -15, -53.35)
+                p.quad(-15.16, -54.8, -16.25, -55)
+                p.quad(-15.16, -55.2, -15, -56.65)
+                p.closeSubpath()
+                p.disc(20, -54, 0.94, 0.94)
+                p.disc(27, -54, 1.2, 1.2)
+                p.disc(9, -58, 0.8, 0.8)
+                p.start(64.39, -8.3)
+                p.quad(62.13, -7.28, 62.38, -5.41)
+                p.quad(61.49, -7.07, 59.06, -6.57)
+                p.quad(61.31, -7.6, 61.06, -9.46)
+                p.quad(61.96, -7.81, 64.39, -8.3)
+                p.closeSubpath()
+                p.start(49.24, -31.77)
+                p.quad(47.91, -31.17, 48.06, -30.07)
+                p.quad(47.53, -31.05, 46.1, -30.75)
+                p.quad(47.43, -31.35, 47.29, -32.45)
+                p.quad(47.81, -31.48, 49.24, -31.77)
+                p.closeSubpath()
+                p.start(57.83, 3.23)
+                p.cubic(57.33, 3.39, 56.8, 3.12, 56.64, 2.62)
+                p.cubic(56.48, 2.13, 56.75, 1.6, 57.25, 1.44)
+                p.cubic(57.74, 1.28, 58.27, 1.55, 58.43, 2.04)
+                p.cubic(58.59, 2.54, 58.32, 3.07, 57.83, 3.23)
+                p.closeSubpath()
+                p.start(60.07, 10.13)
+                p.cubic(59.44, 10.34, 58.76, 9.99, 58.56, 9.36)
+                p.cubic(58.36, 8.73, 58.7, 8.05, 59.33, 7.85)
+                p.cubic(59.96, 7.65, 60.64, 7.99, 60.84, 8.62)
+                p.cubic(61.05, 9.25, 60.7, 9.93, 60.07, 10.13)
+                p.closeSubpath()
+                p.start(58.19, -8.6)
+                p.cubic(57.77, -8.47, 57.32, -8.7, 57.18, -9.12)
+                p.cubic(57.05, -9.53, 57.28, -9.99, 57.7, -10.12)
+                p.cubic(58.11, -10.26, 58.57, -10.03, 58.7, -9.61)
+                p.cubic(58.84, -9.19, 58.61, -8.74, 58.19, -8.6)
+                p.closeSubpath()
+                p.start(27.79, 58.67)
+                p.quad(26.12, 56.84, 24.42, 57.66)
+                p.quad(25.72, 56.29, 24.5, 54.14)
+                p.quad(26.17, 55.96, 27.87, 55.15)
+                p.quad(26.57, 56.51, 27.79, 58.67)
+                p.closeSubpath()
+                p.start(45.43, 37.01)
+                p.quad(44.45, 35.94, 43.45, 36.41)
+                p.quad(44.22, 35.61, 43.49, 34.34)
+                p.quad(44.48, 35.42, 45.47, 34.94)
+                p.quad(44.71, 35.75, 45.43, 37.01)
+                p.closeSubpath()
+                p.start(14.8, 56)
+                p.cubic(14.49, 55.57, 14.59, 54.99, 15.01, 54.68)
+                p.cubic(15.43, 54.38, 16.01, 54.47, 16.32, 54.89)
+                p.cubic(16.63, 55.31, 16.53, 55.9, 16.11, 56.2)
+                p.cubic(15.69, 56.51, 15.11, 56.42, 14.8, 56)
+                p.closeSubpath()
+                p.start(8.93, 60.26)
+                p.cubic(8.54, 59.73, 8.66, 58.97, 9.19, 58.59)
+                p.cubic(9.73, 58.2, 10.48, 58.32, 10.87, 58.85)
+                p.cubic(11.26, 59.39, 11.14, 60.14, 10.6, 60.53)
+                p.cubic(10.07, 60.92, 9.31, 60.8, 8.93, 60.26)
+                p.closeSubpath()
+                p.start(26.16, 52.68)
+                p.cubic(25.9, 52.33, 25.98, 51.82, 26.34, 51.57)
+                p.cubic(26.7, 51.31, 27.2, 51.39, 27.46, 51.74)
+                p.cubic(27.72, 52.1, 27.64, 52.6, 27.28, 52.86)
+                p.cubic(26.92, 53.12, 26.42, 53.04, 26.16, 52.68)
+                p.closeSubpath()
+                p.start(-47.21, 44.56)
+                p.quad(-45.99, 42.41, -47.29, 41.04)
+                p.quad(-45.59, 41.86, -43.92, 40.03)
+                p.quad(-45.14, 42.19, -43.84, 43.55)
+                p.quad(-45.54, 42.74, -47.21, 44.56)
+                p.closeSubpath()
+                p.start(-21.16, 54.65)
+                p.quad(-20.44, 53.38, -21.2, 52.58)
+                p.quad(-20.2, 53.06, -19.22, 51.98)
+                p.quad(-19.95, 53.24, -19.18, 54.05)
+                p.quad(-20.18, 53.57, -21.16, 54.65)
+                p.closeSubpath()
+                p.start(-48.68, 31.38)
+                p.cubic(-48.38, 30.96, -47.79, 30.87, -47.37, 31.17)
+                p.cubic(-46.95, 31.48, -46.85, 32.06, -47.16, 32.48)
+                p.cubic(-47.47, 32.9, -48.05, 33, -48.47, 32.69)
+                p.cubic(-48.89, 32.39, -48.99, 31.8, -48.68, 31.38)
+                p.closeSubpath()
+                p.start(-54.55, 27.11)
+                p.cubic(-54.17, 26.58, -53.41, 26.46, -52.88, 26.85)
+                p.cubic(-52.34, 27.23, -52.23, 27.99, -52.61, 28.52)
+                p.cubic(-53, 29.06, -53.76, 29.18, -54.29, 28.79)
+                p.cubic(-54.82, 28.4, -54.94, 27.65, -54.55, 27.11)
+                p.closeSubpath()
+                p.start(-42.02, 41.16)
+                p.cubic(-41.76, 40.81, -41.26, 40.73, -40.9, 40.99)
+                p.cubic(-40.55, 41.24, -40.47, 41.75, -40.73, 42.1)
+                p.cubic(-40.98, 42.46, -41.49, 42.54, -41.84, 42.28)
+                p.cubic(-42.2, 42.02, -42.28, 41.52, -42.02, 41.16)
+                p.closeSubpath()
+                p.start(-56.97, -31.13)
+                p.quad(-54.54, -30.63, -53.65, -32.29)
+                p.quad(-53.9, -30.42, -51.64, -29.4)
+                p.quad(-54.07, -29.89, -54.96, -28.24)
+                p.quad(-54.72, -30.1, -56.97, -31.13)
+                p.closeSubpath()
+                p.start(-58.51, -3.24)
+                p.quad(-57.08, -2.94, -56.56, -3.92)
+                p.quad(-56.7, -2.82, -55.37, -2.22)
+                p.quad(-56.8, -2.52, -57.33, -1.54)
+                p.quad(-57.18, -2.64, -58.51, -3.24)
+                p.closeSubpath()
+                p.start(-44.89, -36.6)
+                p.cubic(-44.39, -36.44, -44.12, -35.91, -44.28, -35.42)
+                p.cubic(-44.44, -34.92, -44.97, -34.65, -45.47, -34.81)
+                p.cubic(-45.96, -34.97, -46.23, -35.5, -46.07, -36)
+                p.cubic(-45.91, -36.49, -45.38, -36.76, -44.89, -36.6)
+                p.closeSubpath()
+                p.start(-42.64, -43.51)
+                p.cubic(-42.02, -43.3, -41.67, -42.62, -41.87, -41.99)
+                p.cubic(-42.08, -41.37, -42.76, -41.02, -43.38, -41.22)
+                p.cubic(-44.01, -41.43, -44.36, -42.11, -44.15, -42.74)
+                p.cubic(-43.95, -43.36, -43.27, -43.71, -42.64, -43.51)
+                p.closeSubpath()
+                p.start(-52.13, -27.24)
+                p.cubic(-51.71, -27.11, -51.48, -26.65, -51.62, -26.24)
+                p.cubic(-51.76, -25.82, -52.21, -25.59, -52.63, -25.72)
+                p.cubic(-53.05, -25.86, -53.28, -26.31, -53.14, -26.73)
+                p.cubic(-53.01, -27.15, -52.55, -27.38, -52.13, -27.24)
+                p.closeSubpath()
+            },
+            Layer(.nimbus, .flickerB, alpha: 0.81) { p in
+                p.disc(-2, -54, 14, 14)
+            },
+            Layer(.light, .lightOne, alpha: 0.96) { p in
+                p.start(-2, -58.5)
+                p.quad(-1.55, -54.54, 1.42, -54)
+                p.quad(-1.55, -53.46, -2, -49.5)
+                p.quad(-2.45, -53.46, -5.42, -54)
+                p.quad(-2.45, -54.54, -2, -58.5)
+                p.closeSubpath()
+            },
+            Layer(.white, .lightOne, width: 0.64, alpha: 0.7) { p in
+                p.start(-6.5, -54)
+                p.line(2.5, -54)
+            },
+            Layer(.light, .lightTwo, alpha: 0.95) { p in
+                p.start(49, 14.6)
+                p.quad(49.44, 18.47, 52.34, 19)
+                p.quad(49.44, 19.53, 49, 23.4)
+                p.quad(48.56, 19.53, 45.66, 19)
+                p.quad(48.56, 18.47, 49, 14.6)
+                p.closeSubpath()
+                p.start(24, 47.2)
+                p.quad(24.28, 49.66, 26.13, 50)
+                p.quad(24.28, 50.34, 24, 52.8)
+                p.quad(23.72, 50.34, 21.87, 50)
+                p.quad(23.72, 49.66, 24, 47.2)
+                p.closeSubpath()
+                p.disc(-60, 20, 1.4, 1.4)
+                p.disc(35, -46, 1.1, 1.1)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
+                p.start(5, 27)
+                p.quad(21, 11, 47, 9)
+                p.quad(80, 5, 122, 7)
+                p.cubic(164, 7, 192, 11, 196, 24)
+                p.quad(181, 27, 166, 37)
+                p.cubic(127, 45, 38, 41, 27, 37)
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
                 p.start(5, 27)
                 p.quad(21, 11, 47, 9)
                 p.quad(80, 5, 122, 7)
@@ -6924,7 +9070,12 @@ private extension FrameArt {
                 p.disc(38, 15, 1, 1)
                 p.disc(28, 33, 1.6, 1.6)
                 p.disc(50, 35, 1, 1)
-                p.twinkle(6, 18, 2.4)
+                p.start(6, 15.6)
+                p.quad(6.24, 17.71, 7.82, 18)
+                p.quad(6.24, 18.29, 6, 20.4)
+                p.quad(5.76, 18.29, 4.18, 18)
+                p.quad(5.76, 17.71, 6, 15.6)
+                p.closeSubpath()
                 p.start(161, 15)
                 p.cubic(161, 15.55, 161.45, 16, 162, 16)
                 p.cubic(162.55, 16, 163, 15.55, 163, 15)
@@ -6957,34 +9108,84 @@ private extension FrameArt {
                 p.disc(177, 24, 29, 22)
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(20, 16, 17)
+                p.start(20, -1)
+                p.quad(21.7, 13.96, 32.92, 16)
+                p.quad(21.7, 18.04, 20, 33)
+                p.quad(18.3, 18.04, 7.08, 16)
+                p.quad(18.3, 13.96, 20, -1)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(20, 16, 10)
+                p.start(20, 6)
+                p.quad(21, 14.8, 27.6, 16)
+                p.quad(21, 17.2, 20, 26)
+                p.quad(19, 17.2, 12.4, 16)
+                p.quad(19, 14.8, 20, 6)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(34, 22, 6.46)
+                p.start(34, 15.54)
+                p.quad(34.65, 21.22, 38.91, 22)
+                p.quad(34.65, 22.78, 34, 28.46)
+                p.quad(33.35, 22.78, 29.09, 22)
+                p.quad(33.35, 21.22, 34, 15.54)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(34, 22, 3.8)
+                p.start(34, 18.2)
+                p.quad(34.38, 21.54, 36.89, 22)
+                p.quad(34.38, 22.46, 34, 25.8)
+                p.quad(33.62, 22.46, 31.11, 22)
+                p.quad(33.62, 21.54, 34, 18.2)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(176, 23, 17)
+                p.start(176, 6)
+                p.quad(177.7, 20.96, 188.92, 23)
+                p.quad(177.7, 25.04, 176, 40)
+                p.quad(174.3, 25.04, 163.08, 23)
+                p.quad(174.3, 20.96, 176, 6)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(176, 23, 10)
+                p.start(176, 13)
+                p.quad(177, 21.8, 183.6, 23)
+                p.quad(177, 24.2, 176, 33)
+                p.quad(175, 24.2, 168.4, 23)
+                p.quad(175, 21.8, 176, 13)
+                p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(190, 28, 6.8)
+                p.start(190, 21.2)
+                p.quad(190.68, 27.18, 195.17, 28)
+                p.quad(190.68, 28.82, 190, 34.8)
+                p.quad(189.32, 28.82, 184.83, 28)
+                p.quad(189.32, 27.18, 190, 21.2)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(190, 28, 4)
+                p.start(190, 24)
+                p.quad(190.4, 27.52, 193.04, 28)
+                p.quad(190.4, 28.48, 190, 32)
+                p.quad(189.6, 28.48, 186.96, 28)
+                p.quad(189.6, 27.52, 190, 24)
+                p.closeSubpath()
             },
             Layer(.rim, .lightTwo, alpha: 0.28) { p in
-                p.twinkle(137, 7, 6.8)
+                p.start(137, 0.2)
+                p.quad(137.68, 6.18, 142.17, 7)
+                p.quad(137.68, 7.82, 137, 13.8)
+                p.quad(136.32, 7.82, 131.83, 7)
+                p.quad(136.32, 6.18, 137, 0.2)
+                p.closeSubpath()
             },
             Layer(.light, .lightTwo, alpha: 0.99) { p in
-                p.twinkle(137, 7, 4)
+                p.start(137, 3)
+                p.quad(137.4, 6.52, 140.04, 7)
+                p.quad(137.4, 7.48, 137, 11)
+                p.quad(136.6, 7.48, 133.96, 7)
+                p.quad(136.6, 6.52, 137, 3)
+                p.closeSubpath()
             },
             Layer(.rim, .trailOfStars, width: 3.3000000000000003, alpha: 0.21) { p in
                 p.start(7, 32)
@@ -6993,19 +9194,55 @@ private extension FrameArt {
                 p.line(53, 9)
                 p.quad(131, 2, 180, 15)
             },
-            Layer(.light, .trailOfStars, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .trailOfStars, width: 1.1, alpha: 0.86) { p in
                 p.start(7, 32)
                 p.line(20, 15)
                 p.line(33, 21)
                 p.line(53, 9)
                 p.quad(131, 2, 180, 15)
+            },
+            Layer(.vapor, .silkFall, alpha: 0.86) { p in
+                p.start(4, 26)
+                p.quad(23, 49, 102, 37)
+                p.quad(13, 54, 4, 26)
+                p.closeSubpath()
+                p.start(120, 8)
+                p.quad(167, -1, 197, 19)
+                p.quad(178, 10, 120, 8)
+                p.closeSubpath()
+            },
+            Layer(.shell, .silkLift, width: 0.73, alpha: 0.81) { p in
+                p.start(13, 31)
+                p.quad(35, 48, 88, 39)
+                p.start(109, 7)
+                p.quad(160, 1, 183, 14)
+                p.start(155, 39)
+                p.quad(188, 34, 194, 20)
+            },
+            Layer(.light, .flotsam, alpha: 0.93) { p in
+                p.disc(18, 32, 1.4, 1.4)
+                p.disc(38, 27, 1, 1)
+                p.disc(47, 38, 1.4, 1.4)
+                p.disc(151, 33, 1, 1)
+                p.start(187, 24)
+                p.quad(187.2, 25.76, 188.52, 26)
+                p.quad(187.2, 26.24, 187, 28)
+                p.quad(186.8, 26.24, 185.48, 26)
+                p.quad(186.8, 25.76, 187, 24)
+                p.closeSubpath()
             }
         ])
 
     // Lôi Đình · lightning_flash
     static let thunder = FrameArt("201C31", "6B3C20", "FFB321", "FFFAC4",
         ring: [
-            Layer(.rim, width: 1.6, alpha: 0.84) { p in
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
+            Layer(.rim, width: 1.6, alpha: 0.71) { p in
                 p.disc(0, 0, 51.7, 51.7)
             },
             Layer(.sunbeam, width: 3, alpha: 0.36) { p in
@@ -7017,93 +9254,7 @@ private extension FrameArt {
             Layer(.nimbus, .flickerA, alpha: 0.72) { p in
                 p.disc(47, 23, 19, 27)
             },
-            Layer(.aura, alpha: 0.98) { p in
-                p.start(-16, -62)
-                p.line(-52, -29)
-                p.line(-39, -31)
-                p.line(-65, 13)
-                p.line(-48, 3)
-                p.line(-55, 28)
-                p.line(-31, -9)
-                p.line(-48, -4)
-                p.line(-27, -35)
-                p.line(-42, -32)
-                p.closeSubpath()
-                p.start(16, 62)
-                p.line(52, 29)
-                p.line(39, 31)
-                p.line(65, -13)
-                p.line(48, -3)
-                p.line(55, -28)
-                p.line(31, 9)
-                p.line(48, 4)
-                p.line(27, 35)
-                p.line(42, 32)
-                p.closeSubpath()
-            },
-            Layer(.light, width: 1.45, alpha: 0.88) { p in
-                p.start(-18, -61)
-                p.line(-47, -30)
-                p.line(-34, -33)
-                p.line(-57, 4)
-                p.line(-43, -3)
-                p.line(-55, 28)
-                p.start(18, 61)
-                p.line(47, 30)
-                p.line(34, 33)
-                p.line(57, -4)
-                p.line(43, 3)
-                p.line(55, -28)
-            },
-            Layer(.rim, .flickerA, alpha: 0.95) { p in
-                p.start(-42, -31)
-                p.line(-65, -19)
-                p.line(-58, -30)
-                p.line(-39, -40)
-                p.closeSubpath()
-                p.start(-56, 2)
-                p.line(-66, 23)
-                p.line(-57, 16)
-                p.closeSubpath()
-                p.start(42, 31)
-                p.line(65, 19)
-                p.line(58, 30)
-                p.line(39, 40)
-                p.closeSubpath()
-                p.start(56, -2)
-                p.line(66, -23)
-                p.line(57, -16)
-                p.closeSubpath()
-            },
-            Layer(.sunbeam, .rift, width: 5.5, alpha: 0.33) { p in
-                p.start(-18, -61)
-                p.line(-47, -30)
-                p.line(-34, -33)
-                p.line(-57, 4)
-                p.line(-43, -3)
-                p.line(-55, 28)
-                p.start(18, 61)
-                p.line(47, 30)
-                p.line(34, 33)
-                p.line(57, -4)
-                p.line(43, 3)
-                p.line(55, -28)
-            },
-            Layer(.white, .rift, width: 2.5, alpha: 0.99) { p in
-                p.start(-18, -61)
-                p.line(-47, -30)
-                p.line(-34, -33)
-                p.line(-57, 4)
-                p.line(-43, -3)
-                p.line(-55, 28)
-                p.start(18, 61)
-                p.line(47, 30)
-                p.line(34, 33)
-                p.line(57, -4)
-                p.line(43, 3)
-                p.line(55, -28)
-            },
-            Layer(.light, .rift, width: 1.21) { p in
+            Layer(.light, .rift, width: 1.21, alpha: 0.88) { p in
                 p.start(-26, -44)
                 p.line(-16, -39)
                 p.line(-4, -43)
@@ -7126,47 +9277,179 @@ private extension FrameArt {
                 p.line(34, -22)
             },
             Layer(.rim, .rift, alpha: 0.28) { p in
-                p.twinkle(-49, -29, 13.6)
+                p.start(-49, -42.6)
+                p.quad(-47.64, -30.63, -38.66, -29)
+                p.quad(-47.64, -27.37, -49, -15.4)
+                p.quad(-50.36, -27.37, -59.34, -29)
+                p.quad(-50.36, -30.63, -49, -42.6)
+                p.closeSubpath()
             },
             Layer(.light, .rift, alpha: 0.99) { p in
-                p.twinkle(-49, -29, 8)
+                p.start(-49, -37)
+                p.quad(-48.2, -29.96, -42.92, -29)
+                p.quad(-48.2, -28.04, -49, -21)
+                p.quad(-49.8, -28.04, -55.08, -29)
+                p.quad(-49.8, -29.96, -49, -37)
+                p.closeSubpath()
             },
             Layer(.rim, .rift, alpha: 0.28) { p in
-                p.twinkle(49, 29, 13.6)
+                p.start(49, 15.4)
+                p.quad(50.36, 27.37, 59.34, 29)
+                p.quad(50.36, 30.63, 49, 42.6)
+                p.quad(47.64, 30.63, 38.66, 29)
+                p.quad(47.64, 27.37, 49, 15.4)
+                p.closeSubpath()
             },
             Layer(.light, .rift, alpha: 0.99) { p in
-                p.twinkle(49, 29, 8)
+                p.start(49, 21)
+                p.quad(49.8, 28.04, 55.08, 29)
+                p.quad(49.8, 29.96, 49, 37)
+                p.quad(48.2, 29.96, 42.92, 29)
+                p.quad(48.2, 28.04, 49, 21)
+                p.closeSubpath()
+            },
+            Layer(.satin, alpha: 0.87) { p in
+                p.contour([
+                    -8, -60, -44, -29, -34, -32, -59, 5, -48, 0, -60, 34,
+                    -35, -10, -49, -3, -25, -40, -34, -36
+                ])
+                p.closeSubpath()
+                p.contour([
+                    8, 60, 44, 29, 34, 32, 59, -5, 48, 0, 60, -34,
+                    35, 10, 49, 3, 25, 40, 34, 36
+                ])
+                p.closeSubpath()
+            },
+            Layer(.sunbeam, .flickerA, width: 3.5, alpha: 0.8) { p in
+                p.start(-15, -61)
+                p.line(-46, -30)
+                p.line(-35, -34)
+                p.line(-54, -6)
+                p.line(-46, -10)
+                p.line(-60, 29)
+                p.start(15, 61)
+                p.line(46, 30)
+                p.line(35, 34)
+                p.line(54, 6)
+                p.line(46, 10)
+                p.line(60, -29)
+            },
+            Layer(.light, width: 1.4, alpha: 0.96) { p in
+                p.start(-15, -61)
+                p.line(-46, -30)
+                p.line(-35, -34)
+                p.line(-54, -6)
+                p.line(-46, -10)
+                p.line(-60, 29)
+                p.start(15, 61)
+                p.line(46, 30)
+                p.line(35, 34)
+                p.line(54, 6)
+                p.line(46, 10)
+                p.line(60, -29)
+            },
+            Layer(.sunbeam, .rift, width: 5.2, alpha: 0.39) { p in
+                p.start(-15, -61)
+                p.line(-46, -30)
+                p.line(-35, -34)
+                p.line(-54, -6)
+                p.line(-46, -10)
+                p.line(-60, 29)
+                p.start(15, 61)
+                p.line(46, 30)
+                p.line(35, 34)
+                p.line(54, 6)
+                p.line(46, 10)
+                p.line(60, -29)
+            },
+            Layer(.white, .rift, width: 2.2) { p in
+                p.start(-15, -61)
+                p.line(-46, -30)
+                p.line(-35, -34)
+                p.line(-54, -6)
+                p.line(-46, -10)
+                p.line(-60, 29)
+                p.start(15, 61)
+                p.line(46, 30)
+                p.line(35, 34)
+                p.line(54, 6)
+                p.line(46, 10)
+                p.line(60, -29)
+            },
+            Layer(.satin, .silkLift, alpha: 0.94) { p in
+                p.start(-48, 29)
+                p.quad(-25, 52, -3, 48)
+                p.quad(-11, 54, -22, 53)
+                p.quad(-8, 60, 22, 51)
+                p.quad(-14, 70, -48, 29)
+                p.closeSubpath()
+                p.start(48, -29)
+                p.quad(25, -52, 3, -48)
+                p.quad(11, -54, 22, -53)
+                p.quad(8, -60, -22, -51)
+                p.quad(14, -70, 48, -29)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 1.06, alpha: 0.88) { p in
+                p.start(-38, 37)
+                p.quad(-8, 66, 21, 50)
+                p.start(-61, 5)
+                p.quad(-56, -40, -15, -53)
+                p.start(38, -37)
+                p.quad(8, -66, -21, -50)
+                p.start(61, -5)
+                p.quad(56, 40, 15, 53)
+            },
+            Layer(.light, .flickerA, alpha: 0.95) { p in
+                p.start(-52, -23.2)
+                p.quad(-51.58, -19.5, -48.81, -19)
+                p.quad(-51.58, -18.5, -52, -14.8)
+                p.quad(-52.42, -18.5, -55.19, -19)
+                p.quad(-52.42, -19.5, -52, -23.2)
+                p.closeSubpath()
+                p.start(55, 13.8)
+                p.quad(55.42, 17.5, 58.19, 18)
+                p.quad(55.42, 18.5, 55, 22.2)
+                p.quad(54.58, 18.5, 51.81, 18)
+                p.quad(54.58, 17.5, 55, 13.8)
+                p.closeSubpath()
+                p.start(0, 50.6)
+                p.quad(0.34, 53.59, 2.58, 54)
+                p.quad(0.34, 54.41, 0, 57.4)
+                p.quad(-0.34, 54.41, -2.58, 54)
+                p.quad(-0.34, 53.59, 0, 50.6)
+                p.closeSubpath()
+                p.start(0, -57.2)
+                p.quad(0.32, -54.38, 2.43, -54)
+                p.quad(0.32, -53.62, 0, -50.8)
+                p.quad(-0.32, -53.62, -2.43, -54)
+                p.quad(-0.32, -54.38, 0, -57.2)
+                p.closeSubpath()
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
-                p.start(6, 33)
-                p.line(28, 9)
-                p.line(82, 9)
-                p.line(97, 5)
-                p.line(91, 9)
-                p.line(166, 9)
-                p.line(197, 15)
-                p.line(172, 39)
-                p.line(109, 39)
-                p.line(100, 44)
-                p.line(102, 39)
-                p.line(33, 39)
+                p.contour([
+                    6, 33, 28, 9, 82, 9, 97, 5, 91, 9, 166, 9,
+                    197, 15, 172, 39, 109, 39, 100, 44, 102, 39, 33, 39
+                ])
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1.15, alpha: 0.95) { p in
-                p.start(6, 33)
-                p.line(28, 9)
-                p.line(82, 9)
-                p.line(97, 5)
-                p.line(91, 9)
-                p.line(166, 9)
-                p.line(197, 15)
-                p.line(172, 39)
-                p.line(109, 39)
-                p.line(100, 44)
-                p.line(102, 39)
-                p.line(33, 39)
+            Layer(.depth, alpha: 0.52) { p in
+                p.contour([
+                    6, 33, 28, 9, 82, 9, 97, 5, 91, 9, 166, 9,
+                    197, 15, 172, 39, 109, 39, 100, 44, 102, 39, 33, 39
+                ])
+                p.closeSubpath()
+            },
+            Layer(.rim, width: 1.15, alpha: 0.8) { p in
+                p.contour([
+                    6, 33, 28, 9, 82, 9, 97, 5, 91, 9, 166, 9,
+                    197, 15, 172, 39, 109, 39, 100, 44, 102, 39, 33, 39
+                ])
                 p.closeSubpath()
             },
             Layer(.nimbus, .flickerA, alpha: 0.85) { p in
@@ -7176,23 +9459,15 @@ private extension FrameArt {
                 p.disc(178, 26, 28, 23)
             },
             Layer(.aura) { p in
-                p.start(9, 23)
-                p.line(36, 2)
-                p.line(29, 16)
-                p.line(41, 14)
-                p.line(12, 45)
-                p.line(20, 27)
-                p.line(5, 33)
-                p.line(17, 21)
+                p.contour([
+                    9, 23, 36, 2, 29, 16, 41, 14, 12, 45, 20, 27,
+                    5, 33, 17, 21
+                ])
                 p.closeSubpath()
-                p.start(191, 25)
-                p.line(164, 46)
-                p.line(171, 32)
-                p.line(159, 34)
-                p.line(188, 3)
-                p.line(180, 21)
-                p.line(195, 15)
-                p.line(183, 27)
+                p.contour([
+                    191, 25, 164, 46, 171, 32, 159, 34, 188, 3, 180, 21,
+                    195, 15, 183, 27
+                ])
                 p.closeSubpath()
             },
             Layer(.light, width: 1.46, alpha: 0.92) { p in
@@ -7206,37 +9481,103 @@ private extension FrameArt {
                 p.line(167, 43)
             },
             Layer(.light, .rift, width: 2.5, alpha: 0.98) { p in
-                p.start(3, 33)
-                p.line(31, 7)
-                p.line(76, 9)
-                p.line(91, 5)
-                p.line(84, 10)
-                p.line(132, 7)
-                p.line(148, 13)
-                p.line(186, 11)
-                p.line(161, 41)
+                p.contour([
+                    3, 33, 31, 7, 76, 9, 91, 5, 84, 10, 132, 7,
+                    148, 13, 186, 11, 161, 41
+                ])
             },
             Layer(.rim, .rift, alpha: 0.28) { p in
-                p.twinkle(24, 20, 15.3)
+                p.start(24, 4.7)
+                p.quad(25.53, 18.16, 35.63, 20)
+                p.quad(25.53, 21.84, 24, 35.3)
+                p.quad(22.47, 21.84, 12.37, 20)
+                p.quad(22.47, 18.16, 24, 4.7)
+                p.closeSubpath()
             },
             Layer(.light, .rift, alpha: 0.99) { p in
-                p.twinkle(24, 20, 9)
+                p.start(24, 11)
+                p.quad(24.9, 18.92, 30.84, 20)
+                p.quad(24.9, 21.08, 24, 29)
+                p.quad(23.1, 21.08, 17.16, 20)
+                p.quad(23.1, 18.92, 24, 11)
+                p.closeSubpath()
             },
             Layer(.rim, .rift, alpha: 0.28) { p in
-                p.twinkle(171, 29, 17)
+                p.start(171, 12)
+                p.quad(172.7, 26.96, 183.92, 29)
+                p.quad(172.7, 31.04, 171, 46)
+                p.quad(169.3, 31.04, 158.08, 29)
+                p.quad(169.3, 26.96, 171, 12)
+                p.closeSubpath()
             },
             Layer(.light, .rift, alpha: 0.99) { p in
-                p.twinkle(171, 29, 10)
+                p.start(171, 19)
+                p.quad(172, 27.8, 178.6, 29)
+                p.quad(172, 30.2, 171, 39)
+                p.quad(170, 30.2, 163.4, 29)
+                p.quad(170, 27.8, 171, 19)
+                p.closeSubpath()
+            },
+            Layer(.satin, .silkLift, alpha: 0.9) { p in
+                p.start(2, 34)
+                p.cubic(21, 29, 13, 12, 48, 8)
+                p.quad(30, 14, 26, 22)
+                p.quad(5, 31, 2, 34)
+                p.closeSubpath()
+                p.start(8, 41)
+                p.quad(24, 35, 59, 38)
+                p.quad(28, 36, 8, 41)
+                p.closeSubpath()
+                p.start(198, 14)
+                p.cubic(179, 19, 187, 36, 152, 40)
+                p.quad(170, 34, 174, 26)
+                p.quad(195, 17, 198, 14)
+                p.closeSubpath()
+                p.start(192, 7)
+                p.quad(176, 13, 141, 10)
+                p.quad(172, 12, 192, 7)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 0.73, alpha: 0.91) { p in
+                p.start(11, 29)
+                p.cubic(25, 4, 39, 5, 51, 8)
+                p.start(8, 32)
+                p.line(30, 27)
+                p.line(25, 31)
+                p.line(47, 34)
+                p.start(189, 19)
+                p.cubic(175, 44, 161, 43, 149, 40)
+                p.start(192, 16)
+                p.line(170, 21)
+                p.line(175, 17)
+                p.line(153, 14)
+            },
+            Layer(.sunbeam, .flotsam, alpha: 0.93) { p in
+                p.disc(11, 31, 1, 1)
+                p.start(28, 28.4)
+                p.quad(28.26, 30.69, 29.98, 31)
+                p.quad(28.26, 31.31, 28, 33.6)
+                p.quad(27.74, 31.31, 26.02, 31)
+                p.quad(27.74, 30.69, 28, 28.4)
+                p.closeSubpath()
+                p.disc(165, 34, 1.5, 1.5)
+                p.disc(193, 23, 1.2, 1.2)
             }
         ])
 
     // Đào Hoa · petal_orbit
     static let peach = FrameArt("361733", "83364A", "F891A6", "FFE5D8",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.silk, width: 1.75, alpha: 0.84) { p in
                 p.disc(0, 0, 51.6, 51.6)
             },
-            Layer(.rim, width: 1.45, alpha: 0.85) { p in
+            Layer(.rim, width: 1.45, alpha: 0.71) { p in
                 p.start(-3, 53)
                 p.quad(-45, 49, -54, 15)
                 p.quad(-54, 27, -39, 31)
@@ -7543,10 +9884,115 @@ private extension FrameArt {
                 p.quad(34.57, 40.26, 29.67, 43.09)
                 p.quad(24.39, 39.6, 31.29, 33.17)
                 p.closeSubpath()
+            },
+            Layer(.satin, .silkLift, alpha: 0.91) { p in
+                p.start(-8, 53)
+                p.quad(-32, 46, -47, 36)
+                p.quad(-36, 47, -19, 56)
+                p.quad(-34, 54, -39, 50)
+                p.cubic(-28, 60, -9, 57, 4, 51)
+                p.closeSubpath()
+                p.start(-62, 21)
+                p.cubic(-54, 16, -63, 2, -52, -9)
+                p.cubic(-55, 1, -47, 4, -55, 15)
+                p.closeSubpath()
+                p.start(8, -53)
+                p.quad(32, -46, 47, -36)
+                p.quad(36, -47, 19, -56)
+                p.quad(34, -54, 39, -50)
+                p.cubic(28, -60, 9, -57, -4, -51)
+                p.closeSubpath()
+                p.start(62, -21)
+                p.cubic(54, -16, 63, -2, 52, 9)
+                p.cubic(55, -1, 47, -4, 55, -15)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 0.73, alpha: 0.86) { p in
+                p.start(-55, -10)
+                p.quad(-61, -1, -54, 9)
+                p.cubic(-46, 16, -56, 32, -34, 39)
+                p.quad(-42, 40, -45, 32)
+                p.start(-29, 48)
+                p.quad(-17, 53, -4, 50)
+                p.start(55, 10)
+                p.quad(61, 1, 54, -9)
+                p.cubic(46, -16, 56, -32, 34, -39)
+                p.quad(42, -40, 45, -32)
+                p.start(29, -48)
+                p.quad(17, -53, 4, -50)
+            },
+            Layer(.light, .petalA, alpha: 0.93, pivot: CGPoint(x: 53, y: -17)) { p in
+                p.start(55.77, -20.55)
+                p.cubic(56.42, -15.28, 53.98, -13.38, 50.23, -13.45)
+                p.cubic(48.79, -16.48, 51.56, -20.03, 55.77, -20.55)
+                p.closeSubpath()
+            },
+            Layer(.blush, .petalB, alpha: 0.92, pivot: CGPoint(x: -27, y: 44)) { p in
+                p.start(-29.52, 40.27)
+                p.cubic(-24.31, 41.28, -23.25, 44.19, -24.48, 47.73)
+                p.cubic(-27.81, 48.16, -30.33, 44.43, -29.52, 40.27)
+                p.closeSubpath()
+            },
+            Layer(.blush, .floating, alpha: 0.86) { p in
+                p.start(-10.02, 50.54)
+                p.cubic(-10.45, 56.74, -13.68, 58.39, -17.98, 57.46)
+                p.cubic(-18.97, 53.65, -14.98, 50.19, -10.02, 50.54)
+                p.closeSubpath()
+                p.start(-49.45, 2.95)
+                p.cubic(-48.2, 6.79, -49.74, 8.56, -52.55, 9.05)
+                p.cubic(-54.07, 7, -52.51, 3.95, -49.45, 2.95)
+                p.closeSubpath()
+                p.start(10.02, -50.54)
+                p.cubic(10.45, -56.74, 13.68, -58.39, 17.98, -57.46)
+                p.cubic(18.97, -53.65, 14.98, -50.19, 10.02, -50.54)
+                p.closeSubpath()
+                p.start(49.45, -2.95)
+                p.cubic(48.2, -6.79, 49.74, -8.56, 52.55, -9.05)
+                p.cubic(54.07, -7, 52.51, -3.95, 49.45, -2.95)
+                p.closeSubpath()
+            },
+            Layer(.light, .flickerA, alpha: 0.95) { p in
+                p.start(-28, 39.8)
+                p.quad(-27.68, 42.62, -25.57, 43)
+                p.quad(-27.68, 43.38, -28, 46.2)
+                p.quad(-28.32, 43.38, -30.43, 43)
+                p.quad(-28.32, 42.62, -28, 39.8)
+                p.closeSubpath()
+                p.start(-52, 8.7)
+                p.quad(-51.77, 10.72, -50.25, 11)
+                p.quad(-51.77, 11.28, -52, 13.3)
+                p.quad(-52.23, 11.28, -53.75, 11)
+                p.quad(-52.23, 10.72, -52, 8.7)
+                p.closeSubpath()
+                p.start(32, -53.5)
+                p.quad(32.25, -51.3, 33.9, -51)
+                p.quad(32.25, -50.7, 32, -48.5)
+                p.quad(31.75, -50.7, 30.1, -51)
+                p.quad(31.75, -51.3, 32, -53.5)
+                p.closeSubpath()
+                p.start(45, -39)
+                p.quad(45.3, -36.36, 47.28, -36)
+                p.quad(45.3, -35.64, 45, -33)
+                p.quad(44.7, -35.64, 42.72, -36)
+                p.quad(44.7, -36.36, 45, -39)
+                p.closeSubpath()
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
+                p.start(7, 24)
+                p.cubic(10, 8, 32, 4, 50, 8)
+                p.quad(91, 11, 153, 7)
+                p.quad(189, 5, 194, 22)
+                p.quad(190, 42, 148, 40)
+                p.quad(100, 36, 61, 41)
+                p.quad(19, 44, 7, 24)
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
                 p.start(7, 24)
                 p.cubic(10, 8, 32, 4, 50, 8)
                 p.quad(91, 11, 153, 7)
@@ -7566,7 +10012,7 @@ private extension FrameArt {
                 p.quad(19, 44, 7, 24)
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1.5, alpha: 0.86) { p in
+            Layer(.rim, width: 1.5, alpha: 0.72) { p in
                 p.start(5, 43)
                 p.quad(25, 41, 38, 22)
                 p.start(20, 34)
@@ -7851,12 +10297,65 @@ private extension FrameArt {
                 p.quad(161.39, 20.81, 155.79, 21.59)
                 p.quad(152.2, 16.39, 161.01, 13.01)
                 p.closeSubpath()
+            },
+            Layer(.satin, .silkLift, alpha: 0.81) { p in
+                p.start(7, 13)
+                p.quad(19, -2, 60, 10)
+                p.quad(39, 10, 32, 8)
+                p.quad(13, 8, 7, 13)
+                p.closeSubpath()
+                p.start(10, 27)
+                p.quad(26, 46, 49, 35)
+                p.quad(32, 46, 10, 38)
+                p.closeSubpath()
+                p.start(193, 35)
+                p.quad(181, 50, 140, 38)
+                p.quad(161, 38, 168, 40)
+                p.quad(187, 40, 193, 35)
+                p.closeSubpath()
+                p.start(190, 21)
+                p.quad(174, 2, 151, 13)
+                p.quad(168, 2, 190, 10)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 0.73, alpha: 0.86) { p in
+                p.start(8, 29)
+                p.quad(11, 37, 22, 33)
+                p.quad(33, 42, 49, 39)
+                p.start(8, 14)
+                p.quad(19, 4, 34, 7)
+                p.start(192, 19)
+                p.quad(189, 11, 178, 15)
+                p.quad(167, 6, 151, 9)
+                p.start(192, 34)
+                p.quad(181, 44, 166, 41)
+            },
+            Layer(.light, .lightTwo, alpha: 0.95) { p in
+                p.start(28, 17)
+                p.quad(28.3, 19.64, 30.28, 20)
+                p.quad(28.3, 20.36, 28, 23)
+                p.quad(27.7, 20.36, 25.72, 20)
+                p.quad(27.7, 19.64, 28, 17)
+                p.closeSubpath()
+                p.start(176, 11)
+                p.quad(176.3, 13.64, 178.28, 14)
+                p.quad(176.3, 14.36, 176, 17)
+                p.quad(175.7, 14.36, 173.72, 14)
+                p.quad(175.7, 13.64, 176, 11)
+                p.closeSubpath()
+                p.disc(183, 23, 1.1, 1.1)
             }
         ])
 
     // Thái Cực · yin_yang
     static let taiji = FrameArt("091B25", "224355", "94BCCA", "F7F5DF",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.rim, width: 2, alpha: 0.84) { p in
                 p.disc(0, 0, 52, 52)
             },
@@ -7890,6 +10389,82 @@ private extension FrameArt {
             Layer(.nimbus, .flickerB, alpha: 0.62) { p in
                 p.disc(0, 52, 22, 16)
             },
+            Layer(.satin, .noon, alpha: 0.84, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-4, -63)
+                p.cubic(-34, -66, -67, -32, -53, 17)
+                p.quad(-63, -27, -36, -46)
+                p.quad(-44, -39, -44, -35)
+                p.quad(-30, -55, -4, -63)
+                p.closeSubpath()
+            },
+            Layer(.vapor, .noon, alpha: 0.75, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(4, 63)
+                p.cubic(34, 66, 67, 32, 53, -17)
+                p.quad(63, 27, 36, 46)
+                p.quad(44, 39, 44, 35)
+                p.quad(30, 55, 4, 63)
+                p.closeSubpath()
+            },
+            Layer(.light, .noon, width: 0.75, alpha: 0.75, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-56, -12)
+                p.quad(-52, -51, -13, -61)
+                p.start(-43, -31)
+                p.quad(-40, -40, -31, -44)
+                p.start(56, 12)
+                p.quad(52, 51, 13, 61)
+                p.start(43, 31)
+                p.quad(40, 40, 31, 44)
+            },
+            Layer(.rim, .backward, width: 1.3, alpha: 0.89, pivot: CGPoint(x: 0, y: 0)) { p in
+                p.start(-7, -62)
+                p.line(-2, -62)
+                p.start(2, -62)
+                p.line(7, -62)
+                p.start(-6, -65)
+                p.line(6, -65)
+                p.start(38.89, -48.79)
+                p.line(42.43, -45.25)
+                p.start(45.25, -42.43)
+                p.line(48.79, -38.89)
+                p.start(41.72, -50.2)
+                p.line(50.2, -41.72)
+                p.start(62, -7)
+                p.line(62, -2)
+                p.start(62, 2)
+                p.line(62, 7)
+                p.start(65, -6)
+                p.line(65, 6)
+                p.start(48.79, 38.89)
+                p.line(45.25, 42.43)
+                p.start(42.43, 45.25)
+                p.line(38.89, 48.79)
+                p.start(50.2, 41.72)
+                p.line(41.72, 50.2)
+                p.start(7, 62)
+                p.line(2, 62)
+                p.start(-2, 62)
+                p.line(-7, 62)
+                p.start(6, 65)
+                p.line(-6, 65)
+                p.start(-38.89, 48.79)
+                p.line(-42.43, 45.25)
+                p.start(-45.25, 42.43)
+                p.line(-48.79, 38.89)
+                p.start(-41.72, 50.2)
+                p.line(-50.2, 41.72)
+                p.start(-62, 7)
+                p.line(-62, 2)
+                p.start(-62, -2)
+                p.line(-62, -7)
+                p.start(-65, 6)
+                p.line(-65, -6)
+                p.start(-48.79, -38.89)
+                p.line(-45.25, -42.43)
+                p.start(-42.43, -45.25)
+                p.line(-38.89, -48.79)
+                p.start(-50.2, -41.72)
+                p.line(-41.72, -50.2)
+            },
             Layer(.ivory, .backward, pivot: CGPoint(x: 0, y: 52)) { p in
                 p.disc(0, 52, 12.6, 12.6)
             },
@@ -7906,12 +10481,25 @@ private extension FrameArt {
             Layer(.noir, .backward, pivot: CGPoint(x: 0, y: 52)) { p in
                 p.disc(0, 58.3, 1.94, 1.94)
             },
-            Layer(.rim, width: 1, alpha: 0.95) { p in
+            Layer(.rim, width: 1, alpha: 0.8) { p in
                 p.disc(0, 52, 12.6, 12.6)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
+                p.start(5, 22)
+                p.quad(16, 5, 50, 8)
+                p.line(148, 8)
+                p.quad(180, 6, 195, 23)
+                p.quad(178, 43, 149, 40)
+                p.line(49, 40)
+                p.quad(21, 43, 5, 22)
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
                 p.start(5, 22)
                 p.quad(16, 5, 50, 8)
                 p.line(148, 8)
@@ -7950,7 +10538,7 @@ private extension FrameArt {
             Layer(.noir, .backward, pivot: CGPoint(x: 22, y: 24)) { p in
                 p.disc(22, 30.78, 2.09, 2.09)
             },
-            Layer(.rim, width: 1, alpha: 0.95) { p in
+            Layer(.rim, width: 1, alpha: 0.8) { p in
                 p.disc(22, 24, 13.56, 13.56)
             },
             Layer(.ivory, alpha: 0.95) { p in
@@ -7977,84 +10565,178 @@ private extension FrameArt {
                 p.quad(102, 5, 161, 9)
                 p.quad(190, 11, 194, 25)
             },
-            Layer(.light, .trailOfStars, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .trailOfStars, width: 1.1, alpha: 0.86) { p in
                 p.start(16, 10)
                 p.quad(102, 5, 161, 9)
                 p.quad(190, 11, 194, 25)
+            },
+            Layer(.satin, .silkLift, alpha: 0.84) { p in
+                p.start(2, 25)
+                p.cubic(18, 1, 25, 0, 66, 9)
+                p.quad(28, 4, 20, 15)
+                p.closeSubpath()
+                p.start(129, 38)
+                p.cubic(170, 50, 203, 30, 195, 16)
+                p.quad(190, 38, 129, 38)
+                p.closeSubpath()
+            },
+            Layer(.moonbeam, .silkFall, width: 0.73, alpha: 0.94) { p in
+                p.start(7, 23)
+                p.quad(7, 46, 50, 38)
+                p.start(12, 14)
+                p.quad(24, -1, 57, 9)
+                p.start(137, 12)
+                p.cubic(173, 6, 190, 7, 190, 21)
+            },
+            Layer(.light, .lightOne, alpha: 0.95) { p in
+                p.start(43, 9.3)
+                p.quad(43.27, 11.68, 45.05, 12)
+                p.quad(43.27, 12.32, 43, 14.7)
+                p.quad(42.73, 12.32, 40.95, 12)
+                p.quad(42.73, 11.68, 43, 9.3)
+                p.closeSubpath()
+                p.start(160, 33.3)
+                p.quad(160.27, 35.68, 162.05, 36)
+                p.quad(160.27, 36.32, 160, 38.7)
+                p.quad(159.73, 36.32, 157.95, 36)
+                p.quad(159.73, 35.68, 160, 33.3)
+                p.closeSubpath()
+                p.disc(187, 19, 1.1, 1.1)
             }
         ])
 
     // Ngọc Ấn · solid
     static let seal = FrameArt("0F2A26", "226859", "83CEAC", "E6FFE6",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.base, width: 6, alpha: 0.93) { p in
                 p.disc(0, 0, 52, 52)
             },
             Layer(.rim, width: 3.7, alpha: 0.95) { p in
                 p.disc(0, 0, 53, 53)
             },
-            Layer(.light, width: 1, alpha: 0.75) { p in
+            Layer(.light, width: 1, alpha: 0.66) { p in
                 p.disc(0, 0, 50.5, 50.5)
             },
-            Layer(.rim, width: 2.75, alpha: 0.99) { p in
-                p.start(-15, -52)
-                p.line(-15, -57)
-                p.line(-8, -57)
-                p.line(-8, -62)
-                p.line(8, -62)
-                p.line(8, -57)
-                p.line(15, -57)
-                p.line(15, -52)
-                p.start(52, -15)
-                p.line(57, -15)
-                p.line(57, -8)
-                p.line(62, -8)
-                p.line(62, 8)
-                p.line(57, 8)
-                p.line(57, 15)
-                p.line(52, 15)
-                p.start(15, 52)
-                p.line(15, 57)
-                p.line(8, 57)
-                p.line(8, 62)
-                p.line(-8, 62)
-                p.line(-8, 57)
-                p.line(-15, 57)
-                p.line(-15, 52)
-                p.start(-52, 15)
-                p.line(-57, 15)
-                p.line(-57, 8)
-                p.line(-62, 8)
-                p.line(-62, -8)
-                p.line(-57, -8)
-                p.line(-57, -15)
-                p.line(-52, -15)
-            },
-            Layer(.light, width: 1.35, alpha: 0.9) { p in
-                p.start(-10, -53)
-                p.line(-4, -53)
-                p.line(-4, -58)
-                p.line(4, -58)
-                p.line(4, -53)
+            Layer(.rim, .shimmer, width: 3.3000000000000003, alpha: 0.21) { p in
+                p.start(-53, 4)
+                p.quad(-53, -49, -10, -53)
+                p.line(-8, -61)
+                p.line(8, -61)
                 p.line(10, -53)
-                p.start(53, -10)
-                p.line(53, -4)
-                p.line(58, -4)
-                p.line(58, 4)
-                p.line(53, 4)
-                p.line(53, 10)
-                p.start(10, 53)
-                p.line(4, 53)
-                p.line(4, 58)
-                p.line(-4, 58)
-                p.line(-4, 53)
-                p.line(-10, 53)
-                p.start(-53, 10)
-                p.line(-53, 4)
-                p.line(-58, 4)
-                p.line(-58, -4)
-                p.line(-53, -4)
-                p.line(-53, -10)
+                p.quad(53, -49, 53, 4)
+            },
+            Layer(.light, .shimmer, width: 1.1, alpha: 0.86) { p in
+                p.start(-53, 4)
+                p.quad(-53, -49, -10, -53)
+                p.line(-8, -61)
+                p.line(8, -61)
+                p.line(10, -53)
+                p.quad(53, -49, 53, 4)
+            },
+            Layer(.aura, alpha: 0.93) { p in
+                p.start(-28, -47)
+                p.cubic(-16, -53, -12, -61, -4, -59)
+                p.quad(0, -65, 4, -59)
+                p.cubic(13, -61, 16, -53, 28, -47)
+                p.quad(0, -54, -28, -47)
+                p.closeSubpath()
+                p.start(47, -28)
+                p.cubic(53, -16, 61, -12, 59, -4)
+                p.quad(65, 0, 59, 4)
+                p.cubic(61, 13, 53, 16, 47, 28)
+                p.quad(54, 0, 47, -28)
+                p.closeSubpath()
+                p.start(28, 47)
+                p.cubic(16, 53, 12, 61, 4, 59)
+                p.quad(0, 65, -4, 59)
+                p.cubic(-13, 61, -16, 53, -28, 47)
+                p.quad(0, 54, 28, 47)
+                p.closeSubpath()
+                p.start(-47, 28)
+                p.cubic(-53, 16, -61, 12, -59, 4)
+                p.quad(-65, 0, -59, -4)
+                p.cubic(-61, -13, -53, -16, -47, -28)
+                p.quad(-54, 0, -47, 28)
+                p.closeSubpath()
+            },
+            Layer(.light, width: 0.94, alpha: 0.97) { p in
+                p.start(-21, -51)
+                p.quad(-7, -63, -5, -55)
+                p.line(-7, -54)
+                p.quad(-4, -53, 0, -58)
+                p.quad(4, -53, 7, -54)
+                p.line(5, -55)
+                p.quad(8, -62, 21, -51)
+                p.start(51, -21)
+                p.quad(63, -7, 55, -5)
+                p.line(54, -7)
+                p.quad(53, -4, 58, 0)
+                p.quad(53, 4, 54, 7)
+                p.line(55, 5)
+                p.quad(62, 8, 51, 21)
+                p.start(21, 51)
+                p.quad(7, 63, 5, 55)
+                p.line(7, 54)
+                p.quad(4, 53, 0, 58)
+                p.quad(-4, 53, -7, 54)
+                p.line(-5, 55)
+                p.quad(-8, 62, -21, 51)
+                p.start(-51, 21)
+                p.quad(-63, 7, -55, 5)
+                p.line(-54, 7)
+                p.quad(-53, 4, -58, 0)
+                p.quad(-53, -4, -54, -7)
+                p.line(-55, -5)
+                p.quad(-62, -8, -51, -21)
+            },
+            Layer(.rim, width: 0.99, alpha: 0.84) { p in
+                p.start(-31, -47)
+                p.quad(-13, -53, -8, -61)
+                p.start(8, -61)
+                p.quad(12, -54, 31, -47)
+                p.start(47, -31)
+                p.quad(53, -13, 61, -8)
+                p.start(61, 8)
+                p.quad(54, 12, 47, 31)
+                p.start(31, 47)
+                p.quad(13, 53, 8, 61)
+                p.start(-8, 61)
+                p.quad(-12, 54, -31, 47)
+                p.start(-47, 31)
+                p.quad(-53, 13, -61, 8)
+                p.start(-61, -8)
+                p.quad(-54, -12, -47, -31)
+            },
+            Layer(.light, alpha: 0.95) { p in
+                p.start(39, 35.6)
+                p.line(41.5, 39)
+                p.line(39, 42.4)
+                p.line(36.5, 39)
+                p.closeSubpath()
+                p.start(-35.6, 39)
+                p.line(-39, 41.5)
+                p.line(-42.4, 39)
+                p.line(-39, 36.5)
+                p.closeSubpath()
+                p.start(-39, -35.6)
+                p.line(-41.5, -39)
+                p.line(-39, -42.4)
+                p.line(-36.5, -39)
+                p.closeSubpath()
+                p.start(35.6, -39)
+                p.line(39, -41.5)
+                p.line(42.4, -39)
+                p.line(39, -36.5)
+                p.closeSubpath()
+            },
+            Layer(.nimbus, .breathe, alpha: 0.57) { p in
+                p.disc(0, -54, 13, 13)
             },
             Layer(.enamel) { p in
                 p.start(-11, 44)
@@ -8070,66 +10752,71 @@ private extension FrameArt {
                 p.line(10, 64)
                 p.line(-10, 64)
                 p.closeSubpath()
-                p.start(-6, 60)
-                p.line(-6, 48)
-                p.line(-2, 48)
-                p.line(-2, 60)
-                p.line(6, 60)
-                p.line(6, 56)
-                p.line(2, 56)
-                p.line(2, 48)
-                p.line(6, 48)
-                p.line(6, 52)
-            },
-            Layer(.rim, .shimmer, width: 3.3000000000000003, alpha: 0.21) { p in
-                p.start(-53, 4)
-                p.quad(-53, -49, -10, -53)
-                p.line(-8, -61)
-                p.line(8, -61)
-                p.line(10, -53)
-                p.quad(53, -49, 53, 4)
-            },
-            Layer(.light, .shimmer, width: 1.1, alpha: 0.98) { p in
-                p.start(-53, 4)
-                p.quad(-53, -49, -10, -53)
-                p.line(-8, -61)
-                p.line(8, -61)
-                p.line(10, -53)
-                p.quad(53, -49, 53, 4)
+                p.contour([
+                    -6, 60, -6, 48, -2, 48, -2, 60, 6, 60, 6, 56,
+                    2, 56, 2, 48, 6, 48, 6, 52
+                ])
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
-                p.start(5, 13)
-                p.line(14, 13)
-                p.line(14, 7)
-                p.line(186, 7)
-                p.line(186, 13)
-                p.line(195, 13)
-                p.line(195, 35)
-                p.line(186, 35)
-                p.line(186, 41)
-                p.line(14, 41)
-                p.line(14, 35)
-                p.line(5, 35)
+                p.start(3, 24)
+                p.quad(11, 18, 10, 13)
+                p.line(15, 13)
+                p.quad(15, 6, 22, 7)
+                p.quad(100, 10, 178, 7)
+                p.quad(185, 6, 185, 13)
+                p.line(190, 13)
+                p.quad(189, 18, 197, 24)
+                p.quad(190, 30, 190, 35)
+                p.line(185, 35)
+                p.quad(185, 40, 178, 41)
+                p.quad(105, 38, 22, 41)
+                p.quad(14, 40, 15, 35)
+                p.line(10, 35)
+                p.quad(11, 30, 3, 24)
                 p.closeSubpath()
             },
-            Layer(.rim, width: 1.6, alpha: 0.95) { p in
-                p.start(5, 13)
-                p.line(14, 13)
-                p.line(14, 7)
-                p.line(186, 7)
-                p.line(186, 13)
-                p.line(195, 13)
-                p.line(195, 35)
-                p.line(186, 35)
-                p.line(186, 41)
-                p.line(14, 41)
-                p.line(14, 35)
-                p.line(5, 35)
+            Layer(.depth, alpha: 0.52) { p in
+                p.start(3, 24)
+                p.quad(11, 18, 10, 13)
+                p.line(15, 13)
+                p.quad(15, 6, 22, 7)
+                p.quad(100, 10, 178, 7)
+                p.quad(185, 6, 185, 13)
+                p.line(190, 13)
+                p.quad(189, 18, 197, 24)
+                p.quad(190, 30, 190, 35)
+                p.line(185, 35)
+                p.quad(185, 40, 178, 41)
+                p.quad(105, 38, 22, 41)
+                p.quad(14, 40, 15, 35)
+                p.line(10, 35)
+                p.quad(11, 30, 3, 24)
                 p.closeSubpath()
             },
-            Layer(.light, width: 1, alpha: 0.65) { p in
+            Layer(.rim, width: 1.6, alpha: 0.8) { p in
+                p.start(3, 24)
+                p.quad(11, 18, 10, 13)
+                p.line(15, 13)
+                p.quad(15, 6, 22, 7)
+                p.quad(100, 10, 178, 7)
+                p.quad(185, 6, 185, 13)
+                p.line(190, 13)
+                p.quad(189, 18, 197, 24)
+                p.quad(190, 30, 190, 35)
+                p.line(185, 35)
+                p.quad(185, 40, 178, 41)
+                p.quad(105, 38, 22, 41)
+                p.quad(14, 40, 15, 35)
+                p.line(10, 35)
+                p.quad(11, 30, 3, 24)
+                p.closeSubpath()
+            },
+            Layer(.light, width: 1, alpha: 0.57) { p in
                 p.start(32, 11)
                 p.line(49, 11)
                 p.start(32, 37)
@@ -8153,16 +10840,10 @@ private extension FrameArt {
                 p.line(29.4, 33.4)
                 p.line(10.6, 33.4)
                 p.closeSubpath()
-                p.start(14.36, 29.64)
-                p.line(14.36, 18.36)
-                p.line(18.12, 18.36)
-                p.line(18.12, 29.64)
-                p.line(25.64, 29.64)
-                p.line(25.64, 25.88)
-                p.line(21.88, 25.88)
-                p.line(21.88, 18.36)
-                p.line(25.64, 18.36)
-                p.line(25.64, 22.12)
+                p.contour([
+                    14.36, 29.64, 14.36, 18.36, 18.12, 18.36, 18.12, 29.64, 25.64, 29.64, 25.64, 25.88,
+                    21.88, 25.88, 21.88, 18.36, 25.64, 18.36, 25.64, 22.12
+                ])
             },
             Layer(.enamel) { p in
                 p.start(169.66, 14.6)
@@ -8178,34 +10859,68 @@ private extension FrameArt {
                 p.line(189.4, 33.4)
                 p.line(170.6, 33.4)
                 p.closeSubpath()
-                p.start(174.36, 29.64)
-                p.line(174.36, 18.36)
-                p.line(178.12, 18.36)
-                p.line(178.12, 29.64)
-                p.line(185.64, 29.64)
-                p.line(185.64, 25.88)
-                p.line(181.88, 25.88)
-                p.line(181.88, 18.36)
-                p.line(185.64, 18.36)
-                p.line(185.64, 22.12)
+                p.contour([
+                    174.36, 29.64, 174.36, 18.36, 178.12, 18.36, 178.12, 29.64, 185.64, 29.64, 185.64, 25.88,
+                    181.88, 25.88, 181.88, 18.36, 185.64, 18.36, 185.64, 22.12
+                ])
             },
             Layer(.rim, .shimmer, width: 3.3000000000000003, alpha: 0.21) { p in
                 p.start(14, 7)
                 p.line(186, 7)
             },
-            Layer(.light, .shimmer, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .shimmer, width: 1.1, alpha: 0.86) { p in
                 p.start(14, 7)
                 p.line(186, 7)
+            },
+            Layer(.satin, .silkLift, alpha: 0.81) { p in
+                p.start(4, 28)
+                p.quad(14, 42, 26, 38)
+                p.quad(32, 38, 55, 39)
+                p.quad(23, 45, 9, 38)
+                p.quad(10, 33, 4, 28)
+                p.closeSubpath()
+                p.start(7, 17)
+                p.quad(15, 2, 57, 7)
+                p.quad(12, 8, 7, 17)
+                p.closeSubpath()
+                p.start(196, 28)
+                p.quad(186, 42, 174, 38)
+                p.quad(168, 38, 145, 39)
+                p.quad(177, 45, 191, 38)
+                p.quad(190, 33, 196, 28)
+                p.closeSubpath()
+                p.start(193, 17)
+                p.quad(185, 2, 143, 7)
+                p.quad(188, 8, 193, 17)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 0.73, alpha: 0.8) { p in
+                p.start(9, 17)
+                p.quad(17, 3, 32, 10)
+                p.quad(34, 12, 39, 11)
+                p.start(8, 31)
+                p.quad(17, 45, 32, 37)
+                p.start(191, 17)
+                p.quad(183, 3, 168, 10)
+                p.quad(166, 12, 161, 11)
+                p.start(192, 31)
+                p.quad(183, 45, 168, 37)
             }
         ])
 
     // Vân Cẩm · gradient
     static let silkCloud = FrameArt("2D193E", "844071", "DCB3FC", "FFF3DC",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.silk, width: 3.2, alpha: 0.97) { p in
                 p.disc(0, 0, 52, 52)
             },
-            Layer(.rim, width: 1, alpha: 0.69) { p in
+            Layer(.rim, width: 1, alpha: 0.58) { p in
                 p.disc(0, 0, 55, 55)
             },
             Layer(.aura, .floating, alpha: 0.89) { p in
@@ -8238,7 +10953,7 @@ private extension FrameArt {
                 p.quad(62.4, -42.4, 41.79, -38.62)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.9) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.79) { p in
                 p.start(-31.17, 39.37)
                 p.quad(-42.35, 35.39, -51.68, 36.22)
                 p.cubic(-68.03, 34.91, -66.27, 19.76, -58.04, 21.43)
@@ -8268,7 +10983,7 @@ private extension FrameArt {
                 p.quad(62.4, -42.4, 41.79, -38.62)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 1, alpha: 0.91) { p in
+            Layer(.light, .floating, width: 1, alpha: 0.8) { p in
                 p.start(-49.73, 25.13)
                 p.quad(-45.2, 26.15, -49.55, 29.19)
                 p.cubic(-55.1, 32.7, -59.62, 22.72, -50.37, 19.86)
@@ -8299,14 +11014,81 @@ private extension FrameArt {
                 p.quad(-62, -31, -20, -48)
                 p.quad(12, -60, 36, -39)
             },
-            Layer(.light, .shimmer, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .shimmer, width: 1.1, alpha: 0.86) { p in
                 p.start(-51, 12)
                 p.quad(-62, -31, -20, -48)
                 p.quad(12, -60, 36, -39)
+            },
+            Layer(.satin, .silkFall, alpha: 0.94) { p in
+                p.start(-13, 52)
+                p.cubic(-33, 58, -29, 42, -44, 36)
+                p.cubic(-53, 32, -48, 24, -57, 22)
+                p.quad(-47, 19, -44, 30)
+                p.quad(-25, 42, -28, 47)
+                p.quad(-25, 53, -13, 52)
+                p.closeSubpath()
+                p.start(-42, 44)
+                p.cubic(-60, 46, -52, 26, -65, 27)
+                p.cubic(-56, 21, -46, 45, -42, 44)
+                p.closeSubpath()
+                p.start(-35, 51)
+                p.quad(-20, 64, 5, 51)
+                p.quad(-7, 64, -35, 51)
+                p.closeSubpath()
+                p.start(13, -52)
+                p.cubic(33, -58, 29, -42, 44, -36)
+                p.cubic(53, -32, 48, -24, 57, -22)
+                p.quad(47, -19, 44, -30)
+                p.quad(25, -42, 28, -47)
+                p.quad(25, -53, 13, -52)
+                p.closeSubpath()
+                p.start(42, -44)
+                p.cubic(60, -46, 52, -26, 65, -27)
+                p.cubic(56, -21, 46, -45, 42, -44)
+                p.closeSubpath()
+                p.start(35, -51)
+                p.quad(20, -64, -5, -51)
+                p.quad(7, -64, 35, -51)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkLift, width: 0.88, alpha: 0.89) { p in
+                p.start(-8, 54)
+                p.quad(-18, 59, -31, 52)
+                p.start(-57, 27)
+                p.quad(-50, 28, -49, 33)
+                p.start(-59, 19)
+                p.cubic(-49, 28, -43, 7, -55, 9)
+                p.cubic(-62, 10, -56, 16, -55, 13)
+                p.start(8, -54)
+                p.quad(18, -59, 31, -52)
+                p.start(57, -27)
+                p.quad(50, -28, 49, -33)
+                p.start(59, -19)
+                p.cubic(49, -28, 43, -7, 55, -9)
+                p.cubic(62, -10, 56, -16, 55, -13)
+            },
+            Layer(.nimbus, .breathe, alpha: 0.55) { p in
+                p.disc(-44, 34, 21, 21)
+            },
+            Layer(.nimbus, .breathe, alpha: 0.55) { p in
+                p.disc(44, -34, 21, 21)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
+                p.start(6, 27)
+                p.cubic(1, 10, 29, 7, 52, 8)
+                p.cubic(108, 12, 142, 5, 167, 7)
+                p.quad(193, 8, 195, 23)
+                p.cubic(199, 40, 165, 39, 126, 39)
+                p.quad(60, 43, 26, 40)
+                p.quad(13, 39, 6, 27)
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
                 p.start(6, 27)
                 p.cubic(1, 10, 29, 7, 52, 8)
                 p.cubic(108, 12, 142, 5, 167, 7)
@@ -8356,7 +11138,7 @@ private extension FrameArt {
                 p.quad(190.39, 41.32, 170.95, 30.82)
                 p.closeSubpath()
             },
-            Layer(.light, width: 0.9, alpha: 0.9) { p in
+            Layer(.light, width: 0.9, alpha: 0.79) { p in
                 p.start(39.95, 28.1)
                 p.quad(27.44, 27.75, 18.35, 31.62)
                 p.cubic(1.52, 35.64, -1.65, 19.87, 7.14, 18.86)
@@ -8386,7 +11168,7 @@ private extension FrameArt {
                 p.quad(190.39, 41.32, 170.95, 30.82)
                 p.closeSubpath()
             },
-            Layer(.light, width: 1.1, alpha: 0.91) { p in
+            Layer(.light, width: 1.1, alpha: 0.8) { p in
                 p.start(16.69, 19.86)
                 p.quad(21.56, 19.41, 18.2, 23.88)
                 p.cubic(13.78, 29.21, 5.99, 20.67, 14.33, 14.79)
@@ -8416,21 +11198,71 @@ private extension FrameArt {
                 p.cubic(108, 12, 142, 5, 167, 7)
                 p.quad(191, 9, 195, 23)
             },
-            Layer(.light, .shimmer, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .shimmer, width: 1.1, alpha: 0.86) { p in
                 p.start(12, 14)
                 p.quad(20, 6, 68, 9)
                 p.cubic(108, 12, 142, 5, 167, 7)
                 p.quad(191, 9, 195, 23)
+            },
+            Layer(.satin, .silkLift, alpha: 0.97) { p in
+                p.start(1, 31)
+                p.quad(2, 24, 10, 34)
+                p.cubic(14, 40, 24, 37, 33, 37)
+                p.quad(45, 38, 49, 34)
+                p.cubic(42, 46, 14, 36, 24, 44)
+                p.quad(15, 43, 12, 39)
+                p.quad(3, 33, 1, 31)
+                p.closeSubpath()
+                p.start(12, 10)
+                p.quad(21, 3, 45, 10)
+                p.quad(14, 8, 4, 22)
+                p.closeSubpath()
+                p.start(199, 31)
+                p.quad(198, 24, 190, 34)
+                p.cubic(186, 40, 176, 37, 167, 37)
+                p.quad(155, 38, 151, 34)
+                p.cubic(158, 46, 186, 36, 176, 44)
+                p.quad(185, 43, 188, 39)
+                p.quad(197, 33, 199, 31)
+                p.closeSubpath()
+                p.start(188, 10)
+                p.quad(179, 3, 155, 10)
+                p.quad(186, 8, 196, 22)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 0.73, alpha: 0.83) { p in
+                p.start(5, 13)
+                p.cubic(10, 3, 29, 8, 42, 9)
+                p.start(10, 36)
+                p.quad(20, 44, 28, 41)
+                p.quad(39, 39, 58, 41)
+                p.start(195, 13)
+                p.cubic(190, 3, 171, 8, 158, 9)
+                p.start(190, 36)
+                p.quad(180, 44, 172, 41)
+                p.quad(161, 39, 142, 41)
+            },
+            Layer(.nimbus, .breathe, alpha: 0.45) { p in
+                p.disc(17, 21, 16, 16)
+            },
+            Layer(.nimbus, .breathe, alpha: 0.45) { p in
+                p.disc(183, 21, 16, 16)
             }
         ])
 
     // Thanh Liên · fallback
     static let lotus = FrameArt("0C2332", "17606A", "72E3BE", "F2FFDD",
         ring: [
+            Layer(.base, width: 2.55, alpha: 0.53) { p in
+                p.disc(0, 0, 52.2, 52.2)
+            },
+            Layer(.dusk, .afterglow, width: 5.9, alpha: 0.32) { p in
+                p.disc(0, 0, 52.6, 52.6)
+            },
             Layer(.silk, width: 2.25, alpha: 0.84) { p in
                 p.disc(0, 0, 52, 52)
             },
-            Layer(.rim, width: 0.8, alpha: 0.65) { p in
+            Layer(.rim, width: 0.8, alpha: 0.55) { p in
                 p.disc(0, 0, 55, 55)
             },
             Layer(.aura, .glyph, alpha: 0.74) { p in
@@ -8445,7 +11277,7 @@ private extension FrameArt {
                 p.quad(31, 33, 8, 57)
                 p.closeSubpath()
             },
-            Layer(.light, width: 1, alpha: 0.8) { p in
+            Layer(.light, width: 1, alpha: 0.7) { p in
                 p.start(-8, 57)
                 p.quad(-42, 53, -57, 19)
                 p.start(-17, 58)
@@ -8468,7 +11300,7 @@ private extension FrameArt {
                 p.quad(-5.86, 45.62, 0, 62)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(0, 62)
                 p.quad(5.86, 45.62, 27.63, 54.6)
                 p.quad(13.26, 73.25, 0, 62)
@@ -8488,7 +11320,7 @@ private extension FrameArt {
                 p.quad(2.81, 44.84, 0, 62)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(0, 62)
                 p.quad(-2.81, 44.84, 20.57, 42.13)
                 p.quad(17.06, 65.41, 0, 62)
@@ -8508,7 +11340,7 @@ private extension FrameArt {
                 p.quad(9.55, 47.46, 0, 62)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(0, 62)
                 p.quad(-9.55, 47.46, 10.71, 35.48)
                 p.quad(16.97, 58.18, 0, 62)
@@ -8524,7 +11356,7 @@ private extension FrameArt {
                 p.quad(14.3, 52.1, 0, 62)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(0, 62)
                 p.quad(-14.3, 52.1, 0, 33.4)
                 p.quad(14.3, 52.1, 0, 62)
@@ -8537,14 +11369,103 @@ private extension FrameArt {
                 p.closeSubpath()
             },
             Layer(.rim, .lightOne, alpha: 0.28) { p in
-                p.twinkle(0, -52, 10.2)
+                p.start(0, -62.2)
+                p.quad(1.02, -53.22, 7.75, -52)
+                p.quad(1.02, -50.78, 0, -41.8)
+                p.quad(-1.02, -50.78, -7.75, -52)
+                p.quad(-1.02, -53.22, 0, -62.2)
+                p.closeSubpath()
             },
             Layer(.light, .lightOne, alpha: 0.99) { p in
-                p.twinkle(0, -52, 6)
+                p.start(0, -58)
+                p.quad(0.6, -52.72, 4.56, -52)
+                p.quad(0.6, -51.28, 0, -46)
+                p.quad(-0.6, -51.28, -4.56, -52)
+                p.quad(-0.6, -52.72, 0, -58)
+                p.closeSubpath()
+            },
+            Layer(.satin, .silkFall, alpha: 0.85) { p in
+                p.start(0, 56)
+                p.quad(-26, 67, -53, 38)
+                p.quad(-43, 44, -42, 43)
+                p.quad(-50, 29, -61, 29)
+                p.quad(-56, 24, -51, 25)
+                p.quad(-62, 12, -53, -2)
+                p.quad(-54, 11, -46, 21)
+                p.quad(-34, 53, 0, 56)
+                p.closeSubpath()
+                p.start(0, 56)
+                p.quad(26, 67, 53, 38)
+                p.quad(43, 44, 42, 43)
+                p.quad(50, 29, 61, 29)
+                p.quad(56, 24, 51, 25)
+                p.quad(62, 12, 53, -2)
+                p.quad(54, 11, 46, 21)
+                p.quad(34, 53, 0, 56)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkLift, width: 0.73, alpha: 0.92) { p in
+                p.start(-9, 60)
+                p.cubic(-53, 51, -35, 35, -54, 30)
+                p.quad(-48, 34, -43, 44)
+                p.start(-63, 13)
+                p.quad(-64, 24, -52, 30)
+                p.start(-59, -4)
+                p.quad(-61, 10, -55, 14)
+                p.start(9, 60)
+                p.cubic(53, 51, 35, 35, 54, 30)
+                p.quad(48, 34, 43, 44)
+                p.start(63, 13)
+                p.quad(64, 24, 52, 30)
+                p.start(59, -4)
+                p.quad(61, 10, 55, 14)
+            },
+            Layer(.satin, .glyph, alpha: 0.97) { p in
+                p.start(-15.55, -58.25)
+                p.quad(-4.33, -58.59, -3.05, -50.13)
+                p.quad(-12.27, -47.66, -15.55, -58.25)
+                p.closeSubpath()
+                p.start(15.55, -58.25)
+                p.quad(4.33, -58.59, 3.05, -50.13)
+                p.quad(12.27, -47.66, 15.55, -58.25)
+                p.closeSubpath()
+            },
+            Layer(.nimbus, .breathe, alpha: 0.74) { p in
+                p.disc(0, -54, 15, 15)
+            },
+            Layer(.light, .flotsam, alpha: 0.93) { p in
+                p.start(-23, 53)
+                p.quad(-22.8, 54.76, -21.48, 55)
+                p.quad(-22.8, 55.24, -23, 57)
+                p.quad(-23.2, 55.24, -24.52, 55)
+                p.quad(-23.2, 54.76, -23, 53)
+                p.closeSubpath()
+                p.disc(-34, 44, 1, 1)
+                p.start(28, 51.3)
+                p.quad(28.17, 52.8, 29.29, 53)
+                p.quad(28.17, 53.2, 28, 54.7)
+                p.quad(27.83, 53.2, 26.71, 53)
+                p.quad(27.83, 52.8, 28, 51.3)
+                p.closeSubpath()
+                p.disc(37, 38, 1.4, 1.4)
+                p.disc(13, 60, 1.5, 1.5)
             }
         ],
         tag: [
+            Layer(.nimbus, .afterglow, alpha: 0.17) { p in
+                p.disc(100, 23, 86, 23)
+            },
             Layer(.ink, alpha: 0.99) { p in
+                p.start(6, 27)
+                p.quad(20, 1, 60, 8)
+                p.quad(100, 12, 140, 8)
+                p.quad(180, 1, 194, 27)
+                p.quad(182, 42, 139, 40)
+                p.quad(100, 37, 61, 40)
+                p.quad(18, 42, 6, 27)
+                p.closeSubpath()
+            },
+            Layer(.depth, alpha: 0.52) { p in
                 p.start(6, 27)
                 p.quad(20, 1, 60, 8)
                 p.quad(100, 12, 140, 8)
@@ -8574,7 +11495,7 @@ private extension FrameArt {
                 p.quad(17.22, 23.43, 21, 34)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(21, 34)
                 p.quad(24.78, 23.43, 38.83, 29.22)
                 p.quad(29.56, 41.26, 21, 34)
@@ -8594,7 +11515,7 @@ private extension FrameArt {
                 p.quad(22.82, 22.92, 21, 34)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(21, 34)
                 p.quad(19.18, 22.92, 34.28, 21.18)
                 p.quad(32.01, 36.2, 21, 34)
@@ -8614,7 +11535,7 @@ private extension FrameArt {
                 p.quad(27.16, 24.62, 21, 34)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(21, 34)
                 p.quad(14.84, 24.62, 27.92, 16.88)
                 p.quad(31.95, 31.53, 21, 34)
@@ -8630,7 +11551,7 @@ private extension FrameArt {
                 p.quad(30.23, 27.61, 21, 34)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(21, 34)
                 p.quad(11.77, 27.61, 21, 15.54)
                 p.quad(30.23, 27.61, 21, 34)
@@ -8652,7 +11573,7 @@ private extension FrameArt {
                 p.quad(175.22, 23.43, 179, 34)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(179, 34)
                 p.quad(182.78, 23.43, 196.83, 29.22)
                 p.quad(187.56, 41.26, 179, 34)
@@ -8672,7 +11593,7 @@ private extension FrameArt {
                 p.quad(180.82, 22.92, 179, 34)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(179, 34)
                 p.quad(177.18, 22.92, 192.28, 21.18)
                 p.quad(190.01, 36.2, 179, 34)
@@ -8692,7 +11613,7 @@ private extension FrameArt {
                 p.quad(185.16, 24.62, 179, 34)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(179, 34)
                 p.quad(172.84, 24.62, 185.92, 16.88)
                 p.quad(189.95, 31.53, 179, 34)
@@ -8708,7 +11629,7 @@ private extension FrameArt {
                 p.quad(188.23, 27.61, 179, 34)
                 p.closeSubpath()
             },
-            Layer(.light, .floating, width: 0.75, alpha: 0.93) { p in
+            Layer(.light, .floating, width: 0.75, alpha: 0.82) { p in
                 p.start(179, 34)
                 p.quad(169.77, 27.61, 179, 15.54)
                 p.quad(188.23, 27.61, 179, 34)
@@ -8726,11 +11647,63 @@ private extension FrameArt {
                 p.quad(110, 12, 136, 8)
                 p.quad(166, 4, 186, 16)
             },
-            Layer(.light, .shimmer, width: 1.1, alpha: 0.98) { p in
+            Layer(.light, .shimmer, width: 1.1, alpha: 0.86) { p in
                 p.start(15, 15)
                 p.quad(41, 1, 70, 9)
                 p.quad(110, 12, 136, 8)
                 p.quad(166, 4, 186, 16)
+            },
+            Layer(.satin, .foam, alpha: 0.9) { p in
+                p.start(2, 27)
+                p.quad(17, 34, 45, 32)
+                p.quad(40, 40, 19, 36)
+                p.quad(29, 42, 51, 39)
+                p.quad(22, 47, 2, 27)
+                p.closeSubpath()
+                p.start(3, 18)
+                p.quad(19, 14, 27, 6)
+                p.quad(26, 15, 3, 18)
+                p.closeSubpath()
+                p.start(198, 27)
+                p.quad(183, 34, 155, 32)
+                p.quad(160, 40, 181, 36)
+                p.quad(171, 42, 149, 39)
+                p.quad(178, 47, 198, 27)
+                p.closeSubpath()
+                p.start(197, 18)
+                p.quad(181, 14, 173, 6)
+                p.quad(174, 15, 197, 18)
+                p.closeSubpath()
+            },
+            Layer(.light, .silkFall, width: 0.73, alpha: 0.91) { p in
+                p.start(3, 29)
+                p.quad(19, 44, 44, 38)
+                p.start(12, 40)
+                p.cubic(18, 46, 39, 40, 51, 40)
+                p.start(5, 19)
+                p.quad(20, 9, 26, 12)
+                p.start(197, 29)
+                p.quad(181, 44, 156, 38)
+                p.start(188, 40)
+                p.cubic(182, 46, 161, 40, 149, 40)
+                p.start(195, 19)
+                p.quad(180, 9, 174, 12)
+            },
+            Layer(.light, .lightOne, alpha: 0.95) { p in
+                p.start(24, 10.8)
+                p.quad(24.32, 13.62, 26.43, 14)
+                p.quad(24.32, 14.38, 24, 17.2)
+                p.quad(23.68, 14.38, 21.57, 14)
+                p.quad(23.68, 13.62, 24, 10.8)
+                p.closeSubpath()
+                p.start(176, 10.8)
+                p.quad(176.32, 13.62, 178.43, 14)
+                p.quad(176.32, 14.38, 176, 17.2)
+                p.quad(175.68, 14.38, 173.57, 14)
+                p.quad(175.68, 13.62, 176, 10.8)
+                p.closeSubpath()
+                p.disc(9, 29, 1.5, 1.5)
+                p.disc(191, 29, 1.5, 1.5)
             }
         ])
 }
@@ -8940,16 +11913,19 @@ private struct OrnamentTitleLayout: Layout {
     let compact: Bool
     let scale: CGFloat
     let elevated: Bool
+    let storm: Bool
+    private var textFraction: CGFloat { storm ? 0.625 : 0.59 }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.first?.sizeThatFits(.unspecified).width ?? 0
-        let width = max((compact ? 108 : 145) * scale, (ideal + 4) / 0.59)
+        let minimum: CGFloat = storm ? (compact ? 158 : 198) : (compact ? 108 : 145)
+        let width = max(minimum * scale, (ideal + 4) / textFraction)
         return CGSize(width: min(proposal.width ?? width, width), height: (compact ? 28 : 38) * scale)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let center = CGPoint(x: bounds.midX, y: bounds.midY - (elevated ? bounds.height * 0.04 : 0))
-        let room = ProposedViewSize(width: bounds.width * 0.59, height: bounds.height * 0.59)
+        let room = ProposedViewSize(width: bounds.width * textFraction, height: bounds.height * 0.59)
         subviews.first?.place(at: center, anchor: .center, proposal: room)
     }
 }
@@ -8985,13 +11961,13 @@ struct TitleBadgePillView: View {
                 .background {
                     OrnamentDrawing(kind: .crown, isTag: true, animated: canAnimate, running: isAnimationActive, frame: frame)
                 }
-            } else if kind.isAdditional {
+            } else if kind.isAdditional || kind == .storm {
                 let scale = min(1.4, max(1, titleScale))
                 let canAnimate = animate && frame.isAnimated && !reduceMotion
                 let ink = kind.usesServerPalette ? Color(hexString: frame.textColor, fallback: .white) : Color.white
-                OrnamentTitleLayout(compact: compact, scale: scale, elevated: kind == .heart) {
+                OrnamentTitleLayout(compact: compact, scale: scale, elevated: kind == .heart, storm: kind == .storm) {
                     HStack(spacing: 3) {
-                        if !frame.badgeIcon.isEmpty {
+                        if kind != .storm && !frame.badgeIcon.isEmpty {
                             Image(systemName: frame.badgeIcon)
                                 .font(.system(size: (compact ? 9 : 12) * scale, weight: .semibold))
                         }
