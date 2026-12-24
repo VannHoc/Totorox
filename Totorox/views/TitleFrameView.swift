@@ -1037,26 +1037,53 @@ private struct CrownTitleLayout: Layout {
     let compact: Bool
     let scale: CGFloat
 
+    private func textFraction(for width: CGFloat) -> CGFloat {
+        width < 132 ? 0.58 : 0.48
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let label = subviews.first?.sizeThatFits(.unspecified).width ?? 0
-        let preferred = max((compact ? 111 : 161) * scale, (label + 5) / 0.46)
+        let preferred = max((compact ? 111 : 161) * scale, (label + 5) / 0.48)
         return CGSize(width: min(proposal.width ?? preferred, preferred),
                       height: (compact ? 29 : 39) * scale)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let center = CGPoint(x: bounds.midX, y: bounds.minY + bounds.height * 0.575)
-        let space = ProposedViewSize(width: bounds.width * 0.46, height: bounds.height * 0.56)
+        let frac = textFraction(for: bounds.width)
+        let space = ProposedViewSize(width: bounds.width * frac, height: bounds.height * 0.58)
         subviews.first?.place(at: center, anchor: .center, proposal: space)
+    }
+}
+
+// Pre-warm heavy static caches off the main thread when entering CommunityView so tab switches stay instant.
+enum RegaliaPrewarmer {
+    private static let lock = NSLock()
+    private static var started = false
+
+    static func warmUpIfNeeded() {
+        lock.lock()
+        guard !started else {
+            lock.unlock()
+            return
+        }
+        started = true
+        lock.unlock()
+
+        DispatchQueue.global(qos: .utility).async {
+            _ = CrownWingCycle.warmToken
+            _ = PhoenixBloom.warmToken
+        }
     }
 }
 
 // Coordinates are sampled once per design. Copies in the feed only scale the cached paths.
 private enum CrownWingCycle {
-    static let steps = 32
+    static let steps = 16
     static let times = (0...steps).map { Double($0) / Double(steps) }
     private static let portrait = poses(FrameArt.crown.ring, isTag: false)
     private static let title = poses(FrameArt.crown.tag, isTag: true)
+    static var warmToken: Int { portrait.count &+ title.count }
 
     static func frames(isTag: Bool, index: Int, transform: CGAffineTransform) -> [CGPath] {
         let source = isTag ? title[index] : portrait[index]
@@ -1121,8 +1148,7 @@ private enum CrownWingCycle {
     }
 }
 
-// The glow is rendered once per design. Animation only changes the two layers' opacity.
-@MainActor
+// The glow is rendered once per design (thread-safe CGImage @2x). Animation only changes opacity.
 private enum PhoenixBloom {
     private struct Pool {
         let x, y, rx, ry: CGFloat
@@ -1137,6 +1163,11 @@ private enum PhoenixBloom {
             self.rgb = rgb
             self.alpha = alpha
         }
+    }
+
+    static var warmToken: Int {
+        (ringHaze == nil ? 0 : 1) + (ringLight == nil ? 0 : 1)
+            + (tagHaze == nil ? 0 : 1) + (tagLight == nil ? 0 : 1)
     }
 
     private static let ringHaze = make(tag: false, pools: [
@@ -1197,7 +1228,7 @@ private enum PhoenixBloom {
     private static func make(tag: Bool, pools: [Pool]) -> CGImage? {
         let format = UIGraphicsImageRendererFormat()
         format.opaque = false
-        format.scale = 3
+        format.scale = 2
         let size = tag ? CGSize(width: 200, height: 48) : CGSize(width: 196, height: 136)
         let center: CGFloat = tag ? 100 : 0
         let space = CGColorSpaceCreateDeviceRGB()
@@ -1271,6 +1302,31 @@ private struct OrnamentDrawing: UIViewRepresentable {
 
     static func dismantleUIView(_ view: OrnamentSurface, coordinator: ()) {
         view.clearArt()
+    }
+}
+
+@MainActor
+private enum OrnamentPathCache {
+    struct Key: Hashable {
+        let kind: Regalia
+        let isTag: Bool
+        let index: Int
+        let w10: Int
+        let h10: Int
+    }
+
+    private static var store: [Key: [CGPath]] = [:]
+
+    static func curves(for key: Key, build: () -> [CGPath]) -> [CGPath] {
+        if let hit = store[key] {
+            return hit
+        }
+        if store.count >= 240 {
+            store.removeAll(keepingCapacity: true)
+        }
+        let created = build()
+        store[key] = created
+        return created
     }
 }
 
@@ -1488,8 +1544,17 @@ private final class OrnamentSurface: UIView {
             track(content, "position", seconds, times, positions)
         }
         func flow(_ seconds: Double) {
+            let cacheKey = OrnamentPathCache.Key(
+                kind: kind ?? .lotus,
+                isTag: isTag,
+                index: index,
+                w10: Int((bounds.width * 10).rounded()),
+                h10: Int((bounds.height * 10).rounded())
+            )
             if part.motion == .flight || part.motion == .mantle || part.motion == .down {
-                let curves = CrownWingCycle.frames(isTag: isTag, index: index, transform: transform)
+                let curves = OrnamentPathCache.curves(for: cacheKey) {
+                    CrownWingCycle.frames(isTag: isTag, index: index, transform: transform)
+                }
                 track(mask, "path", seconds, CrownWingCycle.times, curves)
                 if part.paint == .gleam {
                     pulse(seconds, [0, 0.16, 0.31, 0.37, 0.45, 0.69, 0.88, 1],
@@ -1498,10 +1563,12 @@ private final class OrnamentSurface: UIView {
                 return
             }
             let textile = part.motion == .silkLift || part.motion == .silkFall || part.motion == .foam
-            let count = textile ? 24 : 20
+            let count = textile ? 14 : 12
             let times = (0...count).map { Double($0) / Double(count) }
-            let curves: [CGPath] = times.map { time in
-                deformed(part.path.cgPath, motion: part.motion, phase: CGFloat(time) * 2 * .pi, transform: transform)
+            let curves = OrnamentPathCache.curves(for: cacheKey) {
+                times.map { time in
+                    deformed(part.path.cgPath, motion: part.motion, phase: CGFloat(time) * 2 * .pi, transform: transform)
+                }
             }
             track(mask, "path", seconds, times, curves)
         }
@@ -11908,24 +11975,38 @@ struct TitleAvatarFrameView: View {
     }
 }
 
-// Reserve room for motifs on both ends even with a longer name from Admin.
+// Reserve room for motifs on both ends even with a longer name from Admin,
+// widening the inner text zone on narrow cards (e.g. Podium) so long Vietnamese names never truncate.
 private struct OrnamentTitleLayout: Layout {
     let compact: Bool
     let scale: CGFloat
     let elevated: Bool
     let storm: Bool
-    private var textFraction: CGFloat { storm ? 0.625 : 0.59 }
+    var tallPlate: Bool = false
+
+    private func textFraction(for width: CGFloat?) -> CGFloat {
+        if let width, width < 135 {
+            return storm ? 0.76 : 0.72
+        }
+        return storm ? 0.66 : 0.63
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.first?.sizeThatFits(.unspecified).width ?? 0
-        let minimum: CGFloat = storm ? (compact ? 158 : 198) : (compact ? 108 : 145)
-        let width = max(minimum * scale, (ideal + 4) / textFraction)
-        return CGSize(width: min(proposal.width ?? width, width), height: (compact ? 28 : 38) * scale)
+        let baseFraction = textFraction(for: proposal.width)
+        let minimum: CGFloat = storm ? (compact ? 148 : 194) : (compact ? 104 : 144)
+        let width = max(minimum * scale, (ideal + 4) / baseFraction)
+        let height: CGFloat = tallPlate
+            ? (compact ? 29 : 39) * scale
+            : (compact ? 28 : 38) * scale
+        return CGSize(width: min(proposal.width ?? width, width), height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let center = CGPoint(x: bounds.midX, y: bounds.midY - (elevated ? bounds.height * 0.04 : 0))
-        let room = ProposedViewSize(width: bounds.width * textFraction, height: bounds.height * 0.59)
+        let yShift: CGFloat = elevated ? bounds.height * 0.045 : 0
+        let center = CGPoint(x: bounds.midX, y: bounds.midY - yShift)
+        let frac = textFraction(for: bounds.width)
+        let room = ProposedViewSize(width: bounds.width * frac, height: bounds.height * 0.64)
         subviews.first?.place(at: center, anchor: .center, proposal: room)
     }
 }
@@ -11948,33 +12029,38 @@ struct TitleBadgePillView: View {
     var body: some View {
         Group {
             let kind = Regalia(frame)
+            let titleText = frame.regaliaTitle
+            let scale = min(1.4, max(1, titleScale))
+            let canAnimate = animate && frame.isAnimated && !reduceMotion
+            let compactFont: CGFloat = titleText.count > 13 ? 10.2 : 11.0
+            let fullFont: CGFloat = titleText.count > 16 ? 13.0 : 14.0
+            let minScale: CGFloat = compact ? 0.48 : 0.60
+
             if kind == .crown {
-                let scale = min(1.4, max(1, titleScale))
-                let canAnimate = animate && frame.isAnimated && !reduceMotion
                 CrownTitleLayout(compact: compact, scale: scale) {
-                    Text(frame.name)
-                        .font(.system(size: (compact ? 11 : 14) * scale, weight: .bold))
+                    Text(titleText)
+                        .font(.system(size: (compact ? compactFont : fullFont) * scale, weight: .bold))
                         .foregroundStyle(Regalia.crown.artwork.light)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.76)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(minScale)
                 }
                 .background {
                     OrnamentDrawing(kind: .crown, isTag: true, animated: canAnimate, running: isAnimationActive, frame: frame)
                 }
             } else if kind.isAdditional || kind == .storm {
-                let scale = min(1.4, max(1, titleScale))
-                let canAnimate = animate && frame.isAnimated && !reduceMotion
                 let ink = kind.usesServerPalette ? Color(hexString: frame.textColor, fallback: .white) : Color.white
                 OrnamentTitleLayout(compact: compact, scale: scale, elevated: kind == .heart, storm: kind == .storm) {
                     HStack(spacing: 3) {
                         if kind != .storm && !frame.badgeIcon.isEmpty {
                             Image(systemName: frame.badgeIcon)
-                                .font(.system(size: (compact ? 9 : 12) * scale, weight: .semibold))
+                                .font(.system(size: (compact ? 8.5 : 11.5) * scale, weight: .semibold))
                         }
-                        Text(frame.regaliaTitle)
-                            .font(.system(size: (compact ? 11 : 14) * scale, weight: .semibold))
+                        Text(titleText)
+                            .font(.system(size: (compact ? compactFont : fullFont) * scale, weight: .semibold))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .allowsTightening(true)
+                            .minimumScaleFactor(minScale)
                     }
                     .foregroundStyle(ink)
                 }
@@ -11982,22 +12068,23 @@ struct TitleBadgePillView: View {
                     OrnamentDrawing(kind: kind, isTag: true, animated: canAnimate, running: isAnimationActive, frame: frame)
                 }
             } else {
-                let scale = min(1.4, max(1, titleScale))
-                let canAnimate = animate && frame.isAnimated && !reduceMotion
-                let baseline: CGFloat = kind == .sword ? -1 : 0
-                Text(frame.name)
-                    .font(.system(size: (compact ? 11 : 14) * scale, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.76)
-                    .padding(.horizontal, compact ? 4 : 6)
-                    .frame(minWidth: compact ? 60 : 78)
-                    .padding(.horizontal, compact ? 19 : 25)
-                    .offset(y: baseline * (compact ? 2 : 3) * scale)
-                    .frame(height: (compact ? 29 : 39) * scale)
-                    .background {
-                        OrnamentDrawing(kind: kind, isTag: true, animated: canAnimate, running: isAnimationActive, frame: frame)
-                    }
+                OrnamentTitleLayout(
+                    compact: compact,
+                    scale: scale,
+                    elevated: kind == .sword,
+                    storm: false,
+                    tallPlate: true
+                ) {
+                    Text(titleText)
+                        .font(.system(size: (compact ? compactFont : fullFont) * scale, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(minScale)
+                }
+                .background {
+                    OrnamentDrawing(kind: kind, isTag: true, animated: canAnimate, running: isAnimationActive, frame: frame)
+                }
             }
         }
         .accessibilityElement(children: .ignore)
