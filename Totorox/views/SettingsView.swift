@@ -1480,6 +1480,7 @@ private struct LoopingBannerVideoView: UIViewRepresentable {
         private var player: AVQueuePlayer?
         private var looper: AVPlayerLooper?
         private var activeObserver: NSObjectProtocol?
+        private var resignObserver: NSObjectProtocol?
 
         func load(url: URL, into view: BannerPlayerContainerView) {
             if currentURL == url, let player {
@@ -1515,6 +1516,14 @@ private struct LoopingBannerVideoView: UIViewRepresentable {
                 queuePlayer?.play()
             }
 
+            resignObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.willResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak queuePlayer] _ in
+                queuePlayer?.pause()
+            }
+
             queuePlayer.play()
         }
 
@@ -1522,6 +1531,10 @@ private struct LoopingBannerVideoView: UIViewRepresentable {
             if let observer = activeObserver {
                 NotificationCenter.default.removeObserver(observer)
                 activeObserver = nil
+            }
+            if let observer = resignObserver {
+                NotificationCenter.default.removeObserver(observer)
+                resignObserver = nil
             }
             looper?.disableLooping()
             looper = nil
@@ -1534,6 +1547,9 @@ private struct LoopingBannerVideoView: UIViewRepresentable {
 
         deinit {
             if let observer = activeObserver {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            if let observer = resignObserver {
                 NotificationCenter.default.removeObserver(observer)
             }
             looper?.disableLooping()

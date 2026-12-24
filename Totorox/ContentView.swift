@@ -211,6 +211,7 @@ struct ContentView: View {
         }
         .fullScreenCover(isPresented: $showCommunity) {
             CommunityView()
+                .environment(\.totoroxEffectsVisible, true)
                 .preferredColorScheme(themeManager.mode.colorScheme)
         }
         .sheet(isPresented: $showLogs) {

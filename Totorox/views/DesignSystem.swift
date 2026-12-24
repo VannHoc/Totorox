@@ -294,19 +294,18 @@ struct AuroraCommunityPillButton: View {
                         endPoint: .bottomTrailing
                     )
 
-                    // Dải cực quang xanh lá dịch chuyển mượt
+                    // Dải cực quang xanh lá dịch chuyển mượt (không dùng .blur động để khỏi nghẽn WindowServer)
                     LinearGradient(
                         colors: [
                             .clear,
-                            auroraGlow.opacity(0.55),
-                            auroraPale.opacity(0.45),
-                            emeraldMid.opacity(0.35),
+                            auroraGlow.opacity(0.46),
+                            auroraPale.opacity(0.38),
+                            emeraldMid.opacity(0.28),
                             .clear
                         ],
                         startPoint: UnitPoint(x: -0.6 + phase * 1.4, y: 0.0),
                         endPoint: UnitPoint(x: 0.4 + phase * 1.4, y: 1.0)
                     )
-                    .blur(radius: 4)
 
                     // Lớp ánh sáng phản chiếu nhẹ phía trên viên thuốc
                     Capsule()
@@ -336,8 +335,8 @@ struct AuroraCommunityPillButton: View {
                     )
             )
             .shadow(
-                color: emeraldMid.opacity(pulse ? 0.42 : 0.22),
-                radius: pulse ? 7 : 4,
+                color: emeraldMid.opacity(0.32),
+                radius: 5,
                 x: 0,
                 y: 2
             )

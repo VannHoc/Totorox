@@ -253,6 +253,7 @@ struct CommunityView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .effectsVisible(!showAvatarSheet && previewingFrame == nil)
             }
         }
         .tint(TotoroxTheme.mintAccent)
@@ -1152,21 +1153,33 @@ struct CommunityView: View {
                     }
 
                     HStack(spacing: 14) {
-                        TitleAvatarFrameView(
-                            username: displayUser,
-                            frame: frame,
-                            size: 68,
-                            showAuraHalo: true,
-                            customImage: myLocalAvatar,
-                            avatarUrl: license.currentUser?.avatarUrl,
-                            animate: true
-                        )
-                        .shadow(
-                            color: frame.isAnimated
-                                ? accent.opacity(previewGlowActive ? 0.55 : 0.22)
-                                : accent.opacity(0.20),
-                            radius: frame.isAnimated && previewGlowActive ? 14 : 6
-                        )
+                        ZStack {
+                            if frame.isAnimated {
+                                Circle()
+                                    .fill(
+                                        RadialGradient(
+                                            colors: [accent.opacity(isDark ? 0.42 : 0.26), accent.opacity(0.08), .clear],
+                                            center: .center,
+                                            startRadius: 22,
+                                            endRadius: 48
+                                        )
+                                    )
+                                    .frame(width: 92, height: 92)
+                                    .scaleEffect(previewGlowActive ? 1.08 : 0.94)
+                                    .opacity(previewGlowActive ? 0.92 : 0.45)
+                                    .allowsHitTesting(false)
+                            }
+
+                            TitleAvatarFrameView(
+                                username: displayUser,
+                                frame: frame,
+                                size: 68,
+                                showAuraHalo: true,
+                                customImage: myLocalAvatar,
+                                avatarUrl: license.currentUser?.avatarUrl,
+                                animate: true
+                            )
+                        }
 
                         VStack(alignment: .leading, spacing: 5) {
                             Text(displayUser)

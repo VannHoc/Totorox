@@ -303,6 +303,7 @@ struct ForumBoardView: View {
             .refreshable {
                 await vm.refresh()
             }
+            .effectsVisible(openPost == nil && !showCompose)
         }
         .task {
             await vm.loadFirstIfNeeded()

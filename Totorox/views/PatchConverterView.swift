@@ -1144,14 +1144,13 @@ private struct DynamicGoldTotoPill: View {
                 LinearGradient(
                     colors: [
                         .clear,
-                        brightGold.opacity(isSelected ? 0.72 : 0.48),
-                        Color.white.opacity(isSelected ? 0.36 : 0.22),
+                        brightGold.opacity(isSelected ? 0.66 : 0.42),
+                        Color.white.opacity(isSelected ? 0.30 : 0.18),
                         .clear
                     ],
                     startPoint: UnitPoint(x: -0.7 + shimmerPhase * 1.6, y: 0.0),
                     endPoint: UnitPoint(x: 0.3 + shimmerPhase * 1.6, y: 1.0)
                 )
-                .blur(radius: 3)
             }
             .clipShape(Capsule())
         }
