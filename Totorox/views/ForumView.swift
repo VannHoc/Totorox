@@ -406,7 +406,7 @@ struct ForumBoardView: View {
                     avatarSize: 38,
                     avatarUrl: post.avatarUrl,
                     animate: true,
-                    badgeMaxWidth: 104
+                    badgeMaxWidth: 146
                 )
 
                 Text(post.username)
@@ -810,7 +810,7 @@ struct ForumPostDetailView: View {
                         avatarSize: 42,
                         avatarUrl: post.avatarUrl,
                         animate: true,
-                        badgeMaxWidth: 108
+                        badgeMaxWidth: 152
                     )
                     Text(post.username)
                         .font(.system(size: 14.5, weight: .bold, design: .rounded))
@@ -844,11 +844,22 @@ struct ForumPostDetailView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(TotoroxTheme.cardBackground)
+                .background {
+                    if post.frame != nil {
+                        TitleEffectCardBackdrop(frame: post.frame, isDark: isDark)
+                    } else {
+                        TotoroxTheme.cardBackground
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
+                        .strokeBorder(
+                            post.frame != nil
+                                ? TitleEffectCardBackdrop.borderColor(for: post.frame, isDark: isDark)
+                                : TotoroxTheme.cardBorderColor,
+                            lineWidth: post.frame != nil ? 1.0 : 0.8
+                        )
                 )
 
                 // Khối tiêu đề & nội dung bài viết tách riêng
@@ -997,7 +1008,7 @@ struct ForumPostDetailView: View {
                 avatarSize: isReply ? 30 : 34,
                 avatarUrl: comment.avatarUrl,
                 animate: true,
-                badgeMaxWidth: 96
+                badgeMaxWidth: 128
             )
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {

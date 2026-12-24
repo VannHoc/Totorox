@@ -1032,26 +1032,34 @@ private struct FrameArt {
     }
 }
 
-// Limit the label to the dark center panel. Wings shrink together with the available width.
+// Limit the label to the dark center panel. Keep natural size when it fits;
+// scale width and height proportionally together only when constrained.
 private struct CrownTitleLayout: Layout {
     let compact: Bool
     let scale: CGFloat
 
-    private func textFraction(for width: CGFloat) -> CGFloat {
-        width < 132 ? 0.58 : 0.48
+    private func desiredWidth(for labelWidth: CGFloat) -> CGFloat {
+        max((compact ? 111 : 161) * scale, (labelWidth + 6) / 0.48)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let label = subviews.first?.sizeThatFits(.unspecified).width ?? 0
-        let preferred = max((compact ? 111 : 161) * scale, (label + 5) / 0.48)
-        return CGSize(width: min(proposal.width ?? preferred, preferred),
-                      height: (compact ? 29 : 39) * scale)
+        let preferred = desiredWidth(for: label)
+        let baseHeight = (compact ? 29 : 39) * scale
+        guard let maxW = proposal.width, maxW < preferred else {
+            return CGSize(width: preferred, height: baseHeight)
+        }
+        let fitRatio = max(0.80, min(1.0, maxW / preferred))
+        return CGSize(width: maxW, height: baseHeight * fitRatio)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let label = subviews.first?.sizeThatFits(.unspecified).width ?? 0
+        let preferred = desiredWidth(for: label)
+        let compressed = bounds.width + 1 < preferred
+        let frac: CGFloat = compressed ? (bounds.width < 118 ? 0.62 : 0.56) : 0.48
         let center = CGPoint(x: bounds.midX, y: bounds.minY + bounds.height * 0.575)
-        let frac = textFraction(for: bounds.width)
-        let space = ProposedViewSize(width: bounds.width * frac, height: bounds.height * 0.58)
+        let space = ProposedViewSize(width: bounds.width * frac, height: bounds.height * 0.60)
         subviews.first?.place(at: center, anchor: .center, proposal: space)
     }
 }
@@ -12182,7 +12190,7 @@ struct AvatarWithTitleClusterView: View {
     var avatarUrl: String? = nil
     var isAnonymous: Bool = false
     var animate: Bool = true
-    var badgeMaxWidth: CGFloat? = 108
+    var badgeMaxWidth: CGFloat? = 148
 
     var body: some View {
         VStack(spacing: frame != nil ? -2 : 0) {
@@ -12206,8 +12214,9 @@ struct AvatarWithTitleClusterView: View {
     }
 }
 
-// Reserve room for motifs on both ends even with a longer name from Admin,
-// widening the inner text zone on narrow cards (e.g. Podium) so long Vietnamese names never truncate.
+// Keep natural dimensions when the title fits cleanly ("cái nào vừa rồi thì không cần tự chỉnh");
+// automatically expand for longer titles up to available width and scale width+height proportionally
+// only when the container is narrower than the preferred badge size.
 private struct OrnamentTitleLayout: Layout {
     let compact: Bool
     let scale: CGFloat
@@ -12215,29 +12224,38 @@ private struct OrnamentTitleLayout: Layout {
     let storm: Bool
     var tallPlate: Bool = false
 
-    private func textFraction(for width: CGFloat?) -> CGFloat {
-        if let width, width < 135 {
-            return storm ? 0.76 : 0.72
-        }
-        return storm ? 0.66 : 0.63
+    private var naturalTextFraction: CGFloat {
+        storm ? 0.66 : 0.63
+    }
+
+    private func desiredWidth(for idealLabelWidth: CGFloat) -> CGFloat {
+        let minimum: CGFloat = storm ? (compact ? 148 : 194) : (compact ? 104 : 144)
+        return max(minimum * scale, (idealLabelWidth + 6) / naturalTextFraction)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.first?.sizeThatFits(.unspecified).width ?? 0
-        let baseFraction = textFraction(for: proposal.width)
-        let minimum: CGFloat = storm ? (compact ? 148 : 194) : (compact ? 104 : 144)
-        let width = max(minimum * scale, (ideal + 4) / baseFraction)
-        let height: CGFloat = tallPlate
+        let preferred = desiredWidth(for: ideal)
+        let baseHeight: CGFloat = tallPlate
             ? (compact ? 29 : 39) * scale
             : (compact ? 28 : 38) * scale
-        return CGSize(width: min(proposal.width ?? width, width), height: height)
+        guard let maxW = proposal.width, maxW < preferred else {
+            return CGSize(width: preferred, height: baseHeight)
+        }
+        let fitRatio = max(0.80, min(1.0, maxW / preferred))
+        return CGSize(width: maxW, height: baseHeight * fitRatio)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let ideal = subviews.first?.sizeThatFits(.unspecified).width ?? 0
+        let preferred = desiredWidth(for: ideal)
+        let compressed = bounds.width + 1 < preferred
+        let frac: CGFloat = compressed
+            ? (storm ? 0.78 : 0.74)
+            : naturalTextFraction
         let yShift: CGFloat = elevated ? bounds.height * 0.045 : 0
         let center = CGPoint(x: bounds.midX, y: bounds.midY - yShift)
-        let frac = textFraction(for: bounds.width)
-        let room = ProposedViewSize(width: bounds.width * frac, height: bounds.height * 0.64)
+        let room = ProposedViewSize(width: bounds.width * frac, height: bounds.height * 0.66)
         subviews.first?.place(at: center, anchor: .center, proposal: room)
     }
 }
@@ -12263,9 +12281,9 @@ struct TitleBadgePillView: View {
             let titleText = frame.regaliaTitle
             let scale = min(1.4, max(1, titleScale))
             let canAnimate = animate && frame.isAnimated && !reduceMotion
-            let compactFont: CGFloat = titleText.count > 13 ? 10.2 : 11.0
-            let fullFont: CGFloat = titleText.count > 16 ? 13.0 : 14.0
-            let minScale: CGFloat = compact ? 0.48 : 0.60
+            let compactFont: CGFloat = titleText.count > 18 ? 10.4 : 11.0
+            let fullFont: CGFloat = titleText.count > 20 ? 13.2 : 14.0
+            let minScale: CGFloat = compact ? 0.50 : 0.62
 
             if kind == .crown {
                 CrownTitleLayout(compact: compact, scale: scale) {

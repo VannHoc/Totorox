@@ -651,17 +651,31 @@ struct PatchConverterView: View {
 
                             VStack(spacing: 8) {
                                 ForEach(history) { item in
-                                    HStack(spacing: 10) {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text("\(item.sourceName) ➔ \(item.targetName)")
-                                                .font(.system(size: 13, weight: .semibold))
+                                    HStack(alignment: .center, spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(Self.breakableFileName(item.targetName))
+                                                .font(.system(size: 14, weight: .bold, design: .rounded))
                                                 .foregroundStyle(TotoroxTheme.textPrimary)
-                                                .lineLimit(1)
+                                                .lineLimit(2)
                                                 .truncationMode(.middle)
-                                            Text(item.fileSizeText)
-                                                .font(.system(size: 11, design: .monospaced))
+                                                .minimumScaleFactor(0.88)
+                                                .multilineTextAlignment(.leading)
+                                                .fixedSize(horizontal: false, vertical: true)
+
+                                            Text(item.sourceName)
+                                                .font(.system(size: 12, weight: .medium))
                                                 .foregroundStyle(TotoroxTheme.textSecondary)
                                                 .lineLimit(1)
+                                                .truncationMode(.middle)
+
+                                            Text(item.fileSizeText)
+                                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(TotoroxTheme.mintAccent)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 2.5)
+                                                .background(TotoroxTheme.mintAccent.opacity(0.11))
+                                                .clipShape(Capsule())
+                                                .padding(.top, 1)
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1108,6 +1122,13 @@ struct PatchConverterView: View {
         if let data = try? JSONEncoder().encode(history) {
             UserDefaults.standard.set(data, forKey: Self.historyStorageKey)
         }
+    }
+
+    private static func breakableFileName(_ name: String) -> String {
+        name
+            .replacingOccurrences(of: "_", with: "_\u{200B}")
+            .replacingOccurrences(of: "-", with: "-\u{200B}")
+            .replacingOccurrences(of: ".", with: ".\u{200B}")
     }
 }
 

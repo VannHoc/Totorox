@@ -705,11 +705,13 @@ struct OverwriteFileView: View {
                     
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(patch.lastPathComponent)
+                            Text(Self.breakableFileName(patch.lastPathComponent))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textPrimary)
                                 .lineLimit(2)
                                 .truncationMode(.middle)
+                                .minimumScaleFactor(0.88)
+                                .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                             
                             if isPatchPasswordProtected {
@@ -1057,11 +1059,12 @@ struct OverwriteFileView: View {
                             }
 
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(session.patchName)
+                                Text(Self.breakableFileName(session.patchName))
                                     .font(.system(size: 14, weight: .bold, design: .rounded))
                                     .foregroundStyle(TotoroxTheme.textPrimary)
                                     .lineLimit(2)
                                     .truncationMode(.middle)
+                                    .minimumScaleFactor(0.88)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
 
@@ -1103,6 +1106,14 @@ struct OverwriteFileView: View {
                 }
             }
         }
+    }
+
+    /// Cho phép xuống dòng mượt sau dấu `_`, `-`, `.` để tên tệp dài không có dấu cách vẫn hiển thị đủ 2 dòng.
+    private static func breakableFileName(_ name: String) -> String {
+        name
+            .replacingOccurrences(of: "_", with: "_\u{200B}")
+            .replacingOccurrences(of: "-", with: "-\u{200B}")
+            .replacingOccurrences(of: ".", with: ".\u{200B}")
     }
     
     // MARK: - Modal Sheet: Chọn ứng dụng đã cài đặt

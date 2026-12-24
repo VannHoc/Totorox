@@ -599,7 +599,7 @@ struct CommunityView: View {
                     avatarUrl: me.isAnonymous ? nil : me.avatarUrl,
                     isAnonymous: me.isAnonymous,
                     animate: true,
-                    badgeMaxWidth: 112
+                    badgeMaxWidth: 150
                 )
 
                 VStack(alignment: .leading, spacing: 5) {
@@ -954,7 +954,7 @@ struct CommunityView: View {
                 avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
                 isAnonymous: entry.isAnonymous,
                 animate: true,
-                badgeMaxWidth: 96
+                badgeMaxWidth: 124
             )
 
             HStack(spacing: 5) {
@@ -1216,7 +1216,6 @@ struct CommunityView: View {
             } label: {
                 HStack(alignment: .center, spacing: 8) {
                     TitleBadgePillView(frame: frame, compact: true, animate: unlocked)
-                        .fixedSize(horizontal: true, vertical: false)
                         .opacity(unlocked ? 1 : 0.70)
                         .layoutPriority(1)
 

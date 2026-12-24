@@ -684,32 +684,31 @@ struct MergeFileView: View {
 
             VStack(spacing: 8) {
                 ForEach(mergeHistory) { item in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(item.targetName)
-                                .font(.system(size: 13.5, weight: .semibold))
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(Self.breakableFileName(item.targetName))
+                                .font(.system(size: 14, weight: .bold, design: .rounded))
                                 .foregroundStyle(cardTextPrimary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-
-                            Text(item.sourceSummary)
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(cardTextSecondary)
                                 .lineLimit(2)
+                                .truncationMode(.middle)
+                                .minimumScaleFactor(0.88)
+                                .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
 
-                            Text(
-                                language.text(
-                                    "merge.history.meta",
-                                    item.fileSizeText,
-                                    item.totalFilesWritten,
-                                    item.smartMergedConflicts
-                                )
-                            )
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(cardTextSecondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                            Text(item.sourceSummary)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(cardTextSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+
+                            Text(item.fileSizeText)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(mergeAccent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2.5)
+                                .background(mergeAccent.opacity(0.12))
+                                .clipShape(Capsule())
+                                .padding(.top, 1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -1173,6 +1172,13 @@ struct MergeFileView: View {
         for entry in entries where !retained.contains(entry.standardizedFileURL.path) {
             try? fm.removeItem(at: entry)
         }
+    }
+
+    private static func breakableFileName(_ name: String) -> String {
+        name
+            .replacingOccurrences(of: "_", with: "_\u{200B}")
+            .replacingOccurrences(of: "-", with: "-\u{200B}")
+            .replacingOccurrences(of: ".", with: ".\u{200B}")
     }
 }
 
