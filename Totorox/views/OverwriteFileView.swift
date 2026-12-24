@@ -1041,73 +1041,68 @@ struct OverwriteFileView: View {
 
             VStack(spacing: 8) {
                 ForEach(backupManager.sessions) { session in
+                    let backupText = ByteCountFormatter.string(fromByteCount: session.totalBackupBytes, countStyle: .file)
+                    let accent = session.isRestored ? Color.blue : TotoroxTheme.mintAccent
                     Button {
                         selectedHistorySession = session
                     } label: {
-                        HStack(spacing: 12) {
+                        HStack(alignment: .center, spacing: 12) {
                             ZStack {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill((session.isRestored ? Color.blue : TotoroxTheme.mintAccent).opacity(0.14))
-                                    .frame(width: 40, height: 40)
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(accent.opacity(0.14))
+                                    .frame(width: 42, height: 42)
                                 Image(systemName: session.isRestored ? "checkmark.circle.fill" : "arrow.uturn.backward.circle.fill")
                                     .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(session.isRestored ? Color.blue : TotoroxTheme.mintAccent)
+                                    .foregroundStyle(accent)
                             }
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text(session.patchName)
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundStyle(TotoroxTheme.textPrimary)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-
-                                    Text(language.text(session.isRestored ? "overwrite.backup.badge_restored" : "overwrite.backup.badge_ready"))
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(session.isRestored ? Color.blue : TotoroxTheme.mintAccent)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background((session.isRestored ? Color.blue : TotoroxTheme.mintAccent).opacity(0.12))
-                                        .clipShape(Capsule())
-                                }
-
-                                Text("\(session.appName) • \(session.targetSubfolder.isEmpty ? "Container" : session.targetSubfolder) • \(Self.formatHistoryDate(session.createdAt))")
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(session.patchName)
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundStyle(TotoroxTheme.textPrimary)
                                     .lineLimit(2)
+                                    .truncationMode(.middle)
+                                    .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
 
-                                let backupText = ByteCountFormatter.string(fromByteCount: session.totalBackupBytes, countStyle: .file)
-                                Text(language.text(
-                                    "overwrite.backup.session_meta",
-                                    session.totalFilesCount,
-                                    session.overwrittenCount,
-                                    session.addedCount,
-                                    backupText
-                                ))
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
+                                Text(session.appName)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .lineLimit(1)
+
+                                HStack(spacing: 6) {
+                                    Text(backupText)
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(accent)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2.5)
+                                        .background(accent.opacity(0.11))
+                                        .clipShape(Capsule())
+
+                                    if session.isRestored {
+                                        Text(language.text("overwrite.backup.badge_restored"))
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(Color.blue)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2.5)
+                                            .background(Color.blue.opacity(0.12))
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                                .padding(.top, 1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
+                                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.55))
                         }
-                        .modifier(TotoroxCardModifier(cornerRadius: 14, padding: 12))
+                        .modifier(TotoroxCardModifier(cornerRadius: 14, padding: 13))
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
-    }
-
-    private static func formatHistoryDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd/MM HH:mm"
-        return formatter.string(from: date)
     }
     
     // MARK: - Modal Sheet: Chọn ứng dụng đã cài đặt
