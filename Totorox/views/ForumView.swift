@@ -398,56 +398,57 @@ struct ForumBoardView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         return VStack(alignment: .leading, spacing: 0) {
-            // VÙNG 1: THÔNG TIN NGƯỜI ĐĂNG (Tách nền dịu + divider riêng)
-            HStack(alignment: .center, spacing: 9) {
-                TitleAvatarFrameView(
+            // VÙNG 1: THÔNG TIN NGƯỜI ĐĂNG (Nền theo hiệu ứng khung + cụm Avatar/Danh hiệu thống nhất)
+            HStack(alignment: .center, spacing: 10) {
+                AvatarWithTitleClusterView(
                     username: post.username,
                     frame: post.frame,
-                    size: 30,
+                    avatarSize: 38,
                     avatarUrl: post.avatarUrl,
-                    animate: true
+                    animate: true,
+                    badgeMaxWidth: 104
                 )
 
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(post.username)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .lineLimit(1)
-                            .allowsTightening(true)
-                            .minimumScaleFactor(0.75)
+                Text(post.username)
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineLimit(1)
+                    .allowsTightening(true)
+                    .minimumScaleFactor(0.75)
 
-                        Spacer(minLength: 4)
+                Spacer(minLength: 6)
 
-                        if post.isPinned {
-                            HStack(spacing: 3) {
-                                Image(systemName: "pin.fill")
-                                    .font(.system(size: 9, weight: .bold))
-                                Text(isVietnamese ? "Ghim" : "Pinned")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .fixedSize(horizontal: true, vertical: false)
-                            }
-                            .foregroundStyle(TotoroxTheme.mintAccent)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2.5)
-                            .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.18 : 0.12))
-                            .clipShape(Capsule())
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(post.createdAtVn)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.88))
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    if post.isPinned {
+                        HStack(spacing: 3) {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 9, weight: .bold))
+                            Text(isVietnamese ? "Ghim" : "Pinned")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .fixedSize(horizontal: true, vertical: false)
                         }
-
-                        Text(post.createdAtVn)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.85))
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-
-                    if let frame = post.frame {
-                        TitleBadgePillView(frame: frame, compact: true, animate: true)
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.20 : 0.14))
+                        .clipShape(Capsule())
                     }
                 }
             }
             .padding(.horizontal, 13)
-            .padding(.vertical, 8.5)
-            .background(TotoroxTheme.searchBackground.opacity(isDark ? 0.50 : 0.58))
+            .padding(.vertical, 9)
+            .background {
+                if post.frame != nil {
+                    TitleEffectCardBackdrop(frame: post.frame, isDark: isDark)
+                } else {
+                    TotoroxTheme.searchBackground.opacity(isDark ? 0.50 : 0.58)
+                }
+            }
 
             Divider()
                 .overlay(TotoroxTheme.dividerColor)
@@ -803,44 +804,42 @@ struct ForumPostDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 // Thẻ tác giả đóng khung riêng biệt
                 HStack(spacing: 10) {
-                    TitleAvatarFrameView(
+                    AvatarWithTitleClusterView(
                         username: post.username,
                         frame: post.frame,
-                        size: 36,
+                        avatarSize: 42,
                         avatarUrl: post.avatarUrl,
-                        animate: true
+                        animate: true,
+                        badgeMaxWidth: 108
                     )
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(post.username)
-                                .font(.system(size: 13.5, weight: .bold))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
-                                .lineLimit(1)
-                                .allowsTightening(true)
-                                .minimumScaleFactor(0.75)
+                    Text(post.username)
+                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .lineLimit(1)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.75)
 
-                            Spacer(minLength: 4)
+                    Spacer(minLength: 6)
 
-                            if post.isPinned {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "pin.fill")
-                                        .font(.system(size: 10, weight: .bold))
-                                    Text(isVietnamese ? "Ghim" : "Pinned")
-                                        .font(.system(size: 10.5, weight: .bold))
-                                }
-                                .foregroundStyle(TotoroxTheme.mintAccent)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3.5)
-                                .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10))
-                                .clipShape(Capsule())
-                            }
-                        }
-                        if let frame = post.frame {
-                            TitleBadgePillView(frame: frame, compact: true, animate: true)
-                        }
+                    VStack(alignment: .trailing, spacing: 4) {
                         Text(post.createdAtVn)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(TotoroxTheme.textSecondary)
+                            .fixedSize(horizontal: true, vertical: false)
+
+                        if post.isPinned {
+                            HStack(spacing: 3) {
+                                Image(systemName: "pin.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text(isVietnamese ? "Ghim" : "Pinned")
+                                    .font(.system(size: 10.5, weight: .bold))
+                            }
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3.5)
+                            .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.18 : 0.12))
+                            .clipShape(Capsule())
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -992,55 +991,51 @@ struct ForumPostDetailView: View {
     private func commentRow(_ comment: ForumComment, isReply: Bool) -> some View {
         let isReplyingToThis = replyTarget?.id == comment.id
         return HStack(alignment: .top, spacing: 10) {
-            TitleAvatarFrameView(
+            AvatarWithTitleClusterView(
                 username: comment.username,
                 frame: comment.frame,
-                size: isReply ? 28 : 32,
+                avatarSize: isReply ? 30 : 34,
                 avatarUrl: comment.avatarUrl,
-                animate: true
+                animate: true,
+                badgeMaxWidth: 96
             )
             VStack(alignment: .leading, spacing: 5) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(comment.username)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .lineLimit(1)
-                            .allowsTightening(true)
-                            .minimumScaleFactor(0.75)
-                        Spacer(minLength: 4)
-                        Text(comment.createdAtVn)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-                            .fixedSize(horizontal: true, vertical: false)
-                        Menu {
-                            Button(language.text("forum.reply")) {
-                                replyTarget = comment
-                                isCommentFocused = true
-                            }
-                            Button(language.text("forum.report")) {
-                                reportCommentTarget = comment
-                                showReportDialog = true
-                            }
-                            if comment.isMine {
-                                Button(language.text("forum.edit")) {
-                                    editingCommentText = comment.content
-                                    editingComment = comment
-                                }
-                                Button(language.text("common.delete"), role: .destructive) {
-                                    deletingComment = comment
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-                                .frame(width: 34, height: 28)
-                                .contentShape(Rectangle())
+                HStack(spacing: 6) {
+                    Text(comment.username)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .lineLimit(1)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.75)
+                    Spacer(minLength: 4)
+                    Text(comment.createdAtVn)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Menu {
+                        Button(language.text("forum.reply")) {
+                            replyTarget = comment
+                            isCommentFocused = true
                         }
-                    }
-                    if let frame = comment.frame {
-                        TitleBadgePillView(frame: frame, compact: true, animate: true)
+                        Button(language.text("forum.report")) {
+                            reportCommentTarget = comment
+                            showReportDialog = true
+                        }
+                        if comment.isMine {
+                            Button(language.text("forum.edit")) {
+                                editingCommentText = comment.content
+                                editingComment = comment
+                            }
+                            Button(language.text("common.delete"), role: .destructive) {
+                                deletingComment = comment
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .frame(width: 34, height: 28)
+                            .contentShape(Rectangle())
                     }
                 }
 

@@ -1424,15 +1424,45 @@ private final class OrnamentSurface: UIView {
         defer { CATransaction.commit() }
         clearArt()
         let art = kind.artwork.tinted(for: info, kind: kind)
-        let h = bounds.height / (isTag ? 48 : 136)
+        let h = isTag ? (bounds.height / 48) : (bounds.height / (kind == .crown ? 136 : 172))
         let transform = isTag
             ? CGAffineTransform(scaleX: bounds.width / 200, y: h)
             : CGAffineTransform(translationX: bounds.midX, y: bounds.midY).scaledBy(x: h, y: h)
+        let isCompactMotion = isTag ? (bounds.height < 34) : (bounds.height < 88)
         let displayScale = window.windowScene?.screen.scale ?? traitCollection.displayScale
         let clock = layer.convertTime(CACurrentMediaTime(), from: nil)
         if kind == .crown {
             PhoenixBloom.add(to: layer, tag: isTag, foreground: false, moving: buildMotion, clock: clock)
         }
+        enum RunBucket: Equatable {
+            case none
+            case staticRun
+            case compactWingRun
+        }
+        var currentBucket: RunBucket = .none
+        var currentGroup: CALayer?
+
+        func flushGroup() {
+            guard let group = currentGroup else { return }
+            group.shouldRasterize = true
+            group.rasterizationScale = displayScale
+            group.contentsScale = displayScale
+            group.allowsGroupOpacity = false
+            layer.addSublayer(group)
+            if currentBucket == .compactWingRun {
+                let breathe = CAKeyframeAnimation(keyPath: "transform.scale")
+                breathe.duration = 5.9
+                breathe.keyTimes = [0, 0.25, 0.5, 0.75, 1]
+                breathe.values = [1.0, 1.026, 1.0, 0.986, 1.0].map { NSNumber(value: $0) }
+                breathe.calculationMode = .linear
+                breathe.repeatCount = .infinity
+                breathe.beginTime = clock
+                group.add(breathe, forKey: "transform.scale")
+            }
+            currentGroup = nil
+            currentBucket = .none
+        }
+
         var palette: [FrameArt.Paint: [CGColor]] = [:]
         for (index, part) in (isTag ? art.tag : art.ring).enumerated() {
             if !buildMotion && part.motion.isTransient { continue }
@@ -1441,9 +1471,10 @@ private final class OrnamentSurface: UIView {
             shape.contentsScale = displayScale
             shape.allowsGroupOpacity = false
             shape.path = part.path.applying(transform).cgPath
-            // Keep fine electric branches legible in a compact forum row.
-            let thinStroke: CGFloat = kind == .storm && part.width > 0 ? 1 / max(1, displayScale) : 0
-            shape.lineWidth = max(thinStroke, part.width * h)
+            // Keep fine motifs crisp and bold on compact rows & podium cards without clipping.
+            let thinStroke: CGFloat = part.width > 0 ? (kind == .storm ? 1 / max(1, displayScale) : 0.85 / max(1, displayScale)) : 0
+            let strokeBoost: CGFloat = (!isTag && kind != .crown) ? 1.18 : 1.0
+            shape.lineWidth = max(thinStroke, part.width * h * strokeBoost)
             shape.lineCap = .round
             shape.lineJoin = .round
             let colors: [CGColor]
@@ -1484,11 +1515,36 @@ private final class OrnamentSurface: UIView {
                 content.anchorPoint = CGPoint(x: center.x / bounds.width, y: center.y / bounds.height)
                 content.position = center
             }
-            layer.addSublayer(content)
-            if buildMotion {
-                animate(part, index: index, mask: shape, content: content, transform: transform, clock: clock)
+
+            let targetBucket: RunBucket
+            if !buildMotion || part.motion == .still {
+                targetBucket = .staticRun
+            } else if isCompactMotion
+                        && (part.motion == .flight || part.motion == .mantle || part.motion == .down)
+                        && part.paint != .gleam {
+                targetBucket = .compactWingRun
+            } else {
+                targetBucket = .none
+            }
+
+            if targetBucket != .none {
+                if currentBucket != targetBucket {
+                    flushGroup()
+                    let g = CALayer()
+                    g.frame = bounds
+                    currentGroup = g
+                    currentBucket = targetBucket
+                }
+                currentGroup?.addSublayer(content)
+            } else {
+                flushGroup()
+                layer.addSublayer(content)
+                if buildMotion {
+                    animate(part, index: index, mask: shape, content: content, transform: transform, clock: clock, compactMotion: isCompactMotion)
+                }
             }
         }
+        flushGroup()
         if kind == .crown {
             PhoenixBloom.add(to: layer, tag: isTag, foreground: true, moving: buildMotion, clock: clock)
         }
@@ -1502,9 +1558,9 @@ private final class OrnamentSurface: UIView {
         }
     }
 
-    // One clock per ornament. Paths are sampled only on setup or resize, never on a display-link tick.
+    // One clock per ornament. Compact rows use GPU-only transforms (0 per-frame CPU path tessellation).
     private func animate(_ part: FrameArt.Layer, index: Int, mask: CAShapeLayer, content: CALayer,
-                         transform: CGAffineTransform, clock: CFTimeInterval) {
+                         transform: CGAffineTransform, clock: CFTimeInterval, compactMotion: Bool) {
         let easing = part.motion.easing
         func track(_ target: CALayer, _ property: String, _ seconds: Double,
                    _ times: [Double], _ values: [Any]) {
@@ -1544,6 +1600,24 @@ private final class OrnamentSurface: UIView {
             track(content, "position", seconds, times, positions)
         }
         func flow(_ seconds: Double) {
+            if compactMotion {
+                // Trên danh sách/BXH/Diễn đàn dùng biến đổi GPU thuần (scale/opacity nhẹ),
+                // tránh tessellate hàng chục CGPath mỗi khung hình gây tụt 5fps & nóng máy.
+                let isWing = (part.motion == .flight || part.motion == .mantle || part.motion == .down)
+                if isWing {
+                    if part.paint == .gleam {
+                        pulse(seconds, [0, 0.25, 0.5, 0.75, 1], [0.22, 0.95, 0.42, 0.14, 0.22])
+                    } else if part.motion == .flight {
+                        zoom(seconds, [0, 0.25, 0.5, 0.75, 1], [1.0, 1.028, 1.0, 0.985, 1.0])
+                    } else if part.motion == .mantle {
+                        zoom(seconds, [0, 0.3, 0.6, 1], [1.0, 1.018, 0.99, 1.0])
+                    }
+                } else {
+                    zoom(seconds, [0, 0.5, 1], [1.0, 1.024, 1.0])
+                    pulse(seconds, [0, 0.5, 1], [0.88, 1.0, 0.88])
+                }
+                return
+            }
             let cacheKey = OrnamentPathCache.Key(
                 kind: kind ?? .lotus,
                 isTag: isTag,
@@ -11829,7 +11903,7 @@ struct TitleAvatarFrameView: View {
         let hasWings = frame.map { Regalia($0) == .crown && !$0.hasImage } ?? false
         let outerLayoutSize: CGFloat = {
             guard frame != nil else { return size + 10 }
-            return max(size + 14, size * 1.36)
+            return max(size + 18, size * (hasWings ? 1.38 : 1.62))
         }()
 
         ZStack {
@@ -11970,8 +12044,165 @@ struct TitleAvatarFrameView: View {
     private func presetRing(for frame: TitleFrameInfo, animActive: Bool) -> some View {
         let kind = Regalia(frame)
         let canAnimate = animate && frame.isAnimated && !reduceMotion
+        let ringW: CGFloat = kind == .crown ? size * 1.96 : size * 1.76
+        let ringH: CGFloat = kind == .crown ? size * 1.38 : size * 1.76
         OrnamentDrawing(kind: kind, isTag: false, animated: canAnimate, running: animActive, frame: frame)
-            .frame(width: size * (kind == .crown ? 1.96 : 1.36), height: size * 1.36)
+            .frame(width: ringW, height: ringH)
+    }
+}
+
+/// Nền thẻ nhẹ (0 lag, 0 blur động) đồng bộ theo tên & sắc độ của toàn bộ 24 hiệu ứng danh hiệu.
+struct TitleEffectCardBackdrop: View {
+    let frame: TitleFrameInfo?
+    let isDark: Bool
+
+    static func borderColor(for frame: TitleFrameInfo?, isDark: Bool) -> Color {
+        guard let frame else {
+            return TotoroxTheme.mintAccent.opacity(isDark ? 0.34 : 0.24)
+        }
+        let kind = Regalia(frame)
+        let art = kind.artwork.tinted(for: frame, kind: kind)
+        return art.rim.opacity(isDark ? 0.48 : 0.42)
+    }
+
+    private func themeSymbol(for kind: Regalia) -> (primary: String, secondary: String) {
+        switch kind {
+        case .crown: return ("crown.fill", "sparkles")
+        case .sword: return ("sparkles", "bolt.horizontal.fill")
+        case .ember: return ("flame.fill", "sparkle")
+        case .aurora: return ("wind", "sparkles")
+        case .storm: return ("cloud.bolt.fill", "bolt.fill")
+        case .frost: return ("snowflake", "sparkles")
+        case .glass: return ("diamond.fill", "sparkles")
+        case .meridian: return ("waveform.path.ecg", "sparkle")
+        case .meteor: return ("star.fill", "sparkles")
+        case .eclipse: return ("moon.stars.fill", "sun.max.fill")
+        case .talisman: return ("seal.fill", "sparkle")
+        case .heavens: return ("globe.asia.australia.fill", "sparkles")
+        case .water: return ("drop.fill", "water.waves")
+        case .heart: return ("heart.fill", "waveform.path.ecg")
+        case .galaxy: return ("sparkles", "moon.stars.fill")
+        case .thunder: return ("bolt.fill", "sparkle")
+        case .peach: return ("camera.macro", "leaf.fill")
+        case .taiji: return ("circle.lefthalf.filled", "sparkles")
+        case .lotus: return ("leaf.fill", "sparkles")
+        case .origin: return ("sparkles", "leaf.fill")
+        case .elite: return ("star.fill", "sparkles")
+        case .warrior: return ("shield.fill", "bolt.fill")
+        case .seal: return ("seal.fill", "sparkle")
+        case .silkCloud: return ("cloud.fill", "sparkles")
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            TotoroxTheme.activeCardBackground
+
+            if let frame {
+                let kind = Regalia(frame)
+                let art = kind.artwork.tinted(for: frame, kind: kind)
+                let symbols = themeSymbol(for: kind)
+
+                LinearGradient(
+                    colors: isDark
+                        ? [
+                            art.base.opacity(0.68),
+                            art.enamel.opacity(0.32),
+                            TotoroxTheme.activeCardBackground.opacity(0.92)
+                        ]
+                        : [
+                            art.rim.opacity(0.24),
+                            art.light.opacity(0.34),
+                            art.enamel.opacity(0.11)
+                        ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
+                RadialGradient(
+                    colors: [
+                        art.rim.opacity(isDark ? 0.28 : 0.26),
+                        art.enamel.opacity(isDark ? 0.12 : 0.08),
+                        .clear
+                    ],
+                    center: .topTrailing,
+                    startRadius: 8,
+                    endRadius: 190
+                )
+
+                GeometryReader { geo in
+                    ZStack {
+                        // Vệt ánh sáng chéo mảnh tạo chiều sâu sang nhẹ
+                        LinearGradient(
+                            colors: [.clear, (isDark ? art.light : Color.white).opacity(isDark ? 0.11 : 0.42), .clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        .frame(width: geo.size.width * 0.42, height: geo.size.height * 2.1)
+                        .rotationEffect(.degrees(22))
+                        .position(x: geo.size.width * 0.72, y: geo.size.height * 0.5)
+
+                        // Họa tiết chìm đặc trưng đúng theo tên từng hiệu ứng
+                        Image(systemName: symbols.primary)
+                            .font(.system(size: min(56, max(34, geo.size.height * 0.58)), weight: .regular))
+                            .foregroundStyle((isDark ? art.rim : art.enamel).opacity(isDark ? 0.18 : 0.15))
+                            .rotationEffect(.degrees(-12))
+                            .position(x: geo.size.width - 34, y: geo.size.height * 0.56)
+
+                        Image(systemName: symbols.secondary)
+                            .font(.system(size: min(24, max(16, geo.size.height * 0.24)), weight: .semibold))
+                            .foregroundStyle((isDark ? art.light : art.rim).opacity(isDark ? 0.20 : 0.30))
+                            .rotationEffect(.degrees(14))
+                            .position(x: geo.size.width - 78, y: geo.size.height * 0.26)
+                    }
+                }
+            } else {
+                LinearGradient(
+                    colors: [
+                        TotoroxTheme.mintAccent.opacity(isDark ? 0.14 : 0.08),
+                        .clear
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+        }
+        .drawingGroup()
+        .allowsHitTesting(false)
+    }
+}
+
+/// Cụm Avatar + Khung + Danh hiệu đứng căn giữa ngay dưới khung (giống mẫu chuẩn, không lạc lõng).
+struct AvatarWithTitleClusterView: View {
+    let username: String
+    let frame: TitleFrameInfo?
+    var avatarSize: CGFloat = 44
+    var showAuraHalo: Bool = true
+    var customImage: UIImage? = nil
+    var avatarUrl: String? = nil
+    var isAnonymous: Bool = false
+    var animate: Bool = true
+    var badgeMaxWidth: CGFloat? = 108
+
+    var body: some View {
+        VStack(spacing: frame != nil ? -2 : 0) {
+            TitleAvatarFrameView(
+                username: username,
+                frame: frame,
+                size: avatarSize,
+                showAuraHalo: showAuraHalo,
+                customImage: customImage,
+                avatarUrl: avatarUrl,
+                isAnonymous: isAnonymous,
+                animate: animate
+            )
+
+            if let frame {
+                TitleBadgePillView(frame: frame, compact: true, animate: animate)
+                    .frame(maxWidth: badgeMaxWidth)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
