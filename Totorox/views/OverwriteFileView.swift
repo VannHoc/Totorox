@@ -571,21 +571,24 @@ struct OverwriteFileView: View {
                 }
                 .padding(.vertical, 4)
             } else {
-            // Selector Pills (Documents / Library / Đổi...)
-            HStack(spacing: 10) {
+            // Selector Pills (Documents / Library / Chọn thư mục)
+            HStack(spacing: 8) {
                 // Button 1: Documents
                 Button {
                     selectedTargetFolder = "Documents"
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         if selectedTargetFolder == "Documents" {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 11, weight: .bold))
                         }
                         Text("Documents")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .foregroundStyle(selectedTargetFolder == "Documents" ? .white : TotoroxTheme.textPrimary)
+                    .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity)
                     .frame(height: 38)
                     .background(selectedTargetFolder == "Documents" ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
@@ -596,22 +599,25 @@ struct OverwriteFileView: View {
                 Button {
                     selectedTargetFolder = "Library"
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         if selectedTargetFolder == "Library" {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 11, weight: .bold))
                         }
                         Text("Library")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .foregroundStyle(selectedTargetFolder == "Library" ? .white : TotoroxTheme.textPrimary)
+                    .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity)
                     .frame(height: 38)
                     .background(selectedTargetFolder == "Library" ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 
-                // Button 3: Đổi (Tuỳ chọn thư mục khác)
+                // Button 3: Chọn thư mục (Tuỳ chọn thư mục khác)
                 Button {
                     openCustomFolderPicker()
                 } label: {
@@ -619,11 +625,14 @@ struct OverwriteFileView: View {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 11, weight: .bold))
                         Text(language.text("overwrite.dest_folder.change"))
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .foregroundStyle(selectedTargetFolder != "Documents" && selectedTargetFolder != "Library" ? .white : TotoroxTheme.mintAccent)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 10)
                     .frame(height: 38)
+                    .fixedSize(horizontal: true, vertical: false)
                     .background(
                         selectedTargetFolder != "Documents" && selectedTargetFolder != "Library"
                             ? TotoroxTheme.mintAccent
@@ -631,6 +640,7 @@ struct OverwriteFileView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .layoutPriority(1)
             }
             }
             
