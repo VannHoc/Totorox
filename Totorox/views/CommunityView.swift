@@ -594,12 +594,11 @@ struct CommunityView: View {
                 AvatarWithTitleClusterView(
                     username: me.username,
                     frame: me.frame,
-                    avatarSize: 48,
+                    avatarSize: 46,
                     customImage: me.isAnonymous ? nil : avatarStore.avatarImage(for: me.userId),
                     avatarUrl: me.isAnonymous ? nil : me.avatarUrl,
                     isAnonymous: me.isAnonymous,
-                    animate: true,
-                    badgeMaxWidth: 150
+                    animate: true
                 )
 
                 VStack(alignment: .leading, spacing: 5) {
@@ -850,7 +849,13 @@ struct CommunityView: View {
                 }
 
                 if let frame = entry.frame {
-                    TitleBadgePillView(frame: frame, compact: true, animate: true)
+                    TitleBadgePillView(
+                        frame: frame,
+                        compact: true,
+                        animate: true,
+                        sizeScale: isCenterChampion ? 0.82 : 0.78,
+                        maxWidth: 96
+                    )
                 } else {
                     Text(isVietnamese ? "Tân Thủ" : "Member")
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
@@ -949,12 +954,11 @@ struct CommunityView: View {
             AvatarWithTitleClusterView(
                 username: entry.displayName,
                 frame: entry.frame,
-                avatarSize: 36,
+                avatarSize: 34,
                 customImage: (entry.isMe && !entry.isAnonymous) ? avatarStore.avatarImage(for: entry.userId) : nil,
                 avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
                 isAnonymous: entry.isAnonymous,
-                animate: true,
-                badgeMaxWidth: 124
+                animate: true
             )
 
             HStack(spacing: 5) {
@@ -1392,8 +1396,13 @@ struct CommunityView: View {
                                 )
                             }
 
-                            TitleBadgePillView(frame: frame, compact: true, animate: true)
-                                .frame(maxWidth: 136)
+                            TitleBadgePillView(
+                                frame: frame,
+                                compact: true,
+                                animate: true,
+                                sizeScale: 0.88,
+                                maxWidth: 148
+                            )
                         }
 
                         VStack(alignment: .leading, spacing: 5) {

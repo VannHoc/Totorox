@@ -405,16 +405,16 @@ struct ForumBoardView: View {
                     frame: post.frame,
                     avatarSize: 38,
                     avatarUrl: post.avatarUrl,
-                    animate: true,
-                    badgeMaxWidth: 146
+                    animate: true
                 )
 
                 Text(post.username)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .font(.system(size: 14.5, weight: .bold, design: .rounded))
                     .foregroundStyle(TotoroxTheme.textPrimary)
                     .lineLimit(1)
                     .allowsTightening(true)
                     .minimumScaleFactor(0.75)
+                    .offset(y: post.frame != nil ? -7 : 0)
 
                 Spacer(minLength: 6)
 
@@ -809,15 +809,15 @@ struct ForumPostDetailView: View {
                         frame: post.frame,
                         avatarSize: 42,
                         avatarUrl: post.avatarUrl,
-                        animate: true,
-                        badgeMaxWidth: 152
+                        animate: true
                     )
                     Text(post.username)
-                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .lineLimit(1)
                         .allowsTightening(true)
                         .minimumScaleFactor(0.75)
+                        .offset(y: post.frame != nil ? -7 : 0)
 
                     Spacer(minLength: 6)
 
@@ -1007,8 +1007,7 @@ struct ForumPostDetailView: View {
                 frame: comment.frame,
                 avatarSize: isReply ? 30 : 34,
                 avatarUrl: comment.avatarUrl,
-                animate: true,
-                badgeMaxWidth: 128
+                animate: true
             )
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {

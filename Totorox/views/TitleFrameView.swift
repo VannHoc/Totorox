@@ -1037,27 +1037,37 @@ private struct FrameArt {
 private struct CrownTitleLayout: Layout {
     let compact: Bool
     let scale: CGFloat
+    var maxWidth: CGFloat? = nil
 
     private func desiredWidth(for labelWidth: CGFloat) -> CGFloat {
         max((compact ? 111 : 161) * scale, (labelWidth + 6) / 0.48)
+    }
+
+    private func effectiveLimit(for proposal: ProposedViewSize) -> CGFloat? {
+        switch (proposal.width, maxWidth) {
+        case let (p?, m?): return min(p, m)
+        case let (p?, nil): return p
+        case let (nil, m?): return m
+        case (nil, nil): return nil
+        }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let label = subviews.first?.sizeThatFits(.unspecified).width ?? 0
         let preferred = desiredWidth(for: label)
         let baseHeight = (compact ? 29 : 39) * scale
-        guard let maxW = proposal.width, maxW < preferred else {
+        guard let limit = effectiveLimit(for: proposal), limit < preferred else {
             return CGSize(width: preferred, height: baseHeight)
         }
-        let fitRatio = max(0.80, min(1.0, maxW / preferred))
-        return CGSize(width: maxW, height: baseHeight * fitRatio)
+        let fitRatio = max(0.76, min(1.0, limit / preferred))
+        return CGSize(width: limit, height: baseHeight * fitRatio)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let label = subviews.first?.sizeThatFits(.unspecified).width ?? 0
         let preferred = desiredWidth(for: label)
         let compressed = bounds.width + 1 < preferred
-        let frac: CGFloat = compressed ? (bounds.width < 118 ? 0.62 : 0.56) : 0.48
+        let frac: CGFloat = compressed ? (bounds.width < 105 ? 0.62 : 0.56) : 0.48
         let center = CGPoint(x: bounds.midX, y: bounds.minY + bounds.height * 0.575)
         let space = ProposedViewSize(width: bounds.width * frac, height: bounds.height * 0.60)
         subviews.first?.place(at: center, anchor: .center, proposal: space)
@@ -1436,39 +1446,23 @@ private final class OrnamentSurface: UIView {
         let transform = isTag
             ? CGAffineTransform(scaleX: bounds.width / 200, y: h)
             : CGAffineTransform(translationX: bounds.midX, y: bounds.midY).scaledBy(x: h, y: h)
-        let isCompactMotion = isTag ? (bounds.height < 34) : (bounds.height < 88)
         let displayScale = window.windowScene?.screen.scale ?? traitCollection.displayScale
         let clock = layer.convertTime(CACurrentMediaTime(), from: nil)
         if kind == .crown {
             PhoenixBloom.add(to: layer, tag: isTag, foreground: false, moving: buildMotion, clock: clock)
         }
-        enum RunBucket: Equatable {
-            case none
-            case staticRun
-            case compactWingRun
-        }
-        var currentBucket: RunBucket = .none
-        var currentGroup: CALayer?
+        // Chỉ gộp raster hóa các lớp TĨNH hoàn toàn (.still hoặc !buildMotion) để tiết kiệm GPU
+        // mà giữ nguyên 100% toàn bộ hiệu ứng động (vỗ cánh Chí Tôn, lửa, sóng nước, lụa bay...).
+        var staticGroup: CALayer?
 
-        func flushGroup() {
-            guard let group = currentGroup else { return }
+        func flushStaticGroup() {
+            guard let group = staticGroup else { return }
             group.shouldRasterize = true
             group.rasterizationScale = displayScale
             group.contentsScale = displayScale
             group.allowsGroupOpacity = false
             layer.addSublayer(group)
-            if currentBucket == .compactWingRun {
-                let breathe = CAKeyframeAnimation(keyPath: "transform.scale")
-                breathe.duration = 5.9
-                breathe.keyTimes = [0, 0.25, 0.5, 0.75, 1]
-                breathe.values = [1.0, 1.026, 1.0, 0.986, 1.0].map { NSNumber(value: $0) }
-                breathe.calculationMode = .linear
-                breathe.repeatCount = .infinity
-                breathe.beginTime = clock
-                group.add(breathe, forKey: "transform.scale")
-            }
-            currentGroup = nil
-            currentBucket = .none
+            staticGroup = nil
         }
 
         var palette: [FrameArt.Paint: [CGColor]] = [:]
@@ -1524,35 +1518,20 @@ private final class OrnamentSurface: UIView {
                 content.position = center
             }
 
-            let targetBucket: RunBucket
             if !buildMotion || part.motion == .still {
-                targetBucket = .staticRun
-            } else if isCompactMotion
-                        && (part.motion == .flight || part.motion == .mantle || part.motion == .down)
-                        && part.paint != .gleam {
-                targetBucket = .compactWingRun
-            } else {
-                targetBucket = .none
-            }
-
-            if targetBucket != .none {
-                if currentBucket != targetBucket {
-                    flushGroup()
+                if staticGroup == nil {
                     let g = CALayer()
                     g.frame = bounds
-                    currentGroup = g
-                    currentBucket = targetBucket
+                    staticGroup = g
                 }
-                currentGroup?.addSublayer(content)
+                staticGroup?.addSublayer(content)
             } else {
-                flushGroup()
+                flushStaticGroup()
                 layer.addSublayer(content)
-                if buildMotion {
-                    animate(part, index: index, mask: shape, content: content, transform: transform, clock: clock, compactMotion: isCompactMotion)
-                }
+                animate(part, index: index, mask: shape, content: content, transform: transform, clock: clock)
             }
         }
-        flushGroup()
+        flushStaticGroup()
         if kind == .crown {
             PhoenixBloom.add(to: layer, tag: isTag, foreground: true, moving: buildMotion, clock: clock)
         }
@@ -1566,9 +1545,9 @@ private final class OrnamentSurface: UIView {
         }
     }
 
-    // One clock per ornament. Compact rows use GPU-only transforms (0 per-frame CPU path tessellation).
+    // One clock per ornament keeps rotating rings, flashes, sparks, and flapping wings in phase.
     private func animate(_ part: FrameArt.Layer, index: Int, mask: CAShapeLayer, content: CALayer,
-                         transform: CGAffineTransform, clock: CFTimeInterval, compactMotion: Bool) {
+                         transform: CGAffineTransform, clock: CFTimeInterval) {
         let easing = part.motion.easing
         func track(_ target: CALayer, _ property: String, _ seconds: Double,
                    _ times: [Double], _ values: [Any]) {
@@ -1608,24 +1587,6 @@ private final class OrnamentSurface: UIView {
             track(content, "position", seconds, times, positions)
         }
         func flow(_ seconds: Double) {
-            if compactMotion {
-                // Trên danh sách/BXH/Diễn đàn dùng biến đổi GPU thuần (scale/opacity nhẹ),
-                // tránh tessellate hàng chục CGPath mỗi khung hình gây tụt 5fps & nóng máy.
-                let isWing = (part.motion == .flight || part.motion == .mantle || part.motion == .down)
-                if isWing {
-                    if part.paint == .gleam {
-                        pulse(seconds, [0, 0.25, 0.5, 0.75, 1], [0.22, 0.95, 0.42, 0.14, 0.22])
-                    } else if part.motion == .flight {
-                        zoom(seconds, [0, 0.25, 0.5, 0.75, 1], [1.0, 1.028, 1.0, 0.985, 1.0])
-                    } else if part.motion == .mantle {
-                        zoom(seconds, [0, 0.3, 0.6, 1], [1.0, 1.018, 0.99, 1.0])
-                    }
-                } else {
-                    zoom(seconds, [0, 0.5, 1], [1.0, 1.024, 1.0])
-                    pulse(seconds, [0, 0.5, 1], [0.88, 1.0, 0.88])
-                }
-                return
-            }
             let cacheKey = OrnamentPathCache.Key(
                 kind: kind ?? .lotus,
                 isTag: isTag,
@@ -12152,16 +12113,16 @@ struct TitleEffectCardBackdrop: View {
 
                         // Họa tiết chìm đặc trưng đúng theo tên từng hiệu ứng
                         Image(systemName: symbols.primary)
-                            .font(.system(size: min(56, max(34, geo.size.height * 0.58)), weight: .regular))
-                            .foregroundStyle((isDark ? art.rim : art.enamel).opacity(isDark ? 0.18 : 0.15))
+                            .font(.system(size: min(50, max(30, geo.size.height * 0.54)), weight: .regular))
+                            .foregroundStyle((isDark ? art.rim : art.enamel).opacity(isDark ? 0.15 : 0.11))
                             .rotationEffect(.degrees(-12))
-                            .position(x: geo.size.width - 34, y: geo.size.height * 0.56)
+                            .position(x: geo.size.width - 32, y: geo.size.height * 0.58)
 
                         Image(systemName: symbols.secondary)
-                            .font(.system(size: min(24, max(16, geo.size.height * 0.24)), weight: .semibold))
-                            .foregroundStyle((isDark ? art.light : art.rim).opacity(isDark ? 0.20 : 0.30))
+                            .font(.system(size: min(22, max(14, geo.size.height * 0.22)), weight: .semibold))
+                            .foregroundStyle((isDark ? art.light : art.rim).opacity(isDark ? 0.17 : 0.24))
                             .rotationEffect(.degrees(14))
-                            .position(x: geo.size.width - 78, y: geo.size.height * 0.26)
+                            .position(x: geo.size.width - 74, y: geo.size.height * 0.26)
                     }
                 }
             } else {
@@ -12180,7 +12141,7 @@ struct TitleEffectCardBackdrop: View {
     }
 }
 
-/// Cụm Avatar + Khung + Danh hiệu đứng căn giữa ngay dưới khung (giống mẫu chuẩn, không lạc lõng).
+/// Cụm Avatar + Khung + Danh hiệu đứng căn giữa ngay dưới khung (gọn sát khung avatar, không phình thừa).
 struct AvatarWithTitleClusterView: View {
     let username: String
     let frame: TitleFrameInfo?
@@ -12190,10 +12151,20 @@ struct AvatarWithTitleClusterView: View {
     var avatarUrl: String? = nil
     var isAnonymous: Bool = false
     var animate: Bool = true
-    var badgeMaxWidth: CGFloat? = 148
+    var badgeMaxWidth: CGFloat? = nil
+
+    private var badgeSizeScale: CGFloat {
+        // Căn tỉ lệ danh hiệu vừa khít bề ngang khung avatar phía trên (giống mẫu chuẩn, đủ nét để đọc rõ)
+        min(0.86, max(0.74, avatarSize / 50.0))
+    }
+
+    private var resolvedMaxWidth: CGFloat {
+        // Chỉ giới hạn trần cho danh hiệu quá dài; danh hiệu ngắn tự ôm đúng kích thước thật (không phình to).
+        badgeMaxWidth ?? max(96, avatarSize * 2.75)
+    }
 
     var body: some View {
-        VStack(spacing: frame != nil ? -2 : 0) {
+        VStack(spacing: frame != nil ? -3 : 0) {
             TitleAvatarFrameView(
                 username: username,
                 frame: frame,
@@ -12206,23 +12177,28 @@ struct AvatarWithTitleClusterView: View {
             )
 
             if let frame {
-                TitleBadgePillView(frame: frame, compact: true, animate: animate)
-                    .frame(maxWidth: badgeMaxWidth)
+                TitleBadgePillView(
+                    frame: frame,
+                    compact: true,
+                    animate: animate,
+                    sizeScale: badgeSizeScale,
+                    maxWidth: resolvedMaxWidth
+                )
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .fixedSize(horizontal: true, vertical: true)
     }
 }
 
 // Keep natural dimensions when the title fits cleanly ("cái nào vừa rồi thì không cần tự chỉnh");
-// automatically expand for longer titles up to available width and scale width+height proportionally
-// only when the container is narrower than the preferred badge size.
+// automatically shrink width+height proportionally ONLY when the text/frame exceeds the available limit.
 private struct OrnamentTitleLayout: Layout {
     let compact: Bool
     let scale: CGFloat
     let elevated: Bool
     let storm: Bool
     var tallPlate: Bool = false
+    var maxWidth: CGFloat? = nil
 
     private var naturalTextFraction: CGFloat {
         storm ? 0.66 : 0.63
@@ -12233,17 +12209,26 @@ private struct OrnamentTitleLayout: Layout {
         return max(minimum * scale, (idealLabelWidth + 6) / naturalTextFraction)
     }
 
+    private func effectiveLimit(for proposal: ProposedViewSize) -> CGFloat? {
+        switch (proposal.width, maxWidth) {
+        case let (p?, m?): return min(p, m)
+        case let (p?, nil): return p
+        case let (nil, m?): return m
+        case (nil, nil): return nil
+        }
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ideal = subviews.first?.sizeThatFits(.unspecified).width ?? 0
         let preferred = desiredWidth(for: ideal)
         let baseHeight: CGFloat = tallPlate
             ? (compact ? 29 : 39) * scale
             : (compact ? 28 : 38) * scale
-        guard let maxW = proposal.width, maxW < preferred else {
+        guard let limit = effectiveLimit(for: proposal), limit < preferred else {
             return CGSize(width: preferred, height: baseHeight)
         }
-        let fitRatio = max(0.80, min(1.0, maxW / preferred))
-        return CGSize(width: maxW, height: baseHeight * fitRatio)
+        let fitRatio = max(0.76, min(1.0, limit / preferred))
+        return CGSize(width: limit, height: baseHeight * fitRatio)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -12265,6 +12250,8 @@ struct TitleBadgePillView: View {
     let frame: TitleFrameInfo
     var compact: Bool = true
     var animate: Bool = true
+    var sizeScale: CGFloat = 1.0
+    var maxWidth: CGFloat? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.totoroxEffectsVisible) private var effectsVisible
@@ -12279,14 +12266,14 @@ struct TitleBadgePillView: View {
         Group {
             let kind = Regalia(frame)
             let titleText = frame.regaliaTitle
-            let scale = min(1.4, max(1, titleScale))
+            let scale = min(1.4, max(1, titleScale)) * sizeScale
             let canAnimate = animate && frame.isAnimated && !reduceMotion
             let compactFont: CGFloat = titleText.count > 18 ? 10.4 : 11.0
             let fullFont: CGFloat = titleText.count > 20 ? 13.2 : 14.0
-            let minScale: CGFloat = compact ? 0.50 : 0.62
+            let minScale: CGFloat = compact ? 0.48 : 0.62
 
             if kind == .crown {
-                CrownTitleLayout(compact: compact, scale: scale) {
+                CrownTitleLayout(compact: compact, scale: scale, maxWidth: maxWidth) {
                     Text(titleText)
                         .font(.system(size: (compact ? compactFont : fullFont) * scale, weight: .bold))
                         .foregroundStyle(Regalia.crown.artwork.light)
@@ -12299,7 +12286,7 @@ struct TitleBadgePillView: View {
                 }
             } else if kind.isAdditional || kind == .storm {
                 let ink = kind.usesServerPalette ? Color(hexString: frame.textColor, fallback: .white) : Color.white
-                OrnamentTitleLayout(compact: compact, scale: scale, elevated: kind == .heart, storm: kind == .storm) {
+                OrnamentTitleLayout(compact: compact, scale: scale, elevated: kind == .heart, storm: kind == .storm, maxWidth: maxWidth) {
                     HStack(spacing: 3) {
                         if kind != .storm && !frame.badgeIcon.isEmpty {
                             Image(systemName: frame.badgeIcon)
@@ -12322,7 +12309,8 @@ struct TitleBadgePillView: View {
                     scale: scale,
                     elevated: kind == .sword,
                     storm: false,
-                    tallPlate: true
+                    tallPlate: true,
+                    maxWidth: maxWidth
                 ) {
                     Text(titleText)
                         .font(.system(size: (compact ? compactFont : fullFont) * scale, weight: .semibold))
