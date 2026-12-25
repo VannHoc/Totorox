@@ -972,3 +972,26 @@
 "modstore.custom.from_fmt" = "From: %@";
 "modstore.custom.timeout_error" = "Server build timed out. If it finished, please check your History tab.";
 "modstore.custom.free_price" = "Free";
+
+/* --- Anti-Leak Protection, Mod Detail & Preview Video --- */
+"modstore.badge.protected" = "Protected";
+"modstore.badge.video" = "Video";
+"modstore.purchased.permanent" = "Saved to account (no expiry)";
+"modstore.detail.title" = "Mod Details";
+"modstore.detail.watch_video" = "Watch Preview Video";
+"modstore.detail.description_title" = "Description";
+"modstore.detail.protected_notice" = "This mod is leak-protected: supports Buy, Download, Overwrite, and Merge inside the app; external export and format conversion are disabled.";
+"modstore.detail.storage_days_fmt" = "Saved to account for %lld days";
+"modstore.detail.storage_permanent" = "Saved to account until next update";
+"modstore.detail.buy_now_fmt" = "Buy Now (%@)";
+"modstore.detail.in_cart" = "In Cart";
+"modstore.detail.add_to_cart" = "Add to Cart";
+"modstore.detail.overwrite_now" = "Overwrite into Game";
+"modstore.detail.send_merge" = "Send to Merge";
+"modstore.detail.save_share" = "Save / Share File";
+"modstore.detail.no_video_hint" = "Tap to view details";
+"modstore.detail.has_video_hint" = "Preview video available • Tap for details";
+"merge.badge.protected" = "Protected";
+"merge.result.protected_notice" = "Merged output includes a leak-protected mod — direct in-app Overwrite only; external sharing and conversion are disabled.";
+"overwrite.patch.protected_badge" = "Protected";
+"converter.error.protected_no_convert" = "This file is leak-protected and cannot be converted or extracted.";

@@ -1400,6 +1400,7 @@ final class APIService {
     }
 
     func fetchPurchasedMods(
+        category: String = "",
         token: String,
         hwid: String
     ) async -> Result<[ModCatalogItem], APIServiceError> {
@@ -1409,9 +1410,17 @@ final class APIService {
         ) else {
             return .failure(.invalidConfiguration)
         }
+        var queryItems: [URLQueryItem] = []
         let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanHWID.isEmpty {
-            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+            queryItems.append(URLQueryItem(name: "udid", value: cleanHWID))
+        }
+        let cleanCat = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanCat.isEmpty {
+            queryItems.append(URLQueryItem(name: "category", value: cleanCat))
+        }
+        if !queryItems.isEmpty {
+            components.queryItems = queryItems
         }
         guard let url = components.url else {
             return .failure(.invalidConfiguration)
@@ -3023,6 +3032,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     var frameEffect: String? = nil
     var priceVnd: Int? = nil
     var basePriceVnd: Int? = nil
+    var protectNoExport: Bool? = nil
+    var previewVideoURL: String? = nil
+    var description: String? = nil
+    var purchaseStorageDays: Int? = nil
     var requires3sTier: Bool? = nil
     var isLockedByTier: Bool? = nil
     var requiredTopupVnd: Int? = nil
@@ -3051,6 +3064,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case frameEffect = "frame_effect"
         case priceVnd = "price_vnd"
         case basePriceVnd = "base_price_vnd"
+        case protectNoExport = "protect_no_export"
+        case previewVideoURL = "preview_video_url"
+        case description
+        case purchaseStorageDays = "purchase_storage_days"
         case requires3sTier = "requires_3s_tier"
         case isLockedByTier = "is_locked_by_tier"
         case requiredTopupVnd = "required_topup_vnd"
@@ -3066,6 +3083,34 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case purchaseCount = "purchase_count"
         case pricePaidVnd = "price_paid_vnd"
         case createdAt = "created_at"
+    }
+
+    var isProtectedNoExport: Bool {
+        protectNoExport == true
+    }
+
+    var resolvedPreviewVideoURL: URL? {
+        let raw = (previewVideoURL ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return url
+    }
+
+    var resolvedDescription: String {
+        (description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var resolvedStorageDays: Int {
+        max(0, purchaseStorageDays ?? 3)
+    }
+
+    var isPermanentPurchase: Bool {
+        guard isPurchased == true else { return false }
+        return purchaseExpiresAt == 0
     }
 
     var resolvedPurchaseCount: Int {
@@ -3085,13 +3130,14 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     var isPurchasedActive: Bool {
         guard isPurchased == true else { return false }
         if let exp = purchaseExpiresAt {
+            if exp == 0 { return true }
             return Double(exp) > Date().timeIntervalSince1970
         }
         return true
     }
 
     var purchaseRemainingSeconds: TimeInterval? {
-        guard isPurchasedActive, let exp = purchaseExpiresAt else { return nil }
+        guard isPurchasedActive, let exp = purchaseExpiresAt, exp > 0 else { return nil }
         return max(0, Double(exp) - Date().timeIntervalSince1970)
     }
 

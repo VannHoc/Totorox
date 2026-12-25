@@ -27,26 +27,41 @@ enum ModStoreCacheError: LocalizedError, Equatable {
 final class ModStoreCache: @unchecked Sendable {
     static let shared = ModStoreCache()
     static let didChangeNotification = Notification.Name("totorox.modstore.cacheDidChange")
+    static let protectedVaultFolderName = ".TotoroxProtectedVault"
+    private static let protectedHashesStorageKey = "totorox.protected_mod_hashes.v1"
 
     let rootDirectory: URL
+    let protectedVaultDirectory: URL
+    let protectedMergedDirectory: URL
     private let lock = NSLock()
+    private var protectedHashes: Set<String>
 
     init(rootDirectory: URL? = nil) {
         if let rootDirectory {
             self.rootDirectory = rootDirectory
+            self.protectedVaultDirectory = rootDirectory.appendingPathComponent(Self.protectedVaultFolderName, isDirectory: true)
         } else {
             let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
                 ?? FileManager.default.temporaryDirectory
             self.rootDirectory = base.appendingPathComponent("TotoroxModStoreCache", isDirectory: true)
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? base
+            self.protectedVaultDirectory = appSupport.appendingPathComponent(Self.protectedVaultFolderName, isDirectory: true)
         }
+        self.protectedMergedDirectory = self.protectedVaultDirectory.appendingPathComponent("Merged", isDirectory: true)
+        let saved = UserDefaults.standard.stringArray(forKey: Self.protectedHashesStorageKey) ?? []
+        self.protectedHashes = Set(saved.map { $0.lowercased() })
     }
 
-    /// Trả về đường dẫn tệp `.zip` đã lưu trên máy nếu tồn tại và khớp dung lượng.
+    /// Trả về đường dẫn tệp `.zip`/`.toto` đã lưu trên máy nếu tồn tại và khớp dung lượng.
+    /// Tự động tra cứu cả kho kín chống leak khi `item.isProtectedNoExport == true`.
     func cachedFileURL(for item: ModCatalogItem) -> URL? {
         lock.lock()
         defer { lock.unlock() }
 
-        let targetURL = expectedFileURL(for: item)
+        let targetURL = item.isProtectedNoExport
+            ? expectedProtectedFileURL(for: item)
+            : expectedFileURL(for: item)
         let fm = FileManager.default
         guard fm.fileExists(atPath: targetURL.path) else { return nil }
 
@@ -65,7 +80,7 @@ final class ModStoreCache: @unchecked Sendable {
         return ids
     }
 
-    /// Kiểm tra chữ ký ZIP + SHA-256 của tệp vừa tải rồi lưu nguyên tử vào bộ nhớ đệm.
+    /// Kiểm tra chữ ký ZIP/TOTO + SHA-256 của tệp vừa tải rồi lưu nguyên tử vào bộ nhớ đệm (hoặc kho kín chống leak).
     func storeDownloadedFile(from temporaryURL: URL, for item: ModCatalogItem) throws -> URL {
         let fm = FileManager.default
         defer {
@@ -74,23 +89,99 @@ final class ModStoreCache: @unchecked Sendable {
 
         try validateDownloadedFile(at: temporaryURL, for: item)
 
+        let actualHash = Self.sha256Hex(forFileAt: temporaryURL)
+        let useProtectedVault = item.isProtectedNoExport
+
         let destinationURL: URL = try {
             lock.lock()
             defer { lock.unlock() }
 
-            try fm.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
-            let currentDir = entryDirectory(for: item)
-            pruneStaleDirectoriesLocked(forModID: item.id, keeping: currentDir.lastPathComponent)
+            let baseDir = useProtectedVault ? protectedVaultDirectory : rootDirectory
+            try fm.createDirectory(at: baseDir, withIntermediateDirectories: true)
+            let currentDir = useProtectedVault ? protectedEntryDirectory(for: item) : entryDirectory(for: item)
+            pruneStaleDirectoriesLocked(in: baseDir, forModID: item.id, keeping: currentDir.lastPathComponent)
 
             try fm.createDirectory(at: currentDir, withIntermediateDirectories: true)
-            let dest = expectedFileURL(for: item)
+            let dest = useProtectedVault ? expectedProtectedFileURL(for: item) : expectedFileURL(for: item)
             try? fm.removeItem(at: dest)
             try fm.moveItem(at: temporaryURL, to: dest)
+
+            if useProtectedVault {
+                var excludeValues = URLResourceValues()
+                excludeValues.isExcludedFromBackup = true
+                var mutableDir = protectedVaultDirectory
+                try? mutableDir.setResourceValues(excludeValues)
+                if let h = actualHash, h.count == 64 {
+                    protectedHashes.insert(h.lowercased())
+                    persistProtectedHashesLocked()
+                }
+                let expectedHash = item.sha256.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if expectedHash.count == 64 {
+                    protectedHashes.insert(expectedHash)
+                    persistProtectedHashesLocked()
+                }
+            }
             return dest
         }()
 
         notifyCacheChanged()
         return destinationURL
+    }
+
+    /// Di chuyển kết quả gộp chứa tệp chống leak sang kho kín nội bộ và đăng ký SHA-256 để chặn Chuyển đổi.
+    func moveMergedFileToProtectedVault(from sourceURL: URL) throws -> URL {
+        let fm = FileManager.default
+        let hash = Self.sha256Hex(forFileAt: sourceURL)
+        lock.lock()
+        defer { lock.unlock() }
+
+        try fm.createDirectory(at: protectedMergedDirectory, withIntermediateDirectories: true)
+        var excludeValues = URLResourceValues()
+        excludeValues.isExcludedFromBackup = true
+        var mutableDir = protectedVaultDirectory
+        try? mutableDir.setResourceValues(excludeValues)
+
+        let dest = protectedMergedDirectory.appendingPathComponent(sourceURL.lastPathComponent, isDirectory: false)
+        if sourceURL.standardizedFileURL != dest.standardizedFileURL {
+            try? fm.removeItem(at: dest)
+            try fm.moveItem(at: sourceURL, to: dest)
+        }
+        if let h = hash, h.count == 64 {
+            protectedHashes.insert(h.lowercased())
+            persistProtectedHashesLocked()
+        }
+        return dest
+    }
+
+    func registerProtectedSHA256(_ hash: String) {
+        let clean = hash.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard clean.count == 64 else { return }
+        lock.lock()
+        protectedHashes.insert(clean)
+        persistProtectedHashesLocked()
+        lock.unlock()
+    }
+
+    func isProtectedURL(_ url: URL) -> Bool {
+        let stdPath = url.standardizedFileURL.path
+        let vaultPath = protectedVaultDirectory.standardizedFileURL.path
+        if stdPath == vaultPath || stdPath.hasPrefix(vaultPath + "/") {
+            return true
+        }
+        return stdPath.contains("/\(Self.protectedVaultFolderName)/")
+    }
+
+    func isProtectedFile(at url: URL) -> Bool {
+        if isProtectedURL(url) {
+            return true
+        }
+        guard let hash = Self.sha256Hex(forFileAt: url)?.lowercased() else {
+            return false
+        }
+        lock.lock()
+        let matched = protectedHashes.contains(hash)
+        lock.unlock()
+        return matched
     }
 
     /// Validates a freshly downloaded archive (`.zip` or `.toto`) without retaining it in the app cache.
@@ -135,7 +226,8 @@ final class ModStoreCache: @unchecked Sendable {
 
     func removeCachedFile(for modID: Int) {
         lock.lock()
-        pruneStaleDirectoriesLocked(forModID: modID, keeping: nil)
+        pruneStaleDirectoriesLocked(in: rootDirectory, forModID: modID, keeping: nil)
+        pruneStaleDirectoriesLocked(in: protectedVaultDirectory, forModID: modID, keeping: nil)
         lock.unlock()
         notifyCacheChanged()
     }
@@ -143,11 +235,17 @@ final class ModStoreCache: @unchecked Sendable {
     func clearAll() {
         lock.lock()
         try? FileManager.default.removeItem(at: rootDirectory)
+        try? FileManager.default.removeItem(at: protectedVaultDirectory)
         lock.unlock()
         notifyCacheChanged()
     }
 
     // MARK: - Private Helpers
+
+    private func persistProtectedHashesLocked() {
+        let capped = Array(protectedHashes.prefix(500))
+        UserDefaults.standard.set(capped, forKey: Self.protectedHashesStorageKey)
+    }
 
     private func entryDirectory(for item: ModCatalogItem) -> URL {
         let hashPrefix = String(
@@ -160,6 +258,17 @@ final class ModStoreCache: @unchecked Sendable {
         return rootDirectory.appendingPathComponent(folderName, isDirectory: true)
     }
 
+    private func protectedEntryDirectory(for item: ModCatalogItem) -> URL {
+        let hashPrefix = String(
+            item.sha256
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .prefix(12)
+        )
+        let folderName = hashPrefix.isEmpty ? "\(item.id)_v1" : "\(item.id)_\(hashPrefix)"
+        return protectedVaultDirectory.appendingPathComponent(folderName, isDirectory: true)
+    }
+
     private func expectedFileURL(for item: ModCatalogItem) -> URL {
         let rawName = (item.fileName as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
         let baseName = rawName.isEmpty ? "mod_\(item.id).zip" : rawName
@@ -168,10 +277,18 @@ final class ModStoreCache: @unchecked Sendable {
         return entryDirectory(for: item).appendingPathComponent(finalName, isDirectory: false)
     }
 
-    private func pruneStaleDirectoriesLocked(forModID modID: Int, keeping keepFolderName: String?) {
+    private func expectedProtectedFileURL(for item: ModCatalogItem) -> URL {
+        let rawName = (item.fileName as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseName = rawName.isEmpty ? "mod_\(item.id).zip" : rawName
+        let lower = baseName.lowercased()
+        let finalName = (lower.hasSuffix(".zip") || lower.hasSuffix(".toto")) ? baseName : "\(baseName).zip"
+        return protectedEntryDirectory(for: item).appendingPathComponent(finalName, isDirectory: false)
+    }
+
+    private func pruneStaleDirectoriesLocked(in directory: URL, forModID modID: Int, keeping keepFolderName: String?) {
         let fm = FileManager.default
         let prefix = "\(modID)_"
-        guard let children = try? fm.contentsOfDirectory(at: rootDirectory, includingPropertiesForKeys: nil) else {
+        guard let children = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
             return
         }
         for child in children where child.lastPathComponent.hasPrefix(prefix) {

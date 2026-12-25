@@ -972,3 +972,26 @@
 "modstore.custom.from_fmt" = "Từ: %@";
 "modstore.custom.timeout_error" = "Máy chủ xử lý quá lâu. Nếu gói đã xong, vui lòng kiểm tra lại trong Lịch sử.";
 "modstore.custom.free_price" = "Miễn phí";
+
+/* --- Chống Leak, Chi tiết Mod & Xem Video Review --- */
+"modstore.badge.protected" = "Chống leak";
+"modstore.badge.video" = "Video";
+"modstore.purchased.permanent" = "Lưu theo tài khoản (không giới hạn)";
+"modstore.detail.title" = "Chi tiết gói Mod";
+"modstore.detail.watch_video" = "Xem video review chất lượng";
+"modstore.detail.description_title" = "Mô tả";
+"modstore.detail.protected_notice" = "Gói mod này được bảo vệ chống leak: cho phép Mua, Tải, Đè file và Gộp file trực tiếp trong app; không hỗ trợ lưu ra ngoài hoặc chuyển đổi định dạng.";
+"modstore.detail.storage_days_fmt" = "Lưu theo tài khoản %lld ngày";
+"modstore.detail.storage_permanent" = "Lưu theo tài khoản tới khi cập nhật mới";
+"modstore.detail.buy_now_fmt" = "Mua ngay (%@)";
+"modstore.detail.in_cart" = "Đã có trong giỏ";
+"modstore.detail.add_to_cart" = "Thêm vào giỏ hàng";
+"modstore.detail.overwrite_now" = "Đè file vào game ngay";
+"modstore.detail.send_merge" = "Đưa sang Gộp file";
+"modstore.detail.save_share" = "Lưu / Chia sẻ tệp";
+"modstore.detail.no_video_hint" = "Bấm để xem thông tin chi tiết";
+"modstore.detail.has_video_hint" = "Có video xem trước • Bấm để xem chi tiết";
+"merge.badge.protected" = "Bảo vệ";
+"merge.result.protected_notice" = "Gói gộp có chứa tệp chống leak — chỉ hỗ trợ Đè file trực tiếp trong app, không hỗ trợ lưu ra ngoài hoặc chuyển đổi.";
+"overwrite.patch.protected_badge" = "Chống leak";
+"converter.error.protected_no_convert" = "Tệp này được bảo vệ chống leak nên không hỗ trợ chuyển đổi hoặc trích xuất.";

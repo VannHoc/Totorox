@@ -13,6 +13,11 @@ struct MergeHistoryItem: Identifiable, Codable, Equatable {
     let smartMergedConflicts: Int
     let fileSizeText: String
     let timestamp: Date
+    var isProtected: Bool? = nil
+
+    var isProtectedOutput: Bool {
+        isProtected == true || ModStoreCache.shared.isProtectedURL(URL(fileURLWithPath: targetPath))
+    }
 }
 
 private enum ActiveMergeSheet: Identifiable {
@@ -51,6 +56,7 @@ struct MergeFileView: View {
     }
     @State private var selectedMods: [AovModSummary] = []
     @State private var modContentHashes: [URL: String] = [:]
+    @State private var protectedModURLs: Set<URL> = []
     @State private var inputPasswordsByURL: [URL: String] = [:]
     @State private var outputPasswordText: String = ""
     @State private var showOutputPassword: Bool = false
@@ -62,6 +68,7 @@ struct MergeFileView: View {
     @State private var progressStatus: String = ""
     @State private var progressValue: Double = 0.0
     @State private var mergeResult: AovMergeResult? = nil
+    @State private var mergeResultIsProtected: Bool = false
     @State private var showLogsDetail: Bool = false
     @State private var errorPresentation: AppErrorPresentation? = nil
     @State private var mergeHistory: [MergeHistoryItem] = []
@@ -259,6 +266,20 @@ struct MergeFileView: View {
                                             Image(systemName: "lock.fill")
                                                 .font(.system(size: 10.5, weight: .bold))
                                                 .foregroundStyle(Color.orange)
+                                        }
+
+                                        if protectedModURLs.contains(mod.url) || ModStoreCache.shared.isProtectedURL(mod.url) {
+                                            HStack(spacing: 3) {
+                                                Image(systemName: "shield.lefthalf.filled")
+                                                    .font(.system(size: 9, weight: .bold))
+                                                Text(language.text("merge.badge.protected"))
+                                                    .font(.system(size: 9.5, weight: .bold))
+                                            }
+                                            .foregroundStyle(Color.orange)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.orange.opacity(0.14), in: Capsule())
+                                            .fixedSize()
                                         }
                                     }
 
@@ -619,11 +640,28 @@ struct MergeFileView: View {
                 )
             }
 
+            if mergeResultIsProtected {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color.orange)
+                        .padding(.top, 1)
+                    Text(language.text("merge.result.protected_notice"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(cardTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
             VStack(spacing: 10) {
                 Button {
                     AppNavigationCoordinator.shared.navigateToOverwrite(
                         patchURL: result.outputZipURL,
-                        bundleID: "com.garena.game.kgvn"
+                        bundleID: "com.garena.game.kgvn",
+                        isProtected: mergeResultIsProtected
                     )
                 } label: {
                     HStack(spacing: 8) {
@@ -640,25 +678,27 @@ struct MergeFileView: View {
                 }
                 .buttonStyle(.plain)
 
-                Button {
-                    activeSheet = .share(result.outputZipURL)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "square.and.arrow.up")
-                        Text(language.text("merge.result.share_output"))
+                if !mergeResultIsProtected {
+                    Button {
+                        activeSheet = .share(result.outputZipURL)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.and.arrow.up")
+                            Text(language.text("merge.result.share_output"))
+                        }
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(mergeAccent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(cardInnerSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(mergeAccent.opacity(0.35), lineWidth: 1)
+                        )
                     }
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(mergeAccent)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(cardInnerSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(mergeAccent.opacity(0.35), lineWidth: 1)
-                    )
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(16)
@@ -721,7 +761,8 @@ struct MergeFileView: View {
                                 }
                                 AppNavigationCoordinator.shared.navigateToOverwrite(
                                     patchURL: target,
-                                    bundleID: "com.garena.game.kgvn"
+                                    bundleID: "com.garena.game.kgvn",
+                                    isProtected: item.isProtectedOutput
                                 )
                             } label: {
                                 HStack(spacing: 4) {
@@ -738,23 +779,32 @@ struct MergeFileView: View {
                             }
                             .buttonStyle(.plain)
 
-                            Button {
-                                let target = URL(fileURLWithPath: item.targetPath)
-                                if FileManager.default.fileExists(atPath: target.path) {
-                                    activeSheet = .share(target)
-                                } else {
-                                    loadPersistedHistory()
+                            if !item.isProtectedOutput {
+                                Button {
+                                    let target = URL(fileURLWithPath: item.targetPath)
+                                    if FileManager.default.fileExists(atPath: target.path) {
+                                        activeSheet = .share(target)
+                                    } else {
+                                        loadPersistedHistory()
+                                    }
+                                } label: {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(mergeAccent)
+                                        .padding(7)
+                                        .background(mergeAccent.opacity(0.14))
+                                        .clipShape(Circle())
                                 }
-                            } label: {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(mergeAccent)
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(language.text("merge.history.share_action"))
+                            } else {
+                                Image(systemName: "shield.lefthalf.filled")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(Color.orange)
                                     .padding(7)
-                                    .background(mergeAccent.opacity(0.14))
+                                    .background(Color.orange.opacity(0.14))
                                     .clipShape(Circle())
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(language.text("merge.history.share_action"))
                         }
                     }
                     .padding(12)
@@ -809,9 +859,11 @@ struct MergeFileView: View {
     private func removeMod(_ mod: AovModSummary) {
         selectedMods.removeAll { $0.id == mod.id }
         modContentHashes.removeValue(forKey: mod.url)
+        protectedModURLs.remove(mod.url)
         inputPasswordsByURL.removeValue(forKey: mod.url)
         Self.cleanupStagedDirectoryIfNeeded(for: mod.url)
         mergeResult = nil
+        mergeResultIsProtected = false
         if let first = selectedMods.first {
             outputFormat = first.sourceFormat
         } else {
@@ -824,10 +876,12 @@ struct MergeFileView: View {
         let removed = selectedMods
         selectedMods.removeAll()
         modContentHashes.removeAll()
+        protectedModURLs.removeAll()
         inputPasswordsByURL.removeAll()
         outputPasswordText = ""
         outputFormat = .zip
         mergeResult = nil
+        mergeResultIsProtected = false
         for mod in removed {
             Self.cleanupStagedDirectoryIfNeeded(for: mod.url)
         }
@@ -894,13 +948,16 @@ struct MergeFileView: View {
     private func consumePendingMergeModsIfNeeded() {
         let pending = navCoordinator.pendingMergeModURLs
         guard !pending.isEmpty else { return }
+        let pendingProtected = navCoordinator.pendingMergeProtectedURLs
         navCoordinator.pendingMergeModURLs = []
-        handlePickedModURLs(pending)
+        navCoordinator.pendingMergeProtectedURLs = []
+        handlePickedModURLs(pending, protectedInputURLs: pendingProtected)
     }
 
-    private func handlePickedModURLs(_ urls: [URL]) {
+    private func handlePickedModURLs(_ urls: [URL], protectedInputURLs: Set<URL> = []) {
         guard !urls.isEmpty else { return }
         let activeLanguage = language
+        let protectedPathSet = Set(protectedInputURLs.map { $0.standardizedFileURL.path })
         let scopedEntries: [ScopedPickedURL] = urls.map { url in
             ScopedPickedURL(url: url, hasAccess: url.startAccessingSecurityScopedResource())
         }
@@ -911,6 +968,7 @@ struct MergeFileView: View {
             struct PickedItem: Sendable {
                 let summary: AovModSummary
                 let sha256: String?
+                let isProtected: Bool
             }
 
             var newlyInspected: [PickedItem] = []
@@ -922,6 +980,8 @@ struct MergeFileView: View {
                 defer {
                     if hasSecurity { url.stopAccessingSecurityScopedResource() }
                 }
+                let srcIsProtected = protectedPathSet.contains(url.standardizedFileURL.path)
+                    || ModStoreCache.shared.isProtectedFile(at: url)
 
                 await MainActor.run {
                     self.importProgressText = "\(entryIndex + 1)/\(totalPicked) · \(url.lastPathComponent)"
@@ -968,7 +1028,8 @@ struct MergeFileView: View {
                         }
                         let summary = try AovModMergerEngine.shared.inspectModArchive(at: resolvedURL)
                         let hash = Self.sha256Hex(forFileAt: resolvedURL)
-                        newlyInspected.append(PickedItem(summary: summary, sha256: hash))
+                        let finalProtected = srcIsProtected || ModStoreCache.shared.isProtectedFile(at: resolvedURL)
+                        newlyInspected.append(PickedItem(summary: summary, sha256: hash, isProtected: finalProtected))
                     } catch {
                         rejectedDetails.append("• \(error.localizedDescription)")
                         try? fm.removeItem(at: importDir)
@@ -1008,6 +1069,9 @@ struct MergeFileView: View {
                             expectedBatchFormat = item.summary.sourceFormat
                         }
                         self.selectedMods.append(item.summary)
+                        if item.isProtected {
+                            self.protectedModURLs.insert(item.summary.url)
+                        }
                         if let h = item.sha256 {
                             self.modContentHashes[item.summary.url] = h
                             addedHashes.insert(h)
@@ -1040,11 +1104,15 @@ struct MergeFileView: View {
         let capturedPasswords = inputPasswordsByURL
         let trimmedOutPwd = outputPasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
         let outPwd = (selectedFormat == .toto && !trimmedOutPwd.isEmpty) ? trimmedOutPwd : nil
+        let batchHasProtectedInput = selectedMods.contains {
+            protectedModURLs.contains($0.url) || ModStoreCache.shared.isProtectedURL($0.url)
+        }
 
         let activeLanguage = language
         loadPersistedHistory()
         isMerging = true
         mergeResult = nil
+        mergeResultIsProtected = false
         progressStatus = activeLanguage.text("merge.progress.initializing")
         progressValue = 0.02
 
@@ -1055,7 +1123,7 @@ struct MergeFileView: View {
                     featureTitle: activeLanguage.text("catalog.aov.hero.merge"),
                     accentColor: mergeAccent
                 )
-                let res = try await AovModMergerEngine.shared.mergeModArchives(
+                let rawRes = try await AovModMergerEngine.shared.mergeModArchives(
                     inputURLs: urls,
                     outputFormat: selectedFormat,
                     totoAuthor: "Totorox",
@@ -1068,11 +1136,27 @@ struct MergeFileView: View {
                         self.progressValue = pct
                     }
                 }
+                let finalResult: AovMergeResult
+                if batchHasProtectedInput,
+                   let protectedURL = try? ModStoreCache.shared.moveMergedFileToProtectedVault(from: rawRes.outputZipURL) {
+                    finalResult = AovMergeResult(
+                        outputZipURL: protectedURL,
+                        outputFileSize: rawRes.outputFileSize,
+                        resourceVersion: rawRes.resourceVersion,
+                        mergedMods: rawRes.mergedMods,
+                        totalFilesWritten: rawRes.totalFilesWritten,
+                        smartMergedConflicts: rawRes.smartMergedConflicts,
+                        logs: rawRes.logs
+                    )
+                } else {
+                    finalResult = rawRes
+                }
                 await MainActor.run {
                     self.isMerging = false
-                    self.mergeResult = res
+                    self.mergeResult = finalResult
+                    self.mergeResultIsProtected = batchHasProtectedInput
                     TotoroxHaptics.success()
-                    let modNames = res.mergedMods.map {
+                    let modNames = finalResult.mergedMods.map {
                         URL(fileURLWithPath: $0.fileName).deletingPathExtension().lastPathComponent
                     }
                     let sourceSummary: String
@@ -1082,21 +1166,22 @@ struct MergeFileView: View {
                         let firstTwo = modNames.prefix(2).joined(separator: ", ")
                         sourceSummary = activeLanguage.text("merge.history.sources_more", firstTwo, modNames.count - 2)
                     }
-                    let sizeStr = ByteCountFormatter.string(fromByteCount: res.outputFileSize, countStyle: .file)
+                    let sizeStr = ByteCountFormatter.string(fromByteCount: finalResult.outputFileSize, countStyle: .file)
                     let item = MergeHistoryItem(
                         id: UUID(),
                         sourceSummary: sourceSummary,
-                        targetName: res.outputZipURL.lastPathComponent,
-                        targetPath: res.outputZipURL.path,
-                        resourceVersion: res.resourceVersion,
-                        totalFilesWritten: res.totalFilesWritten,
-                        smartMergedConflicts: res.smartMergedConflicts,
+                        targetName: finalResult.outputZipURL.lastPathComponent,
+                        targetPath: finalResult.outputZipURL.path,
+                        resourceVersion: finalResult.resourceVersion,
+                        totalFilesWritten: finalResult.totalFilesWritten,
+                        smartMergedConflicts: finalResult.smartMergedConflicts,
                         fileSizeText: sizeStr,
-                        timestamp: Date()
+                        timestamp: Date(),
+                        isProtected: batchHasProtectedInput
                     )
                     self.mergeHistory.insert(item, at: 0)
                     if self.mergeHistory.count > Self.maximumRetainedMerges {
-                        let activeResultPath = res.outputZipURL.standardizedFileURL.path
+                        let activeResultPath = finalResult.outputZipURL.standardizedFileURL.path
                         let overflow = self.mergeHistory.suffix(from: Self.maximumRetainedMerges)
                         for old in overflow {
                             let oldPath = URL(fileURLWithPath: old.targetPath).standardizedFileURL.path
@@ -1163,14 +1248,19 @@ struct MergeFileView: View {
 
     private func pruneOrphanedMergedFiles() {
         let fm = FileManager.default
-        let mergedDir = fm.temporaryDirectory.appendingPathComponent("TotoroxMergedMods", isDirectory: true)
+        let dirs = [
+            fm.temporaryDirectory.appendingPathComponent("TotoroxMergedMods", isDirectory: true),
+            ModStoreCache.shared.protectedMergedDirectory
+        ]
         var retained = Set(mergeHistory.map { URL(fileURLWithPath: $0.targetPath).standardizedFileURL.path })
         if let current = mergeResult?.outputZipURL {
             retained.insert(current.standardizedFileURL.path)
         }
-        guard let entries = try? fm.contentsOfDirectory(at: mergedDir, includingPropertiesForKeys: nil) else { return }
-        for entry in entries where !retained.contains(entry.standardizedFileURL.path) {
-            try? fm.removeItem(at: entry)
+        for dir in dirs {
+            guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
+            for entry in entries where !retained.contains(entry.standardizedFileURL.path) {
+                try? fm.removeItem(at: entry)
+            }
         }
     }
 

@@ -9,9 +9,11 @@ final class AppNavigationCoordinator: ObservableObject {
     @Published var folderExplorerTargetURL: URL? = nil
     @Published var pendingOverwritePatchURL: URL? = nil
     @Published var pendingOverwritePatchIsTransient: Bool = false
+    @Published var pendingOverwritePatchIsProtected: Bool = false
     @Published var pendingOverwriteBundleID: String? = nil
     @Published var pendingOverwriteBundleCandidates: [String] = []
     @Published var pendingMergeModURLs: [URL] = []
+    @Published var pendingMergeProtectedURLs: Set<URL> = []
     @Published var isModStoreModalPresented: Bool = false
 
     init() {}
@@ -24,10 +26,12 @@ final class AppNavigationCoordinator: ObservableObject {
     func navigateToOverwrite(
         patchURL: URL,
         bundleID: String = "com.garena.game.kgvn",
-        deletePatchAfterUse: Bool = false
+        deletePatchAfterUse: Bool = false,
+        isProtected: Bool = false
     ) {
         self.pendingOverwritePatchURL = patchURL
         self.pendingOverwritePatchIsTransient = deletePatchAfterUse
+        self.pendingOverwritePatchIsProtected = isProtected || ModStoreCache.shared.isProtectedURL(patchURL)
         self.pendingOverwriteBundleID = bundleID
         self.selectedTab = .overwrite
     }
@@ -42,7 +46,8 @@ final class AppNavigationCoordinator: ObservableObject {
         self.selectedTab = .catalog
     }
 
-    func navigateToMerge(modURLs: [URL]) {
+    func navigateToMerge(modURLs: [URL], protectedURLs: Set<URL> = []) {
+        self.pendingMergeProtectedURLs = protectedURLs
         self.pendingMergeModURLs = modURLs
         self.catalogRoute = .aovMerge
         self.selectedTab = .catalog

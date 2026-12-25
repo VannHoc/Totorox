@@ -116,6 +116,20 @@ private enum ModStoreDownloadEntry: Identifiable, Hashable {
         }
     }
 
+    var isProtectedNoExport: Bool {
+        switch self {
+        case .catalog(let item): return item.isProtectedNoExport
+        case .custom: return false
+        }
+    }
+
+    var isPermanentPurchase: Bool {
+        switch self {
+        case .catalog(let item): return item.isPermanentPurchase
+        case .custom: return false
+        }
+    }
+
     var purchasedAt: Int {
         switch self {
         case .catalog(let item): return item.purchasedAt ?? 0
@@ -139,6 +153,7 @@ private struct DownloadedCatalogMod: Identifiable {
     let errorMessage: String?
     let retryEntries: [ModStoreDownloadEntry]
     let retryDestination: ModDestinationAction
+    let isProtectedNoExport: Bool
 }
 
 private struct PendingModPurchase: Identifiable {
@@ -238,8 +253,10 @@ struct ModStoreView: View {
     @State private var errorMessage: String? = nil
     @State private var alertMessage: String? = nil
     @State private var activeShareItem: ModShareItem? = nil
+    @State private var selectedDetailMod: ModCatalogItem? = nil
     @State private var downloadedMod: DownloadedCatalogMod? = nil
     @State private var pendingDownloadedFileURL: URL? = nil
+    @State private var pendingDownloadedIsProtected: Bool = false
     @State private var overwriteDownloadedFile = false
 
     // Download Progress State
@@ -414,6 +431,13 @@ struct ModStoreView: View {
         isDownloading || (!isAOVCatalog && !selectedIDs.isEmpty)
     }
 
+    private var supportsCartOrPurchasesInSection: Bool {
+        isAOVCatalog
+            || !purchasedMods.isEmpty
+            || !cartMods.isEmpty
+            || mods.contains(where: { $0.resolvedPriceVnd > 0 || $0.isProtectedNoExport })
+    }
+
     var body: some View {
         GeometryReader { proxy in
             catalogContent(width: proxy.size.width)
@@ -445,12 +469,52 @@ struct ModStoreView: View {
             refreshCachedState()
         }
         .onChange(of: showCartSheet) { _ in syncModalEffectsPause() }
+        .onChange(of: selectedDetailMod != nil) { _ in syncModalEffectsPause() }
         .onChange(of: activeCustomOverrideSkin != nil) { _ in syncModalEffectsPause() }
         .onChange(of: pendingPurchase != nil) { _ in syncModalEffectsPause() }
         .onChange(of: downloadedMod != nil) { _ in syncModalEffectsPause() }
         .onChange(of: activeShareItem != nil) { _ in syncModalEffectsPause() }
         .onDisappear {
             AppNavigationCoordinator.shared.isModStoreModalPresented = false
+        }
+        .sheet(item: $selectedDetailMod) { detailItem in
+            let latestItem = mods.first(where: { $0.id == detailItem.id }) ?? detailItem
+            ModDetailSheet(
+                item: latestItem,
+                palette: config.palette,
+                isDark: isDarkMode,
+                isInCart: cartIDs.contains(latestItem.id),
+                isCached: cachedIDs.contains(latestItem.id),
+                isBusy: isDownloading || isPurchasing,
+                onToggleCart: {
+                    toggleCartItem(latestItem)
+                },
+                onBuyNow: {
+                    selectedDetailMod = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        handlePrimaryModAction(latestItem)
+                    }
+                },
+                onOverwrite: {
+                    selectedDetailMod = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        executeBatch(items: [latestItem], destination: .overwrite)
+                    }
+                },
+                onMerge: {
+                    selectedDetailMod = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        executeBatch(items: [latestItem], destination: .merge)
+                    }
+                },
+                onShare: {
+                    selectedDetailMod = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                        executeBatch(items: [latestItem], destination: .share)
+                    }
+                }
+            )
+            .preferredColorScheme(themeManager.mode.colorScheme)
         }
         .sheet(item: $activeShareItem, onDismiss: cleanupActiveShareFile) { item in
             ActivityViewControllerWrapper(activityItems: item.urls)
@@ -949,6 +1013,74 @@ struct ModStoreView: View {
                 if let tier = license.membershipTier {
                     aovMembershipTierBanner(tier)
                 }
+            } else if supportsCartOrPurchasesInSection {
+                HStack(spacing: 8) {
+                    if mods.contains(where: \.isProtectedNoExport) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "shield.lefthalf.filled")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(language.text("modstore.badge.protected"))
+                                .font(.system(size: 11.5, weight: .bold))
+                        }
+                        .foregroundStyle(Color.orange)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.orange.opacity(0.14), in: Capsule())
+                    }
+
+                    Spacer(minLength: 0)
+
+                    let totalCartCount = cartMods.count
+                    let hasCartItems = totalCartCount > 0
+                    let totalOwnedCount = purchasedMods.count
+                    let badgeCount = hasCartItems ? totalCartCount : totalOwnedCount
+                    Button {
+                        cartSheetInitialTab = (!hasCartItems && totalOwnedCount > 0) ? 1 : 0
+                        showCartSheet = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "cart.fill")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
+                            Text(language.text("modstore.cart.button"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            if badgeCount > 0 {
+                                Text(verbatim: "\(badgeCount)")
+                                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                    .foregroundColor(hasCartItems ? accentColor : .white)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .padding(.horizontal, 6)
+                                    .frame(minWidth: 19, minHeight: 19)
+                                    .background(
+                                        Capsule()
+                                            .fill(hasCartItems ? Color.white : accentColor)
+                                    )
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background {
+                            if hasCartItems {
+                                config.palette.primaryButtonGradient
+                            } else {
+                                config.palette.glassCardFill(isDark: isDarkMode)
+                            }
+                        }
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    hasCartItems ? Color.white.opacity(0.26) : config.palette.glassCardBorder(isDark: isDarkMode),
+                                    lineWidth: 0.85
+                                )
+                        )
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             if config.showCategoryFilterPills && !isAOVCatalog {
@@ -1088,6 +1220,9 @@ struct ModStoreView: View {
                             onToggleSelect: {
                                 toggleSelection(item.id)
                             },
+                            onOpenDetail: {
+                                selectedDetailMod = item
+                            },
                             onToggleCart: {
                                 toggleCartItem(item)
                             },
@@ -1095,13 +1230,26 @@ struct ModStoreView: View {
                                 handlePrimaryModAction(item)
                             },
                             onQuickOverwrite: {
-                                executeBatch(items: [item], destination: .overwrite)
+                                if !item.isPurchasedActive && item.resolvedPriceVnd > 0 {
+                                    handlePrimaryModAction(item)
+                                } else {
+                                    executeBatch(items: [item], destination: .overwrite)
+                                }
                             },
                             onQuickMerge: {
-                                executeBatch(items: [item], destination: .merge)
+                                if !item.isPurchasedActive && item.resolvedPriceVnd > 0 {
+                                    handlePrimaryModAction(item)
+                                } else {
+                                    executeBatch(items: [item], destination: .merge)
+                                }
                             },
                             onQuickShare: {
-                                executeBatch(items: [item], destination: .share)
+                                guard !item.isProtectedNoExport else { return }
+                                if !item.isPurchasedActive && item.resolvedPriceVnd > 0 {
+                                    handlePrimaryModAction(item)
+                                } else {
+                                    executeBatch(items: [item], destination: .share)
+                                }
                             },
                             onDeleteCached: {
                                 ModStoreCache.shared.removeCachedFile(for: item.id)
@@ -1307,6 +1455,9 @@ struct ModStoreView: View {
                 let selectedItems = selectedModsList
                 let count = selectedItems.count
                 let newCost = uncachedSelectedCount
+                let hasProtected = selectedItems.contains(where: \.isProtectedNoExport)
+                let unpaidItems = selectedItems.filter { !$0.isPurchasedActive && $0.resolvedPriceVnd > 0 }
+                let unpaidTotalVnd = unpaidItems.reduce(0) { $0 + $1.resolvedPriceVnd }
 
                 HStack(spacing: 8) {
                     Text(language.text("modstore.selected_summary", count))
@@ -1317,13 +1468,23 @@ struct ModStoreView: View {
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(cardTextSecondary)
 
-                    Text(
-                        newCost == 0
-                            ? language.text("modstore.quota_cached_free")
-                            : language.text("modstore.quota_cost_count", newCost)
-                    )
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(accentColor)
+                    if !unpaidItems.isEmpty {
+                        Text(TotoroxCurrency.formatVND(unpaidTotalVnd))
+                            .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(accentColor)
+                    } else if hasProtected {
+                        Text(language.text("modstore.badge.protected"))
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(Color.orange)
+                    } else {
+                        Text(
+                            newCost == 0
+                                ? language.text("modstore.quota_cached_free")
+                                : language.text("modstore.quota_cost_count", newCost)
+                        )
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(accentColor)
+                    }
 
                     Spacer()
 
@@ -1335,22 +1496,15 @@ struct ModStoreView: View {
                     .buttonStyle(.plain)
                 }
 
-                if count == 1, let single = selectedItems.first {
-                    let isAlreadyCached = cachedIDs.contains(single.id)
+                if !unpaidItems.isEmpty {
                     Button {
-                        executeBatch(items: [single], destination: .share)
+                        initiateBatchPurchase(items: unpaidItems)
                     } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "arrow.down.doc.fill")
+                            Image(systemName: "bag.fill")
                                 .font(.system(size: 14, weight: .bold))
-                            Text(
-                                language.text(
-                                    isAlreadyCached
-                                        ? "modstore.action.cached_save"
-                                        : "modstore.action.download_save"
-                                )
-                            )
-                            .font(.system(size: 14.5, weight: .bold))
+                            Text(language.text("modstore.cart.checkout_fmt", Int64(unpaidItems.count), TotoroxCurrency.formatVND(unpaidTotalVnd)))
+                                .font(.system(size: 14.5, weight: .bold))
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -1360,29 +1514,30 @@ struct ModStoreView: View {
                         .shadow(color: accentColor.opacity(0.28), radius: 6, y: 3)
                     }
                     .buttonStyle(.plain)
-
-                    HStack(spacing: 8) {
+                } else if count == 1, let single = selectedItems.first {
+                    let isAlreadyCached = cachedIDs.contains(single.id)
+                    if single.isProtectedNoExport {
                         Button {
                             executeBatch(items: [single], destination: .overwrite)
                         } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 Image(systemName: "bolt.fill")
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(.system(size: 14, weight: .bold))
                                 Text(
                                     language.text(
                                         isAlreadyCached
                                             ? "modstore.action.cached_overwrite"
-                                            : "modstore.action.overwrite_short"
+                                            : "modstore.action.download_overwrite"
                                     )
                                 )
-                                .font(.system(size: 12.5, weight: .bold))
-                                .lineLimit(1)
+                                .font(.system(size: 14.5, weight: .bold))
                             }
-                            .foregroundStyle(accentColor)
+                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                            .background(accentColor.opacity(0.13))
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .frame(height: 46)
+                            .background(config.palette.primaryButtonGradient)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: accentColor.opacity(0.28), radius: 6, y: 3)
                         }
                         .buttonStyle(.plain)
 
@@ -1403,27 +1558,97 @@ struct ModStoreView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                    } else {
+                        Button {
+                            executeBatch(items: [single], destination: .share)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.down.doc.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                Text(
+                                    language.text(
+                                        isAlreadyCached
+                                            ? "modstore.action.cached_save"
+                                            : "modstore.action.download_save"
+                                    )
+                                )
+                                .font(.system(size: 14.5, weight: .bold))
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(config.palette.primaryButtonGradient)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: accentColor.opacity(0.28), radius: 6, y: 3)
+                        }
+                        .buttonStyle(.plain)
+
+                        HStack(spacing: 8) {
+                            Button {
+                                executeBatch(items: [single], destination: .overwrite)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "bolt.fill")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(
+                                        language.text(
+                                            isAlreadyCached
+                                                ? "modstore.action.cached_overwrite"
+                                                : "modstore.action.overwrite_short"
+                                        )
+                                    )
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .lineLimit(1)
+                                }
+                                .foregroundStyle(accentColor)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .background(accentColor.opacity(0.13))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                executeBatch(items: [single], destination: .merge)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "square.stack.3d.up.fill")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(language.text("modstore.action.send_to_merge_short"))
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(cardTextPrimary)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .background(cardInnerSurface)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 } else if count >= 2 {
                     let hasToto = selectedItems.contains(where: \.isTotoPackage)
                     let hasZip = selectedItems.contains(where: { !$0.isTotoPackage })
-                    Button {
-                        executeBatch(items: selectedItems, destination: .share)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.down.doc.fill")
-                                .font(.system(size: 14, weight: .bold))
-                            Text(language.text("modstore.action.download_n_files", Int64(count)))
-                                .font(.system(size: 14.5, weight: .bold))
+                    if !hasProtected {
+                        Button {
+                            executeBatch(items: selectedItems, destination: .share)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "arrow.down.doc.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                Text(language.text("modstore.action.download_n_files", Int64(count)))
+                                    .font(.system(size: 14.5, weight: .bold))
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(config.palette.primaryButtonGradient)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: accentColor.opacity(0.28), radius: 6, y: 3)
                         }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(config.palette.primaryButtonGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .shadow(color: accentColor.opacity(0.28), radius: 6, y: 3)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
 
                     if !(hasToto && hasZip) {
                         Button {
@@ -1432,15 +1657,21 @@ struct ModStoreView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "square.stack.3d.up.fill")
                                     .font(.system(size: 12.5, weight: .semibold))
-                                Text(language.text("modstore.action.merge_and_download", Int64(count)))
-                                    .font(.system(size: 12.5, weight: .bold))
+                                Text(language.text("modstore.action.download_merge", Int64(count)))
+                                    .font(.system(size: 13.5, weight: .bold))
                                     .lineLimit(1)
                             }
-                            .foregroundStyle(accentColor)
+                            .foregroundStyle(hasProtected ? Color.white : accentColor)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                            .background(accentColor.opacity(0.13))
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .frame(height: hasProtected ? 46 : 38)
+                            .background {
+                                if hasProtected {
+                                    config.palette.primaryButtonGradient
+                                } else {
+                                    accentColor.opacity(0.13)
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: hasProtected ? 12 : 10, style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }
@@ -1475,6 +1706,7 @@ struct ModStoreView: View {
 
     private func syncModalEffectsPause() {
         let hasModal = showCartSheet
+            || selectedDetailMod != nil
             || activeCustomOverrideSkin != nil
             || pendingPurchase != nil
             || downloadedMod != nil
@@ -1528,16 +1760,17 @@ struct ModStoreView: View {
             hwid: license.deviceIdentifier
         )
 
+        async let purchasedFetch = APIService.shared.fetchPurchasedMods(
+            category: config.serverCategoryQuery,
+            token: license.authToken,
+            hwid: license.deviceIdentifier
+        )
+
         var heroesResult: Result<[AOVHeroCatalogItem], APIServiceError>? = nil
-        var purchasedResult: Result<[ModCatalogItem], APIServiceError>? = nil
         var customCatalogResult: Result<APIService.CustomSkinsCatalogResponse, APIServiceError>? = nil
         var customPurchasedResult: Result<[APIService.CustomSkinPurchaseItem], APIServiceError>? = nil
         if isAOVCatalog {
             async let heroesFetch = APIService.shared.fetchAOVHeroes(
-                token: license.authToken,
-                hwid: license.deviceIdentifier
-            )
-            async let purchasedFetch = APIService.shared.fetchPurchasedMods(
                 token: license.authToken,
                 hwid: license.deviceIdentifier
             )
@@ -1550,10 +1783,10 @@ struct ModStoreView: View {
                 hwid: license.deviceIdentifier
             )
             heroesResult = await heroesFetch
-            purchasedResult = await purchasedFetch
             customCatalogResult = await customCatalogFetch
             customPurchasedResult = await customPurchasedFetch
         }
+        let purchasedResult: Result<[ModCatalogItem], APIServiceError>? = await purchasedFetch
         let result = await catalogTask
 
         if silent {
@@ -1604,7 +1837,7 @@ struct ModStoreView: View {
             customPurchases = customOwned
         }
 
-        if isAOVCatalog, let purchasedResult, case .success(let owned) = purchasedResult {
+        if let purchasedResult, case .success(let owned) = purchasedResult {
             purchasedMods = owned
             let ownedSet = Set(owned.map(\.id))
             cartIDs.removeAll { ownedSet.contains($0) }
@@ -1763,16 +1996,12 @@ struct ModStoreView: View {
     }
 
     private func handlePrimaryModAction(_ item: ModCatalogItem) {
-        guard isAOVCatalog else {
-            executeBatch(items: [item], destination: .download)
-            return
-        }
         if item.isTierLocked {
             presentTierLockedAlert(for: item)
             return
         }
         if item.isPurchasedActive || item.resolvedPriceVnd <= 0 {
-            executeBatch(items: [item], destination: .download)
+            executeBatch(items: [item], destination: item.isProtectedNoExport ? .overwrite : .download)
         } else {
             let need = item.resolvedPriceVnd
             if license.balanceVnd < need {
@@ -1893,7 +2122,11 @@ struct ModStoreView: View {
                         message: customFailureMsg
                     )
                 } else if autoDownload, customItems.isEmpty, let single = items.first {
-                    self.executeBatch(items: [single], destination: .download)
+                    let latest = self.mods.first(where: { $0.id == single.id }) ?? single
+                    self.executeBatch(
+                        items: [latest],
+                        destination: latest.isProtectedNoExport ? .overwrite : .download
+                    )
                 } else {
                     self.cartSheetInitialTab = 1
                     self.showCartSheet = true
@@ -1952,20 +2185,29 @@ struct ModStoreView: View {
 
     private func refreshPurchasedOnly() async {
         async let modsFetch = APIService.shared.fetchPurchasedMods(
+            category: config.serverCategoryQuery,
             token: license.authToken,
             hwid: license.deviceIdentifier
         )
-        async let customFetch = APIService.shared.fetchCustomSkinPurchases(
-            token: license.authToken,
-            hwid: license.deviceIdentifier
-        )
-        let (res, customRes) = await (modsFetch, customFetch)
-        await MainActor.run {
-            if case .success(let owned) = res {
-                self.purchasedMods = owned
+        let res = await modsFetch
+        if isAOVCatalog {
+            let customRes = await APIService.shared.fetchCustomSkinPurchases(
+                token: license.authToken,
+                hwid: license.deviceIdentifier
+            )
+            await MainActor.run {
+                if case .success(let owned) = res {
+                    self.purchasedMods = owned
+                }
+                if case .success(let customOwned) = customRes {
+                    self.customPurchases = customOwned
+                }
             }
-            if case .success(let customOwned) = customRes {
-                self.customPurchases = customOwned
+        } else {
+            await MainActor.run {
+                if case .success(let owned) = res {
+                    self.purchasedMods = owned
+                }
             }
         }
     }
@@ -2002,6 +2244,10 @@ struct ModStoreView: View {
 
     private func executeBatch(entries: [ModStoreDownloadEntry], destination: ModDestinationAction) {
         guard !entries.isEmpty, !isDownloading else { return }
+        let anyProtected = entries.contains(where: \.isProtectedNoExport)
+        if destination == .share && anyProtected {
+            return
+        }
         let hasToto = entries.contains(where: \.isTotoPackage)
         let hasZip = entries.contains(where: { !$0.isTotoPackage })
         if destination == .merge, hasToto, hasZip {
@@ -2022,6 +2268,7 @@ struct ModStoreView: View {
 
         let task = Task {
             var resolvedURLs: [URL] = []
+            var protectedURLs = Set<URL>()
             var didConsumeRemoteQuota = false
             var preserveAOVStagedFiles = false
             defer {
@@ -2035,6 +2282,9 @@ struct ModStoreView: View {
 
                 if case .catalog(let item) = entry, !isAOVCatalog, let localURL = ModStoreCache.shared.cachedFileURL(for: item) {
                     resolvedURLs.append(localURL)
+                    if item.isProtectedNoExport {
+                        protectedURLs.insert(localURL)
+                    }
                     await MainActor.run {
                         self.downloadFraction = Double(index + 1) / Double(entries.count)
                     }
@@ -2057,8 +2307,16 @@ struct ModStoreView: View {
                 let totalCount = entries.count
                 let itemIndex = index
 
+                let skipGate: Bool = {
+                    if isAOVCatalog { return true }
+                    if case .catalog(let item) = entry {
+                        return item.isPurchasedActive || item.resolvedPriceVnd > 0
+                    }
+                    return true
+                }()
+
                 let verifiedGateID: String?
-                if isAOVCatalog {
+                if skipGate {
                     verifiedGateID = nil
                 } else {
                     do {
@@ -2140,6 +2398,10 @@ struct ModStoreView: View {
                             didConsumeRemoteQuota = true
                             do {
                                 try ModStoreCache.shared.validateDownloadedFile(at: stagedURL, for: item)
+                                if item.isProtectedNoExport {
+                                    ModStoreCache.shared.registerProtectedSHA256(item.sha256)
+                                    protectedURLs.insert(stagedURL)
+                                }
                                 resolvedURLs.append(stagedURL)
                             } catch {
                                 try? FileManager.default.removeItem(at: stagedURL)
@@ -2164,6 +2426,9 @@ struct ModStoreView: View {
                             do {
                                 let cachedURL = try ModStoreCache.shared.storeDownloadedFile(from: stagedURL, for: item)
                                 resolvedURLs.append(cachedURL)
+                                if item.isProtectedNoExport {
+                                    protectedURLs.insert(cachedURL)
+                                }
                                 didConsumeRemoteQuota = true
                                 await MainActor.run {
                                     if let idx = self.mods.firstIndex(where: { $0.id == item.id }) {
@@ -2245,6 +2510,7 @@ struct ModStoreView: View {
                 case .download:
                     if let first = resolvedURLs.first {
                         self.pendingDownloadedFileURL = first
+                        self.pendingDownloadedIsProtected = anyProtected
                         self.overwriteDownloadedFile = false
                         self.downloadedMod = DownloadedCatalogMod(
                             url: first,
@@ -2252,7 +2518,8 @@ struct ModStoreView: View {
                             isSuccess: true,
                             errorMessage: nil,
                             retryEntries: entries,
-                            retryDestination: destination
+                            retryDestination: destination,
+                            isProtectedNoExport: anyProtected
                         )
                     }
                 case .overwrite:
@@ -2260,13 +2527,17 @@ struct ModStoreView: View {
                         AppNavigationCoordinator.shared.navigateToOverwrite(
                             patchURL: first,
                             bundleID: self.config.targetBundleID,
-                            deletePatchAfterUse: self.isAOVCatalog
+                            deletePatchAfterUse: self.isAOVCatalog,
+                            isProtected: anyProtected
                         )
                     }
                 case .merge:
-                    AppNavigationCoordinator.shared.navigateToMerge(modURLs: resolvedURLs)
+                    AppNavigationCoordinator.shared.navigateToMerge(
+                        modURLs: resolvedURLs,
+                        protectedURLs: protectedURLs
+                    )
                 case .share:
-                    if !resolvedURLs.isEmpty {
+                    if !anyProtected, !resolvedURLs.isEmpty {
                         self.activeShareItem = ModShareItem(urls: resolvedURLs)
                     }
                 }
@@ -2297,6 +2568,7 @@ struct ModStoreView: View {
         message: String
     ) {
         pendingDownloadedFileURL = nil
+        pendingDownloadedIsProtected = false
         overwriteDownloadedFile = false
         downloadedMod = DownloadedCatalogMod(
             url: nil,
@@ -2304,7 +2576,8 @@ struct ModStoreView: View {
             isSuccess: false,
             errorMessage: message,
             retryEntries: entries,
-            retryDestination: destination
+            retryDestination: destination,
+            isProtectedNoExport: entries.contains(where: \.isProtectedNoExport)
         )
     }
 
@@ -2318,14 +2591,17 @@ struct ModStoreView: View {
     @MainActor
     private func finishDownloadedFile() {
         guard let url = pendingDownloadedFileURL else { return }
+        let isProtected = pendingDownloadedIsProtected
         pendingDownloadedFileURL = nil
+        pendingDownloadedIsProtected = false
         if overwriteDownloadedFile {
             AppNavigationCoordinator.shared.navigateToOverwrite(
                 patchURL: url,
                 bundleID: config.targetBundleID,
-                deletePatchAfterUse: true
+                deletePatchAfterUse: isAOVCatalog,
+                isProtected: isProtected
             )
-        } else {
+        } else if isAOVCatalog {
             try? FileManager.default.removeItem(at: url)
         }
         overwriteDownloadedFile = false
@@ -2338,13 +2614,23 @@ private struct ModPurchaseConfirmDialogCard: View {
     let onCancel: () -> Void
     @Environment(\.appLanguage) private var language
 
+    private var storageNoticeText: String {
+        let daySet = Set(request.items.map(\.resolvedStorageDays))
+        if request.customItems.isEmpty, daySet.count == 1, let days = daySet.first, days != 3 {
+            return days == 0
+                ? language.text("modstore.detail.storage_permanent")
+                : language.text("modstore.detail.storage_days_fmt", Int64(days))
+        }
+        return language.text("modstore.purchase.storage_notice")
+    }
+
     var body: some View {
         let total = request.totalPriceVnd
         TotoroxDialogCard(
             icon: "bag.fill",
             tone: .mint,
             title: language.text("modstore.purchase.confirm_title"),
-            message: language.text("modstore.purchase.storage_notice"),
+            message: storageNoticeText,
             highlightText: language.text(
                 "modstore.purchase.total_summary_fmt",
                 Int64(request.totalCount),
@@ -2478,13 +2764,13 @@ private struct CatalogDownloadResultCard: View {
     @ViewBuilder
     private var actionRow: some View {
         if item.isSuccess {
-            ViewThatFits(in: .horizontal) {
+            if item.isProtectedNoExport {
                 HStack(spacing: 10) {
                     secondaryPill(
-                        title: language.text("modstore.action.save_share"),
-                        icon: "square.and.arrow.up",
+                        title: language.text("common.close"),
+                        icon: nil,
                         fixedLabel: true,
-                        action: onShare
+                        action: onClose
                     )
                     primaryPill(
                         title: language.text("modstore.action.overwrite_short"),
@@ -2493,20 +2779,37 @@ private struct CatalogDownloadResultCard: View {
                         action: onOverwrite
                     )
                 }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        secondaryPill(
+                            title: language.text("modstore.action.save_share"),
+                            icon: "square.and.arrow.up",
+                            fixedLabel: true,
+                            action: onShare
+                        )
+                        primaryPill(
+                            title: language.text("modstore.action.overwrite_short"),
+                            icon: "bolt.fill",
+                            fixedLabel: true,
+                            action: onOverwrite
+                        )
+                    }
 
-                VStack(spacing: 10) {
-                    primaryPill(
-                        title: language.text("modstore.action.overwrite_short"),
-                        icon: "bolt.fill",
-                        fixedLabel: false,
-                        action: onOverwrite
-                    )
-                    secondaryPill(
-                        title: language.text("modstore.action.save_share"),
-                        icon: "square.and.arrow.up",
-                        fixedLabel: false,
-                        action: onShare
-                    )
+                    VStack(spacing: 10) {
+                        primaryPill(
+                            title: language.text("modstore.action.overwrite_short"),
+                            icon: "bolt.fill",
+                            fixedLabel: false,
+                            action: onOverwrite
+                        )
+                        secondaryPill(
+                            title: language.text("modstore.action.save_share"),
+                            icon: "square.and.arrow.up",
+                            fixedLabel: false,
+                            action: onShare
+                        )
+                    }
                 }
             }
         } else {
@@ -2667,6 +2970,7 @@ private struct ModStoreItemRow: View {
     let isInCart: Bool
     let isDisabled: Bool
     let onToggleSelect: () -> Void
+    let onOpenDetail: () -> Void
     let onToggleCart: () -> Void
     let onDownload: () -> Void
     let onQuickOverwrite: () -> Void
@@ -2855,16 +3159,66 @@ private struct ModStoreItemRow: View {
 
                 rowMetadataLine
 
-                if !isAOVCatalog && isCached {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(language.text("modstore.cached_badge"))
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                if !isAOVCatalog {
+                    HStack(spacing: 6) {
+                        if item.isPurchasedActive {
+                            HStack(spacing: 3) {
+                                Image(systemName: "checkmark.seal.fill")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                Text(language.text("modstore.purchased_badge"))
+                                    .font(.system(size: 10, weight: .bold))
+                            }
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(TotoroxTheme.mintAccent.opacity(0.14), in: Capsule())
+                        } else if item.resolvedPriceVnd > 0 {
+                            Text(TotoroxCurrency.formatVND(item.resolvedPriceVnd))
+                                .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(accentColor)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(accentColor.opacity(0.14), in: Capsule())
+                        }
+
+                        if item.isProtectedNoExport {
+                            HStack(spacing: 3) {
+                                Image(systemName: "shield.lefthalf.filled")
+                                    .font(.system(size: 9, weight: .bold))
+                                Text(language.text("modstore.badge.protected"))
+                                    .font(.system(size: 9.5, weight: .bold))
+                            }
+                            .foregroundStyle(Color.orange)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(Color.orange.opacity(0.14), in: Capsule())
+                        }
+
+                        if item.resolvedPreviewVideoURL != nil {
+                            HStack(spacing: 3) {
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                Text(language.text("modstore.badge.video"))
+                                    .font(.system(size: 9.5, weight: .bold))
+                            }
+                            .foregroundStyle(Color.red)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2.5)
+                            .background(Color.red.opacity(0.13), in: Capsule())
+                        }
                     }
-                    .foregroundStyle(accentColor)
+
+                    if isCached {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(language.text("modstore.cached_badge"))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(accentColor)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2896,6 +3250,17 @@ private struct ModStoreItemRow: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                         .fixedSize(horizontal: true, vertical: false)
+
+                    if item.isProtectedNoExport {
+                        Image(systemName: "shield.lefthalf.filled")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Color.orange)
+                    }
+                    if item.resolvedPreviewVideoURL != nil {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Color.red)
+                    }
 
                     Spacer(minLength: 0)
                 }
@@ -3014,9 +3379,19 @@ private struct ModStoreItemRow: View {
         Group {
             if isAOVCatalog {
                 aovSkinInformation
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if !isDisabled && (item.resolvedPreviewVideoURL != nil || !item.resolvedDescription.isEmpty || item.isProtectedNoExport) {
+                            TotoroxHaptics.lightTap()
+                            onOpenDetail()
+                        }
+                    }
             } else {
                 HStack(spacing: 12) {
-                    Button(action: onToggleSelect) {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        onOpenDetail()
+                    } label: {
                         rowInformation
                     }
                     .buttonStyle(.plain)
@@ -3043,21 +3418,40 @@ private struct ModStoreItemRow: View {
     }
 
     private var legacyActions: some View {
-        HStack(spacing: 6) {
+        let needsPurchase = !item.isPurchasedActive && item.resolvedPriceVnd > 0
+        return HStack(spacing: 6) {
             Menu {
-                Button(action: onQuickShare) {
-                    Label(
-                        language.text(item.isTotoPackage ? "modstore.action.save_share" : "modstore.action.share_zip"),
-                        systemImage: "square.and.arrow.up"
-                    )
+                Button(action: onOpenDetail) {
+                    Label(language.text("modstore.detail.title"), systemImage: "info.circle")
                 }
-                Button(action: onQuickOverwrite) {
-                    Label(
-                        language.text(isCached ? "modstore.action.cached_overwrite" : "modstore.action.download_overwrite"),
-                        systemImage: "bolt.fill"
-                    )
-                }
-                if !item.isTotoPackage {
+                if needsPurchase {
+                    Button(action: onDownload) {
+                        Label(
+                            language.text("modstore.detail.buy_now_fmt", TotoroxCurrency.formatVND(item.resolvedPriceVnd)),
+                            systemImage: "bag.fill"
+                        )
+                    }
+                    Button(action: onToggleCart) {
+                        Label(
+                            language.text(isInCart ? "modstore.detail.in_cart" : "modstore.detail.add_to_cart"),
+                            systemImage: isInCart ? "checkmark.circle.fill" : "cart.badge.plus"
+                        )
+                    }
+                } else {
+                    if !item.isProtectedNoExport {
+                        Button(action: onQuickShare) {
+                            Label(
+                                language.text(item.isTotoPackage ? "modstore.action.save_share" : "modstore.action.share_zip"),
+                                systemImage: "square.and.arrow.up"
+                            )
+                        }
+                    }
+                    Button(action: onQuickOverwrite) {
+                        Label(
+                            language.text(isCached ? "modstore.action.cached_overwrite" : "modstore.action.download_overwrite"),
+                            systemImage: "bolt.fill"
+                        )
+                    }
                     Button(action: onQuickMerge) {
                         Label(language.text("modstore.action.send_to_merge_one"), systemImage: "square.stack.3d.up.fill")
                     }
@@ -3945,7 +4339,15 @@ private struct AOVModCartSheet: View {
                                 .font(.system(size: 13))
                                 .foregroundStyle(Color.orange)
                                 .padding(.top, 1)
-                            Text(language.text("modstore.purchase.storage_notice"))
+                            Text({
+                                let daySet = Set((cartMods + purchasedMods).map(\.resolvedStorageDays))
+                                if customCartItems.isEmpty && customPurchases.isEmpty, daySet.count == 1, let days = daySet.first, days != 3 {
+                                    return days == 0
+                                        ? language.text("modstore.detail.storage_permanent")
+                                        : language.text("modstore.detail.storage_days_fmt", Int64(days))
+                                }
+                                return language.text("modstore.purchase.storage_notice")
+                            }())
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(TotoroxTheme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -4359,38 +4761,58 @@ private struct AOVModCartSheet: View {
 
             if !selectedPurchasedForMerge.isEmpty {
                 let selectedEntries = sortedEntries.filter { selectedPurchasedForMerge.contains($0.id) }
+                let hasProtectedSelection = selectedEntries.contains(where: \.isProtectedNoExport)
                 if !selectedEntries.isEmpty {
                     HStack(spacing: 8) {
-                        Button {
-                            onShareEntries(selectedEntries)
-                        } label: {
-                            Label(
-                                language.text("modstore.purchased.share_selected_fmt", Int64(selectedEntries.count)),
-                                systemImage: "square.and.arrow.up"
-                            )
-                            .font(.system(size: 13.5, weight: .bold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
-                            .foregroundStyle(selectedEntries.count >= 2 ? accentColor : .white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background {
-                                if selectedEntries.count >= 2 {
-                                    accentColor.opacity(0.13)
-                                } else {
-                                    palette.primaryButtonGradient
+                        if !hasProtectedSelection {
+                            Button {
+                                onShareEntries(selectedEntries)
+                            } label: {
+                                Label(
+                                    language.text("modstore.purchased.share_selected_fmt", Int64(selectedEntries.count)),
+                                    systemImage: "square.and.arrow.up"
+                                )
+                                .font(.system(size: 13.5, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .foregroundStyle(selectedEntries.count >= 2 ? accentColor : .white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background {
+                                    if selectedEntries.count >= 2 {
+                                        accentColor.opacity(0.13)
+                                    } else {
+                                        palette.primaryButtonGradient
+                                    }
                                 }
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .strokeBorder(
+                                            selectedEntries.count >= 2 ? accentColor.opacity(0.32) : Color.clear,
+                                            lineWidth: 1
+                                        )
+                                )
                             }
-                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                    .strokeBorder(
-                                        selectedEntries.count >= 2 ? accentColor.opacity(0.32) : Color.clear,
-                                        lineWidth: 1
-                                    )
-                            )
+                            .buttonStyle(.plain)
+                        } else if selectedEntries.count == 1, let onlyOne = selectedEntries.first {
+                            Button {
+                                onOverwriteEntry(onlyOne)
+                            } label: {
+                                Label(
+                                    language.text("modstore.action.overwrite_short"),
+                                    systemImage: "bolt.fill"
+                                )
+                                .font(.system(size: 13.5, weight: .bold))
+                                .lineLimit(1)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(palette.primaryButtonGradient)
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
 
                         if selectedEntries.count >= 2 {
                             Button {
@@ -4425,10 +4847,13 @@ private struct AOVModCartSheet: View {
             let modeText = cItem.overrideMode == "all"
                 ? language.text("modstore.custom.mode_all")
                 : (cItem.targetSummary.isEmpty ? language.text("modstore.custom.mode_pick") : cItem.targetSummary)
-            let expiry = remainingExpiryLabel(forRemaining: cItem.purchaseRemainingSeconds)
+            let expiry = remainingExpiryLabel(forRemaining: cItem.purchaseRemainingSeconds, isPermanent: false)
             return "\(modeText) · \(expiry)"
         case .catalog(let item):
-            let expiry = remainingExpiryLabel(forRemaining: item.purchaseRemainingSeconds)
+            let expiry = remainingExpiryLabel(
+                forRemaining: item.purchaseRemainingSeconds,
+                isPermanent: item.isPermanentPurchase
+            )
             if !item.heroName.isEmpty {
                 return "\(item.heroName) · \(expiry)"
             }
@@ -4438,35 +4863,66 @@ private struct AOVModCartSheet: View {
 
     private func purchasedActionButtons(for entry: ModStoreDownloadEntry) -> some View {
         HStack(spacing: 8) {
-            Button {
-                onDownloadEntry(entry)
-            } label: {
-                Label(language.text("modstore.action.download_short"), systemImage: "arrow.down.to.line")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 34)
-                    .background(palette.primaryButtonGradient)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            }
-            .buttonStyle(.plain)
+            if entry.isProtectedNoExport {
+                Button {
+                    onOverwriteEntry(entry)
+                } label: {
+                    Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background(palette.primaryButtonGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
 
-            Button {
-                onOverwriteEntry(entry)
-            } label: {
-                Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(accentColor)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 34)
-                    .background(accentColor.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                Button {
+                    onMergeEntries([entry])
+                } label: {
+                    Label(language.text("modstore.action.send_to_merge_short"), systemImage: "square.stack.3d.up.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(accentColor)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background(accentColor.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    onDownloadEntry(entry)
+                } label: {
+                    Label(language.text("modstore.action.download_short"), systemImage: "arrow.down.to.line")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background(palette.primaryButtonGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    onOverwriteEntry(entry)
+                } label: {
+                    Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(accentColor)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background(accentColor.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
 
-    private func remainingExpiryLabel(forRemaining rem: TimeInterval?) -> String {
+    private func remainingExpiryLabel(forRemaining rem: TimeInterval?, isPermanent: Bool) -> String {
+        if isPermanent {
+            return language.text("modstore.purchased.permanent")
+        }
         guard let rem, rem > 0 else {
             return language.text("modstore.purchased.expires_soon")
         }
@@ -4480,6 +4936,356 @@ private struct AOVModCartSheet: View {
             return language.text("modstore.purchased.expires_hours", Int64(hours))
         }
         return language.text("modstore.purchased.expires_soon")
+    }
+}
+
+// MARK: - Bảng Chi Tiết Gói Mod (Xem Video Review, Mua, Đè, Gộp, Chống Leak)
+
+private struct ModDetailSheet: View {
+    let item: ModCatalogItem
+    let palette: CatalogScreenPalette
+    let isDark: Bool
+    let isInCart: Bool
+    let isCached: Bool
+    let isBusy: Bool
+    let onToggleCart: () -> Void
+    let onBuyNow: () -> Void
+    let onOverwrite: () -> Void
+    let onMerge: () -> Void
+    let onShare: () -> Void
+
+    @Environment(\.appLanguage) private var language
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    private var accentColor: Color { palette.accent(isDark: isDark) }
+    private var needsPurchase: Bool { !item.isPurchasedActive && item.resolvedPriceVnd > 0 }
+
+    private var storageDurationText: String {
+        let days = item.resolvedStorageDays
+        if days == 0 {
+            return language.text("modstore.detail.storage_permanent")
+        }
+        return language.text("modstore.detail.storage_days_fmt", Int64(days))
+    }
+
+    var body: some View {
+        NavigationView {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Header Card: Icon + Title + Badges
+                    HStack(alignment: .top, spacing: 12) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(accentColor.opacity(0.15))
+                                .frame(width: 64, height: 64)
+                            if let iconURL = item.resolvedSkinIconURL {
+                                CachedRemoteImage(url: iconURL) {
+                                    Image(systemName: "shippingbox.fill")
+                                        .font(.system(size: 24, weight: .semibold))
+                                        .foregroundStyle(accentColor)
+                                }
+                                .frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            } else {
+                                Image(systemName: item.isProtectedNoExport ? "shield.lefthalf.filled" : "shippingbox.fill")
+                                    .font(.system(size: 24, weight: .semibold))
+                                    .foregroundStyle(accentColor)
+                            }
+                        }
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Color.white.opacity(isDark ? 0.22 : 0.7), lineWidth: 0.8)
+                        )
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(item.name)
+                                .font(.system(size: 16.5, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            HStack(spacing: 6) {
+                                Text("v\(item.displayVersion)")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(TotoroxTheme.searchBackground, in: Capsule())
+
+                                Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(TotoroxTheme.searchBackground, in: Capsule())
+                            }
+
+                            HStack(spacing: 6) {
+                                if item.isPurchasedActive {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "checkmark.seal.fill")
+                                            .font(.system(size: 10, weight: .bold))
+                                        Text(language.text("modstore.purchased_badge"))
+                                            .font(.system(size: 11, weight: .bold))
+                                    }
+                                    .foregroundStyle(TotoroxTheme.mintAccent)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .background(TotoroxTheme.mintAccent.opacity(0.15), in: Capsule())
+                                } else {
+                                    let price = item.resolvedPriceVnd
+                                    Text(price == 0 ? language.text("feature.unlock.free") : TotoroxCurrency.formatVND(price))
+                                        .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 3.5)
+                                        .background(palette.primaryButtonGradient, in: Capsule())
+                                }
+
+                                if item.isProtectedNoExport {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "shield.lefthalf.filled")
+                                            .font(.system(size: 10, weight: .bold))
+                                        Text(language.text("modstore.badge.protected"))
+                                            .font(.system(size: 11, weight: .bold))
+                                    }
+                                    .foregroundStyle(Color.orange)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .background(Color.orange.opacity(0.15), in: Capsule())
+                                }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14)
+                    .background(TotoroxTheme.cardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                    // Preview Video CTA Button (chuyển tiếp thẳng sang YouTube / TikTok / Safari)
+                    if let videoURL = item.resolvedPreviewVideoURL {
+                        Button {
+                            TotoroxHaptics.lightTap()
+                            openURL(videoURL)
+                        } label: {
+                            HStack(spacing: 10) {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color.white.opacity(0.22))
+                                        .frame(width: 34, height: 34)
+                                    Image(systemName: "play.fill")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(.white)
+                                }
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(language.text("modstore.detail.watch_video"))
+                                        .font(.system(size: 14.5, weight: .bold))
+                                        .foregroundStyle(.white)
+                                    Text(videoURL.host ?? videoURL.absoluteString)
+                                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(Color.white.opacity(0.84))
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 13.5, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.90, green: 0.16, blue: 0.22),
+                                        Color(red: 0.96, green: 0.34, blue: 0.20)
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                ),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                            .shadow(color: Color.red.opacity(0.25), radius: 8, y: 3)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Description
+                    if !item.resolvedDescription.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(language.text("modstore.detail.description_title"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                            Text(item.resolvedDescription)
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                .lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(TotoroxTheme.cardBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
+                    // Storage duration + Anti-leak policy notices
+                    VStack(alignment: .leading, spacing: 8) {
+                        if item.resolvedPriceVnd > 0 || item.isPurchasedActive {
+                            HStack(spacing: 8) {
+                                Image(systemName: "clock.arrow.circlepath")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(accentColor)
+                                Text(storageDurationText)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(TotoroxTheme.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+
+                        if item.isProtectedNoExport {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "shield.lefthalf.filled")
+                                    .font(.system(size: 13.5, weight: .bold))
+                                    .foregroundStyle(Color.orange)
+                                    .padding(.top, 1)
+                                Text(language.text("modstore.detail.protected_notice"))
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .lineSpacing(2.5)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(TotoroxTheme.cardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                    // Action Buttons (Mua / Đè / Gộp — Lưu/Chia sẻ chỉ hiện khi KHÔNG chống leak)
+                    VStack(spacing: 10) {
+                        if needsPurchase {
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                onBuyNow()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "bag.fill")
+                                        .font(.system(size: 14.5, weight: .bold))
+                                    Text(language.text("modstore.detail.buy_now_fmt", TotoroxCurrency.formatVND(item.resolvedPriceVnd)))
+                                        .font(.system(size: 15, weight: .bold))
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(palette.primaryButtonGradient)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .shadow(color: accentColor.opacity(0.26), radius: 8, y: 3)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBusy)
+
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                onToggleCart()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: isInCart ? "checkmark.circle.fill" : "cart.badge.plus")
+                                        .font(.system(size: 14, weight: .bold))
+                                    Text(language.text(isInCart ? "modstore.detail.in_cart" : "modstore.detail.add_to_cart"))
+                                        .font(.system(size: 14, weight: .bold))
+                                }
+                                .foregroundStyle(isInCart ? TotoroxTheme.mintAccent : accentColor)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background((isInCart ? TotoroxTheme.mintAccent : accentColor).opacity(0.13))
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBusy)
+                        } else {
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                onOverwrite()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "bolt.fill")
+                                        .font(.system(size: 14.5, weight: .bold))
+                                    Text(language.text("modstore.detail.overwrite_now"))
+                                        .font(.system(size: 15, weight: .bold))
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(palette.primaryButtonGradient)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .shadow(color: accentColor.opacity(0.26), radius: 8, y: 3)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBusy)
+
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                onMerge()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "square.stack.3d.up.fill")
+                                        .font(.system(size: 14, weight: .bold))
+                                    Text(language.text("modstore.detail.send_merge"))
+                                        .font(.system(size: 14, weight: .bold))
+                                }
+                                .foregroundStyle(accentColor)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(accentColor.opacity(0.13))
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBusy)
+
+                            if !item.isProtectedNoExport {
+                                Button {
+                                    TotoroxHaptics.lightTap()
+                                    onShare()
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "square.and.arrow.up")
+                                            .font(.system(size: 14, weight: .semibold))
+                                        Text(language.text("modstore.detail.save_share"))
+                                            .font(.system(size: 14, weight: .semibold))
+                                    }
+                                    .foregroundStyle(TotoroxTheme.textPrimary)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(TotoroxTheme.cardBackground)
+                                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                            .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.9)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isBusy)
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+                .padding(16)
+            }
+            .background(TotoroxTheme.pageBackground.ignoresSafeArea())
+            .navigationTitle(language.text("modstore.detail.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(language.text("common.done")) {
+                        dismiss()
+                    }
+                    .font(.system(size: 14, weight: .bold))
+                }
+            }
+        }
     }
 }
 

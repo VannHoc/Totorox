@@ -115,6 +115,7 @@ struct OverwriteFileView: View {
     @State private var selectedTargetFolder: String = "Documents"
     @State private var selectedPatchURL: URL? = nil
     @State private var transientPatchURL: URL? = nil
+    @State private var isPatchAntiLeakProtected: Bool = false
     @State private var patchFileSizeText: String = ""
     @State private var patchPassword: String = ""
     @State private var isPatchPasswordProtected: Bool = false
@@ -714,6 +715,21 @@ struct OverwriteFileView: View {
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                             
+                            if isPatchAntiLeakProtected {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "shield.lefthalf.filled")
+                                        .font(.system(size: 9))
+                                    Text(language.text("overwrite.patch.protected_badge"))
+                                        .font(.system(size: 10, weight: .bold))
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.15))
+                                .foregroundStyle(Color.orange)
+                                .clipShape(Capsule())
+                                .fixedSize()
+                            }
+
                             if isPatchPasswordProtected {
                                 HStack(spacing: 3) {
                                     Image(systemName: "lock.fill")
@@ -1782,12 +1798,14 @@ struct OverwriteFileView: View {
         guard let pendingURL = navCoordinator.pendingOverwritePatchURL else { return }
         let targetBundle = navCoordinator.pendingOverwriteBundleID
         let isTransient = navCoordinator.pendingOverwritePatchIsTransient
+        let isProtected = navCoordinator.pendingOverwritePatchIsProtected
         navCoordinator.pendingOverwritePatchURL = nil
         navCoordinator.pendingOverwritePatchIsTransient = false
+        navCoordinator.pendingOverwritePatchIsProtected = false
         navCoordinator.pendingOverwriteBundleID = nil
 
         selectedTargetFolder = "Documents"
-        handleSelectedPatch(url: pendingURL, transient: isTransient)
+        handleSelectedPatch(url: pendingURL, transient: isTransient, isAntiLeakProtected: isProtected)
 
         if let bid = targetBundle, !bid.isEmpty {
             targetBundleIDInput = bid
@@ -1805,12 +1823,13 @@ struct OverwriteFileView: View {
         }
     }
 
-    private func handleSelectedPatch(url: URL, transient: Bool = false) {
+    private func handleSelectedPatch(url: URL, transient: Bool = false, isAntiLeakProtected: Bool = false) {
         if let previousTransient = transientPatchURL, previousTransient != url {
             try? FileManager.default.removeItem(at: previousTransient)
         }
         transientPatchURL = transient ? url : nil
         selectedPatchURL = url
+        isPatchAntiLeakProtected = isAntiLeakProtected || ModStoreCache.shared.isProtectedURL(url)
         patchPassword = ""
         isPatchPasswordProtected = false
         isShowPassword = false

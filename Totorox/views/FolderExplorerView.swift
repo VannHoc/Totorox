@@ -1449,12 +1449,17 @@ struct FolderExplorerView: View {
 
     // MARK: - Search & Sort Filtering
     private var displayedEntries: [FileEntry] {
+        let visibleEntries = entries.filter { entry in
+            entry.name != ModStoreCache.protectedVaultFolderName
+                && !entry.path.contains("/\(ModStoreCache.protectedVaultFolderName)/")
+                && !entry.path.hasSuffix("/\(ModStoreCache.protectedVaultFolderName)")
+        }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered: [FileEntry]
         if query.isEmpty {
-            filtered = entries
+            filtered = visibleEntries
         } else {
-            filtered = entries.filter { entry in
+            filtered = visibleEntries.filter { entry in
                 if entry.displayTitle.localizedCaseInsensitiveContains(query) { return true }
                 if let bid = entry.bundleID, bid.localizedCaseInsensitiveContains(query) { return true }
                 if let appName = entry.appName, appName.localizedCaseInsensitiveContains(query) { return true }

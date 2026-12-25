@@ -821,6 +821,19 @@ struct PatchConverterView: View {
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
             let sizeStr = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
 
+            if ModStoreCache.shared.isProtectedFile(at: url) {
+                await MainActor.run {
+                    guard self.inspectGeneration == inspectionToken,
+                          self.selectedSourceURL == url,
+                          self.sourceFormat == currentSourceFormat else { return }
+                    self.sourceFileSizeText = sizeStr
+                    self.sourceMetadataSummary = activeLanguage.text("converter.error.protected_no_convert")
+                    self.isSourceValid = false
+                    self.isSourcePasswordProtected = false
+                }
+                return
+            }
+
             var detectedProtected = false
             var detectedValid = false
             var suggestedStem: String? = nil
@@ -944,6 +957,14 @@ struct PatchConverterView: View {
         guard isSourceValid || (isSourcePasswordProtected && sourcePassword != nil) else {
             errorPresentation = AppErrorPresentation.message(
                 language.text("converter.error.invalid_source_file"),
+                action: "patch_convert",
+                endpoint: "local/converter"
+            )
+            return
+        }
+        if ModStoreCache.shared.isProtectedFile(at: source) {
+            errorPresentation = AppErrorPresentation.message(
+                language.text("converter.error.protected_no_convert"),
                 action: "patch_convert",
                 endpoint: "local/converter"
             )
