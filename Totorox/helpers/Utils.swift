@@ -64,6 +64,9 @@ class AppLog: ObservableObject {
 
     private static let errorKeywords: [String] = [
         "error",
+        "err=",
+        "ok=false",
+        "timeout",
         "fail",
         "denied",
         "unable",
@@ -81,6 +84,8 @@ class AppLog: ObservableObject {
         let lower = message.lowercased()
             .replacingOccurrences(of: "error=none", with: "")
             .replacingOccurrences(of: "error=0", with: "")
+            .replacingOccurrences(of: "err=none", with: "")
+            .replacingOccurrences(of: "err=0", with: "")
         return errorKeywords.contains { lower.contains($0) }
     }
 
