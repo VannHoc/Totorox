@@ -533,7 +533,7 @@ public final class PatchZipConverter {
             }
 
             try Task.checkCancellation()
-            progressHandler?("header.3105", 0.25)
+            progressHandler?("header.3105", -1.0)
             let response = try await sendConvertHeader(
                 mode: "from_zip",
                 password: passwordForServer,
@@ -541,7 +541,7 @@ public final class PatchZipConverter {
                 fileName: "header.3105"
             )
             try Task.checkCancellation()
-            progressHandler?(patchURL.lastPathComponent, 0.48)
+            progressHandler?(patchURL.lastPathComponent, -1.0)
             let contentKey: Data
             if let contentKeyB64 = response.contentKeyB64,
                let serverKey = Data(base64Encoded: contentKeyB64) {
@@ -583,14 +583,20 @@ public final class PatchZipConverter {
             }
 
             try Task.checkCancellation()
-            progressHandler?(destinationZipURL.lastPathComponent, 0.80)
-            try writeProjectZip(project, to: destinationZipURL, password: cleanOutputPassword)
+            try writeProjectZip(project, to: destinationZipURL, password: cleanOutputPassword) { written, total, writtenBytes, totalBytes, _ in
+                let doneStr = ByteCountFormatter.string(fromByteCount: writtenBytes, countStyle: .file)
+                let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+                let ratio = totalBytes > 0
+                    ? min(max(Double(writtenBytes) / Double(totalBytes), 0), 1)
+                    : min(max(Double(written) / Double(max(1, total)), 0), 1)
+                progressHandler?("\(written)/\(total) · \(doneStr) / \(totalStr)", 0.15 + 0.84 * ratio)
+            }
             progressHandler?(destinationZipURL.lastPathComponent, 1.0)
             return
         }
 
         try Task.checkCancellation()
-        progressHandler?(patchURL.lastPathComponent, 0.30)
+        progressHandler?(patchURL.lastPathComponent, -1.0)
         let patchData: Data
         do {
             patchData = try Data(contentsOf: patchURL, options: .alwaysMapped)
@@ -700,7 +706,7 @@ public final class PatchZipConverter {
             )
         }
         try Task.checkCancellation()
-        progressHandler?("manifest.json", 0.40)
+        progressHandler?("manifest.json", -1.0)
 
         let project = built.project
         let metadataPayload = try manifestData(for: project)
@@ -711,7 +717,7 @@ public final class PatchZipConverter {
             fileName: "manifest.json"
         )
         try Task.checkCancellation()
-        progressHandler?(destinationPatchURL.lastPathComponent, 0.65)
+        progressHandler?(destinationPatchURL.lastPathComponent, -1.0)
 
         guard let contentKeyB64 = response.contentKeyB64,
               let contentKey = Data(base64Encoded: contentKeyB64) else {
@@ -982,8 +988,11 @@ public final class PatchZipConverter {
         defer { try? srcHandle.close() }
 
         var writtenCount = 0
+        var writtenBytes: Int64 = 0
         var seenFolded = Set<String>()
         let total = max(mappedPairs.entries.count, 1)
+        let totalBytes = mappedPairs.entries.reduce(Int64(0)) { $0 + Int64($1.header.uncompressedSize) }
+        var lastEmitNs: UInt64 = 0
         for item in mappedPairs.entries {
             try Task.checkCancellation()
             let normRel = TotoPackageWriter.normalizeRelativePath(item.destPath)
@@ -998,9 +1007,17 @@ public final class PatchZipConverter {
                 password: cleanSourcePwd
             )
             writtenCount += 1
-            if writtenCount == 1 || writtenCount == total || writtenCount % 16 == 0 {
-                let frac = 0.15 + 0.72 * (Double(writtenCount) / Double(total))
-                progressHandler?(normRel, frac)
+            writtenBytes += Int64(item.header.uncompressedSize)
+            let nowNs = DispatchTime.now().uptimeNanoseconds
+            if writtenCount == 1 || writtenCount == total || lastEmitNs == 0 || (nowNs >= lastEmitNs && nowNs - lastEmitNs >= 70_000_000) {
+                lastEmitNs = nowNs
+                let ratio = totalBytes > 0
+                    ? min(max(Double(writtenBytes) / Double(totalBytes), 0), 1)
+                    : Double(writtenCount) / Double(total)
+                let frac = 0.08 + 0.88 * ratio
+                let doneStr = ByteCountFormatter.string(fromByteCount: writtenBytes, countStyle: .file)
+                let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+                progressHandler?("\(writtenCount)/\(total) · \(doneStr) / \(totalStr)", frac)
             }
         }
         guard writtenCount > 0 else {
@@ -1059,7 +1076,7 @@ public final class PatchZipConverter {
         let manifest = reader.manifest
         let entries = reader.entries
 
-        progressHandler?(totoURL.lastPathComponent, 0.25)
+        progressHandler?(totoURL.lastPathComponent, -1.0)
         try reader.extract(to: stagingDir)
         reader.close()
 
@@ -1080,6 +1097,9 @@ public final class PatchZipConverter {
         let cleanPassword = outputPassword.flatMap { $0.isEmpty ? nil : $0 }
         let putEntries = entries.filter { $0.op == .put }.sorted { $0.path < $1.path }
         let total = max(putEntries.count, 1)
+        let totalBytes = putEntries.reduce(Int64(0)) { $0 + Int64($1.rawSize) }
+        var writtenBytes: Int64 = 0
+        var lastEmitNs: UInt64 = 0
         for (idx, entry) in putEntries.enumerated() {
             try Task.checkCancellation()
             let srcFile = try TotoValidator.safeJoin(base: stagingDir, relativePath: entry.path)
@@ -1092,8 +1112,16 @@ public final class PatchZipConverter {
             }()
             guard !zipPath.isEmpty else { continue }
             try writer.addFile(path: zipPath, from: srcFile, password: cleanPassword)
-            if idx == 0 || idx + 1 == total || idx % 16 == 0 {
-                progressHandler?(zipPath, 0.35 + 0.60 * (Double(idx + 1) / Double(total)))
+            writtenBytes += Int64(entry.rawSize)
+            let nowNs = DispatchTime.now().uptimeNanoseconds
+            if idx == 0 || idx + 1 == total || lastEmitNs == 0 || (nowNs >= lastEmitNs && nowNs - lastEmitNs >= 70_000_000) {
+                lastEmitNs = nowNs
+                let ratio = totalBytes > 0
+                    ? min(max(Double(writtenBytes) / Double(totalBytes), 0), 1)
+                    : Double(idx + 1) / Double(total)
+                let doneStr = ByteCountFormatter.string(fromByteCount: writtenBytes, countStyle: .file)
+                let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+                progressHandler?("\(idx + 1)/\(total) · \(doneStr) / \(totalStr)", 0.15 + 0.83 * ratio)
             }
         }
 
@@ -1127,7 +1155,7 @@ public final class PatchZipConverter {
             sourcePassword: sourcePassword,
             outputPassword: nil
         ) { stage, frac in
-            progressHandler?(stage, frac * 0.50)
+            progressHandler?(stage, frac >= 0 ? frac * 0.50 : -1.0)
         }
 
         let resolvedName = customNameTrimmed(customProjectName) ?? customNameTrimmed(manifestName)
@@ -1138,7 +1166,7 @@ public final class PatchZipConverter {
             sourcePassword: nil,
             customProjectName: resolvedName
         ) { stage, frac in
-            progressHandler?(stage, 0.50 + frac * 0.50)
+            progressHandler?(stage, frac >= 0 ? (0.50 + frac * 0.50) : -1.0)
         }
     }
 
@@ -3242,16 +3270,38 @@ public final class PatchZipConverter {
 
     /// Stream từng rule của `PatchProject` thành `.zip` xuống đĩa qua `ZipArchiveWriter`
     /// để tránh giữ thêm bản sao toàn bộ gói `.zip` trong RAM.
-    func writeProjectZip(_ project: PatchProject, to destinationURL: URL, password: String? = nil) throws {
+    func writeProjectZip(
+        _ project: PatchProject,
+        to destinationURL: URL,
+        password: String? = nil,
+        onEntryProgress: ((_ written: Int, _ total: Int, _ writtenBytes: Int64, _ totalBytes: Int64, _ path: String) -> Void)? = nil
+    ) throws {
         let fallbackBundle = project.bundleIdentifiers.first(where: { !$0.isEmpty }) ?? "com.garena.game.kgvn"
         let cleanPassword = password.flatMap { $0.isEmpty ? nil : $0 }
         let writer = try ZipArchiveWriter(destinationURL: destinationURL, fileManager: fileManager)
         defer { writer.cancel() }
         var seenPayloadPaths = Set<String>()
+        var uniqueRules: [(path: String, data: Data)] = []
+        uniqueRules.reserveCapacity(project.rules.count)
         for rule in project.rules {
             guard let zipEntryPath = projectZipEntryPath(for: rule, fallbackBundle: fallbackBundle) else { continue }
             if seenPayloadPaths.insert(zipEntryPath).inserted {
-                try writer.add(path: zipEntryPath, data: rule.replacementData, password: cleanPassword)
+                uniqueRules.append((path: zipEntryPath, data: rule.replacementData))
+            }
+        }
+        let totalCount = max(1, uniqueRules.count)
+        let totalBytes = uniqueRules.reduce(Int64(0)) { $0 + Int64($1.data.count) }
+        var writtenBytes: Int64 = 0
+        var lastEmitNs: UInt64 = 0
+        for (idx, item) in uniqueRules.enumerated() {
+            try writer.add(path: item.path, data: item.data, password: cleanPassword)
+            writtenBytes += Int64(item.data.count)
+            if let onEntryProgress {
+                let nowNs = DispatchTime.now().uptimeNanoseconds
+                if idx == 0 || idx + 1 == uniqueRules.count || lastEmitNs == 0 || (nowNs >= lastEmitNs && nowNs - lastEmitNs >= 70_000_000) {
+                    lastEmitNs = nowNs
+                    onEntryProgress(idx + 1, totalCount, writtenBytes, totalBytes, item.path)
+                }
             }
         }
         try writer.finish()

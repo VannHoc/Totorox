@@ -66,7 +66,8 @@ final class MergeWorkspaceStore: ObservableObject {
     @Published var importProgressText: String = ""
     @Published var isMerging: Bool = false
     @Published var progressStatus: String = ""
-    @Published var progressValue: Double = 0.0
+    @Published var progressDetail: String = ""
+    @Published var progressValue: Double? = nil
     @Published var mergeResult: AovMergeResult? = nil
     @Published var mergeResultIsProtected: Bool = false
     @Published var errorPresentation: AppErrorPresentation? = nil
@@ -394,7 +395,8 @@ final class MergeWorkspaceStore: ObservableObject {
         mergeResult = nil
         mergeResultIsProtected = false
         progressStatus = activeLanguage.text("merge.progress.initializing")
-        progressValue = 0.02
+        progressDetail = ""
+        progressValue = nil
 
         Task {
             do {
@@ -409,13 +411,15 @@ final class MergeWorkspaceStore: ObservableObject {
                     totoAuthor: "Totorox",
                     inputPasswordsByURL: capturedPasswords,
                     outputPassword: outPwd,
-                    gateID: verifiedGateID
-                ) { status, pct in
-                    Task { @MainActor in
-                        self.progressStatus = status
-                        self.progressValue = pct
+                    gateID: verifiedGateID,
+                    detailedProgress: { update in
+                        Task { @MainActor in
+                            self.progressStatus = update.stage
+                            self.progressDetail = update.detail
+                            self.progressValue = update.fraction
+                        }
                     }
-                }
+                )
                 let finalResult: AovMergeResult
                 if batchHasProtectedInput,
                    let protectedURL = try? ModStoreCache.shared.moveMergedFileToProtectedVault(from: rawRes.outputZipURL) {
@@ -637,7 +641,8 @@ final class MergeWorkspaceStore: ObservableObject {
         mergeHistory.removeAll()
         importProgressText = ""
         progressStatus = ""
-        progressValue = 0.0
+        progressDetail = ""
+        progressValue = nil
         UserDefaults.standard.removeObject(forKey: Self.queueStorageKey)
         UserDefaults.standard.removeObject(forKey: Self.historyStorageKey)
         pruneOrphanedQueueFiles()
@@ -1129,6 +1134,7 @@ struct MergeFileView: View {
             if store.isMerging {
                 TotoroxProgressCard(
                     title: store.progressStatus.isEmpty ? language.text("merge.button.merging") : store.progressStatus,
+                    detailText: store.progressDetail,
                     fraction: store.progressValue,
                     accentColor: mergeAccent,
                     titleColor: cardTextPrimary,

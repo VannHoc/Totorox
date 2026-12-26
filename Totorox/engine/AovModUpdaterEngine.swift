@@ -4,6 +4,18 @@ import Compression
 
 // MARK: - Domain Models
 
+public struct AovUpdaterProgressUpdate: Sendable {
+    public let stage: String
+    public let detail: String
+    public let fraction: Double?
+
+    public init(stage: String, detail: String = "", fraction: Double? = nil) {
+        self.stage = stage
+        self.detail = detail
+        self.fraction = fraction
+    }
+}
+
 public struct CachedResourcesSnapshot: Codable, Equatable, Sendable {
     public let sha256: String
     public let gameVersion: String
@@ -230,9 +242,14 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
 
     public func prepareResourcesSnapshot(
         from sourceURL: URL,
-        progress: @escaping @Sendable (String, Double) -> Void
+        detailedProgress: (@Sendable (AovUpdaterProgressUpdate) -> Void)? = nil,
+        progress: @escaping @Sendable (String, Double) -> Void = { _, _ in }
     ) async throws -> (meta: CachedResourcesSnapshot, fileURL: URL) {
-        try await Task.detached(priority: .userInitiated) {
+        let bridged: @Sendable (String, Double) -> Void = { msg, frac in
+            detailedProgress?(AovUpdaterProgressUpdate(stage: msg, detail: "", fraction: frac))
+            progress(msg, frac)
+        }
+        return try await Task.detached(priority: .userInitiated) {
             let hasScope = sourceURL.startAccessingSecurityScopedResource()
             defer {
                 if hasScope { sourceURL.stopAccessingSecurityScopedResource() }
@@ -249,22 +266,32 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                 return try self.buildSnapshotFromDirectory(
                     rootURL: sourceURL,
                     sourceLabel: sourceURL.lastPathComponent,
-                    progress: progress
+                    progress: bridged
                 )
             } else {
                 return try self.buildSnapshotFromLargeZip(
                     zipURL: sourceURL,
                     sourceLabel: sourceURL.lastPathComponent,
-                    progress: progress
+                    progress: bridged
                 )
             }
         }.value
     }
 
     public func prepareResourcesSnapshotFromInstalledGame(
-        progress: @escaping @Sendable (String, Double) -> Void
+        detailedProgress: (@Sendable (AovUpdaterProgressUpdate) -> Void)? = nil,
+        progress: @escaping @Sendable (String, Double) -> Void = { _, _ in }
     ) async throws -> (meta: CachedResourcesSnapshot, fileURL: URL) {
-        try await Task.detached(priority: .userInitiated) {
+        let bridged: @Sendable (String, Double) -> Void = { msg, frac in
+            detailedProgress?(AovUpdaterProgressUpdate(stage: msg, detail: "", fraction: frac))
+            progress(msg, frac)
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            detailedProgress?(AovUpdaterProgressUpdate(
+                stage: AppLanguage.current.text("modupdater.progress.locating_game"),
+                detail: "",
+                fraction: nil
+            ))
             progress(AppLanguage.current.text("modupdater.progress.locating_game"), 0.08)
 
             let candidates = CatalogGameID.aov.bundleCandidates
@@ -289,7 +316,7 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             return try self.buildSnapshotFromDirectory(
                 rootURL: URL(fileURLWithPath: resourcesDirPath, isDirectory: true),
                 sourceLabel: "Liên Quân Mobile (Trên máy)",
-                progress: progress
+                progress: bridged
             )
         }.value
     }
@@ -698,10 +725,22 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         token: String,
         hwid: String,
         forceUpload: Bool = false,
+        detailedProgress: (@Sendable (AovUpdaterProgressUpdate) -> Void)? = nil,
         progress: @escaping @Sendable (String, Double) -> Void
     ) async throws {
+        let formatPair: @Sendable (Int64, Int64) -> String = { done, total in
+            let doneStr = ByteCountFormatter.string(fromByteCount: max(0, done), countStyle: .file)
+            if total > 0 {
+                let totalStr = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+                return "\(doneStr) / \(totalStr)"
+            }
+            return doneStr
+        }
+        let snapBytes = Int64((try? snapshot.fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         if !forceUpload {
-            progress(AppLanguage.current.text("modupdater.progress.checking_server_cache"), 0.18)
+            let checkingTitle = AppLanguage.current.text("modupdater.progress.checking_server_cache")
+            detailedProgress?(AovUpdaterProgressUpdate(stage: checkingTitle, detail: "", fraction: nil))
+            progress(checkingTitle, 0.18)
             let statusRes = await APIService.shared.checkModUpdaterResourcesStatus(
                 sha256: snapshot.meta.sha256,
                 token: token,
@@ -712,15 +751,39 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             }
         }
 
-        progress(AppLanguage.current.text("modupdater.progress.uploading_resources"), 0.24)
+        let uploadTitle = AppLanguage.current.text("modupdater.progress.uploading_resources")
+        detailedProgress?(AovUpdaterProgressUpdate(
+            stage: uploadTitle,
+            detail: formatPair(0, snapBytes),
+            fraction: 0.22
+        ))
+        progress(uploadTitle, 0.24)
         let uploadRes = await APIService.shared.uploadModUpdaterResourcesSnapshot(
             fileURL: snapshot.fileURL,
             sha256: snapshot.meta.sha256,
             token: token,
-            hwid: hwid
+            hwid: hwid,
+            onUploadBytes: { sent, total in
+                let effTotal = total > 0 ? total : snapBytes
+                let frac: Double? = effTotal > 0
+                    ? 0.22 + 0.26 * min(max(Double(sent) / Double(effTotal), 0), 1)
+                    : nil
+                detailedProgress?(AovUpdaterProgressUpdate(
+                    stage: uploadTitle,
+                    detail: formatPair(sent, effTotal),
+                    fraction: frac
+                ))
+                progress(uploadTitle, frac ?? 0.35)
+            }
         ) { idx, total in
-            let frac = 0.24 + 0.24 * (Double(idx) / Double(max(total, 1)))
-            progress(AppLanguage.current.text("merge.progress.uploading_chunk", idx, total), frac)
+            let frac = 0.22 + 0.26 * (Double(max(0, idx - 1)) / Double(max(total, 1)))
+            let chunkTitle = AppLanguage.current.text("merge.progress.uploading_chunk", idx, total)
+            detailedProgress?(AovUpdaterProgressUpdate(
+                stage: chunkTitle,
+                detail: formatPair(0, snapBytes),
+                fraction: frac
+            ))
+            progress(chunkTitle, frac)
         }
         if case .failure(let err) = uploadRes {
             throw AovModUpdaterError.serverFailure(err.localizedDescription)
@@ -874,7 +937,8 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         snapshot: (meta: CachedResourcesSnapshot, fileURL: URL),
         oldModURL: URL,
         inputPassword: String?,
-        progress: @escaping @Sendable (String, Double) -> Void
+        detailedProgress: (@Sendable (AovUpdaterProgressUpdate) -> Void)? = nil,
+        progress: @escaping @Sendable (String, Double) -> Void = { _, _ in }
     ) async throws -> ModUpdaterInspectionResponse {
         let token = await LicenseManager.shared.authToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else { throw AovModUpdaterError.notAuthenticated }
@@ -885,10 +949,18 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDir) }
 
-        try await ensureSnapshotSyncedOnServer(snapshot: snapshot, token: token, hwid: hwid, progress: progress)
+        try await ensureSnapshotSyncedOnServer(
+            snapshot: snapshot,
+            token: token,
+            hwid: hwid,
+            detailedProgress: detailedProgress,
+            progress: progress
+        )
         try Task.checkCancellation()
 
-        progress(AppLanguage.current.text("modupdater.progress.preparing_old_mod"), 0.52)
+        let prepTitle = AppLanguage.current.text("modupdater.progress.preparing_old_mod")
+        detailedProgress?(AovUpdaterProgressUpdate(stage: prepTitle, detail: oldModURL.lastPathComponent, fraction: nil))
+        progress(prepTitle, 0.52)
         let totoKey: Data? = detectOldModIsToto(oldModURL: oldModURL)
             ? try await resolveOldModTotoKey(oldModURL: oldModURL, inputPassword: inputPassword)
             : nil
@@ -896,7 +968,9 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             try self.prepareOldModUploadSlice(oldModURL: oldModURL, workDir: workDir, totoContentKey: totoKey)
         }.value
 
-        progress(AppLanguage.current.text("modupdater.progress.inspecting_server"), 0.75)
+        let inspectTitle = AppLanguage.current.text("modupdater.progress.inspecting_server")
+        detailedProgress?(AovUpdaterProgressUpdate(stage: inspectTitle, detail: oldModURL.lastPathComponent, fraction: nil))
+        progress(inspectTitle, 0.75)
         var res = await APIService.shared.inspectOldModOnServer(
             resourcesSHA256: snapshot.meta.sha256,
             fileURL: slice.uploadFileURL,
@@ -911,8 +985,10 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                 token: token,
                 hwid: hwid,
                 forceUpload: true,
+                detailedProgress: detailedProgress,
                 progress: progress
             )
+            detailedProgress?(AovUpdaterProgressUpdate(stage: inspectTitle, detail: oldModURL.lastPathComponent, fraction: nil))
             res = await APIService.shared.inspectOldModOnServer(
                 resourcesSHA256: snapshot.meta.sha256,
                 fileURL: slice.uploadFileURL,
@@ -924,7 +1000,9 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         }
         switch res {
         case .success(let insp):
-            progress(AppLanguage.current.text("merge.progress.done"), 1.0)
+            let doneTitle = AppLanguage.current.text("merge.progress.done")
+            detailedProgress?(AovUpdaterProgressUpdate(stage: doneTitle, detail: "", fraction: 1.0))
+            progress(doneTitle, 1.0)
             return insp
         case .failure(let err):
             throw AovModUpdaterError.serverFailure(err.localizedDescription)
@@ -940,8 +1018,24 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         outputPassword: String? = nil,
         totoAuthor: String = "Totorox",
         gateID: String? = nil,
-        progress: @escaping @Sendable (String, Double) -> Void
+        detailedProgress: (@Sendable (AovUpdaterProgressUpdate) -> Void)? = nil,
+        progress: @escaping @Sendable (String, Double) -> Void = { _, _ in }
     ) async throws -> UpdatedModOutput {
+        let formatByteCount: @Sendable (Int64) -> String = { bytes in
+            ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file)
+        }
+        let formatBytePair: @Sendable (Int64, Int64) -> String = { done, total in
+            if total > 0 {
+                let clamped = min(max(0, done), total)
+                return "\(formatByteCount(clamped)) / \(formatByteCount(total))"
+            }
+            return formatByteCount(done)
+        }
+        let emit: @Sendable (String, String, Double?) -> Void = { stage, detail, frac in
+            detailedProgress?(AovUpdaterProgressUpdate(stage: stage, detail: detail, fraction: frac))
+            progress(stage, frac ?? 0.62)
+        }
+
         let token = await LicenseManager.shared.authToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else { throw AovModUpdaterError.notAuthenticated }
         let hwid = await LicenseManager.shared.deviceIdentifier
@@ -953,10 +1047,16 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDir) }
 
-        try await ensureSnapshotSyncedOnServer(snapshot: snapshot, token: token, hwid: hwid, progress: progress)
+        try await ensureSnapshotSyncedOnServer(
+            snapshot: snapshot,
+            token: token,
+            hwid: hwid,
+            detailedProgress: detailedProgress,
+            progress: progress
+        )
         try Task.checkCancellation()
 
-        progress(AppLanguage.current.text("modupdater.progress.preparing_old_mod"), 0.50)
+        emit(AppLanguage.current.text("modupdater.progress.preparing_old_mod"), oldModURL.lastPathComponent, nil)
         let totoKey: Data? = isTotoSource
             ? try await resolveOldModTotoKey(oldModURL: oldModURL, inputPassword: inputPassword)
             : nil
@@ -984,7 +1084,28 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         let optsJSON = String(data: optsData, encoding: .utf8) ?? "{}"
 
         let serverZipURL = workDir.appendingPathComponent("server_compiled.zip")
-        progress(AppLanguage.current.text("modupdater.progress.updating_on_server"), 0.62)
+        let sliceBytes = Int64((try? slice.uploadFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        let uploadOldModTitle = AppLanguage.current.text("merge.progress.uploading_server")
+        let serverBuildTitle = AppLanguage.current.text("modupdater.progress.updating_on_server")
+        let downloadCompiledTitle = AppLanguage.current.text("merge.progress.downloading_result")
+        emit(uploadOldModTitle, formatBytePair(0, sliceBytes), 0.48)
+
+        let uploadBytesCallback: @Sendable (Int64, Int64) -> Void = { sent, total in
+            let effTotal = total > 0 ? total : sliceBytes
+            let frac: Double? = effTotal > 0
+                ? 0.48 + 0.14 * min(max(Double(sent) / Double(effTotal), 0), 1)
+                : nil
+            emit(uploadOldModTitle, formatBytePair(sent, effTotal), frac)
+        }
+        let serverCompilingCallback: @Sendable () -> Void = {
+            emit(serverBuildTitle, oldModURL.lastPathComponent, nil)
+        }
+        let downloadBytesCallback: @Sendable (Int64, Int64) -> Void = { received, expected in
+            let frac: Double? = expected > 0
+                ? 0.64 + 0.16 * min(max(Double(received) / Double(expected), 0), 1)
+                : nil
+            emit(downloadCompiledTitle, formatBytePair(received, expected), frac)
+        }
 
         var updRes = await APIService.shared.updateOldModOnServer(
             resourcesSHA256: snapshot.meta.sha256,
@@ -994,10 +1115,13 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             destinationURL: serverZipURL,
             token: token,
             hwid: hwid,
-            gateID: gateID
+            gateID: gateID,
+            onUploadBytes: uploadBytesCallback,
+            onServerCompiling: serverCompilingCallback,
+            onDownloadBytes: downloadBytesCallback
         ) { idx, total in
-            let frac = 0.54 + 0.12 * (Double(idx) / Double(max(total, 1)))
-            progress(AppLanguage.current.text("merge.progress.uploading_chunk", idx, total), frac)
+            let frac = 0.48 + 0.14 * (Double(max(0, idx - 1)) / Double(max(total, 1)))
+            emit(AppLanguage.current.text("merge.progress.uploading_chunk", idx, total), formatBytePair(0, sliceBytes), frac)
         }
         if case .failure(.serverRejected(let status, _)) = updRes, status == 409 {
             try await ensureSnapshotSyncedOnServer(
@@ -1005,6 +1129,7 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                 token: token,
                 hwid: hwid,
                 forceUpload: true,
+                detailedProgress: detailedProgress,
                 progress: progress
             )
             updRes = await APIService.shared.updateOldModOnServer(
@@ -1015,10 +1140,13 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                 destinationURL: serverZipURL,
                 token: token,
                 hwid: hwid,
-                gateID: gateID
+                gateID: gateID,
+                onUploadBytes: uploadBytesCallback,
+                onServerCompiling: serverCompilingCallback,
+                onDownloadBytes: downloadBytesCallback
             ) { idx, total in
-                let frac = 0.54 + 0.12 * (Double(idx) / Double(max(total, 1)))
-                progress(AppLanguage.current.text("merge.progress.uploading_chunk", idx, total), frac)
+                let frac = 0.48 + 0.14 * (Double(max(0, idx - 1)) / Double(max(total, 1)))
+                emit(AppLanguage.current.text("merge.progress.uploading_chunk", idx, total), formatBytePair(0, sliceBytes), frac)
             }
         }
 
@@ -1031,7 +1159,8 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         }
 
         try Task.checkCancellation()
-        progress(AppLanguage.current.text("modupdater.progress.repacking_output"), 0.88)
+        let repackTitle = AppLanguage.current.text("modupdater.progress.repacking_output")
+        emit(repackTitle, "", 0.80)
 
         let outDir = try outputDirectoryURL()
         Self.pruneOldOutputs(in: outDir)
@@ -1098,9 +1227,44 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                     totoWriter?.cancel()
                 }
 
+                let validServerPaths = serverHeaders.keys.sorted().filter {
+                    !AovModMergerEngine.isForbiddenTauntResourcePath($0) && serverHeaders[$0] != nil
+                }
+                let serverBytesTotal = validServerPaths.reduce(Int64(0)) { acc, path in
+                    guard let sh = serverHeaders[path] else { return acc }
+                    return acc + Int64(outputFormat == .toto ? sh.uncompressedSize : sh.compressedSize)
+                }
+                let repackBytesTotal = repackRels.reduce(Int64(0)) { acc, rel in
+                    let cleanRel = rel.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                    guard let lh = slice.localHeavyHeadersByRelLower[cleanRel.lowercased()] else { return acc }
+                    return acc + Int64(outputFormat == .toto ? lh.uncompressedSize : lh.compressedSize)
+                }
+                let totalEntriesToPack = max(1, validServerPaths.count + repackRels.count)
+                let totalBytesToPack = serverBytesTotal + repackBytesTotal
+                var packedEntries = 0
+                var packedBytes: Int64 = 0
+                var lastRepackEmitNs: UInt64 = 0
+
+                let emitRepack: (Bool) -> Void = { force in
+                    let nowNs = DispatchTime.now().uptimeNanoseconds
+                    if !force, lastRepackEmitNs != 0, nowNs >= lastRepackEmitNs, (nowNs - lastRepackEmitNs) < 70_000_000 {
+                        return
+                    }
+                    lastRepackEmitNs = nowNs
+                    let ratio: Double = totalBytesToPack > 0
+                        ? min(max(Double(packedBytes) / Double(totalBytesToPack), 0), 1)
+                        : min(max(Double(packedEntries) / Double(totalEntriesToPack), 0), 1)
+                    emit(
+                        repackTitle,
+                        "\(packedEntries)/\(totalEntriesToPack) · \(formatBytePair(packedBytes, totalBytesToPack))",
+                        0.80 + 0.19 * ratio
+                    )
+                }
+
+                emitRepack(true)
+
                 var writtenLower = Set<String>()
-                for sPath in serverHeaders.keys.sorted() {
-                    guard !AovModMergerEngine.isForbiddenTauntResourcePath(sPath) else { continue }
+                for sPath in validServerPaths {
                     guard let sh = serverHeaders[sPath] else { continue }
                     writtenLower.insert(sPath.lowercased())
                     if let zw = zipWriter {
@@ -1121,6 +1285,9 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                             archiveURL: serverZipURL
                         )
                     }
+                    packedEntries += 1
+                    packedBytes += Int64(outputFormat == .toto ? sh.uncompressedSize : sh.compressedSize)
+                    emitRepack(false)
                 }
 
                 for rel in repackRels {
@@ -1150,7 +1317,12 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                             archiveURL: localZipURL
                         )
                     }
+                    packedEntries += 1
+                    packedBytes += Int64(outputFormat == .toto ? lh.uncompressedSize : lh.compressedSize)
+                    emitRepack(false)
                 }
+
+                emitRepack(true)
 
                 if let zw = zipWriter {
                     try zw.finish()
@@ -1167,13 +1339,16 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                 customAuthor: "Totorox",
                 bundleIDs: ["com.garena.game.kgvn"],
                 encryptionContext: totoEncryption
-            )
+            ) { stageDetail, subFrac in
+                let mappedFrac = subFrac >= 0 ? (0.80 + 0.19 * min(max(subFrac, 0), 1)) : nil
+                emit(repackTitle, stageDetail, mappedFrac)
+            }
         } else {
             try FileManager.default.moveItem(at: serverZipURL, to: finalURL)
         }
 
         let finalSize = Int64((try? finalURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        progress(AppLanguage.current.text("merge.progress.done"), 1.0)
+        emit(AppLanguage.current.text("merge.progress.done"), formatByteCount(finalSize), 1.0)
 
         return UpdatedModOutput(
             outputURL: finalURL,

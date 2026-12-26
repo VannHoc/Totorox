@@ -791,43 +791,181 @@ struct DeviceVerificationCompactStrip: View {
     }
 }
 
-// MARK: - Unified Progress Card
+// MARK: - Progress Formatting & Unified Progress UI
+
+enum TotoroxProgressFormatter {
+    static func formatBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file)
+    }
+
+    static func formatBytesPair(completed: Int64, total: Int64) -> String {
+        let done = formatBytes(completed)
+        if total > 0 {
+            let clamped = min(max(0, completed), total)
+            return "\(formatBytes(clamped)) / \(formatBytes(total))"
+        }
+        return done
+    }
+
+    static func formatSpeed(_ bytesPerSecond: Double) -> String {
+        guard bytesPerSecond >= 1024, bytesPerSecond.isFinite else { return "" }
+        let formatted = ByteCountFormatter.string(
+            fromByteCount: Int64(bytesPerSecond.rounded()),
+            countStyle: .file
+        )
+        return "\(formatted)/s"
+    }
+
+    static func formatElapsed(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        let mins = s / 60
+        let secs = s % 60
+        return String(format: "%02d:%02d", mins, secs)
+    }
+}
+
+/// Sleek animated progress track with smooth gradient fill, subtle shimmer sweep,
+/// and true gliding indeterminate animation when `fraction == nil`.
+struct TotoroxLinearProgressBar: View {
+    var fraction: Double?
+    var accentColor: Color = TotoroxTheme.mintAccent
+    var height: CGFloat = 7
+
+    @State private var indeterminatePhase: CGFloat = 0
+    @State private var shimmerPhase: CGFloat = -0.35
+
+    private var clampedFraction: Double? {
+        guard let fraction, fraction.isFinite else { return nil }
+        return min(max(fraction, 0.0), 1.0)
+    }
+
+    var body: some View {
+        let isIndeterminate = clampedFraction == nil
+        let showShimmer = (clampedFraction ?? 1.0) > 0.01 && (clampedFraction ?? 1.0) < 0.995
+
+        GeometryReader { geo in
+            let totalWidth = max(geo.size.width, 1)
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(accentColor.opacity(0.15))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(accentColor.opacity(0.12), lineWidth: 0.5)
+                    )
+
+                if let frac = clampedFraction {
+                    let fillWidth = frac > 0.001
+                        ? max(height, totalWidth * CGFloat(frac))
+                        : 0
+                    ZStack(alignment: .leading) {
+                        Capsule(style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        accentColor.opacity(0.84),
+                                        accentColor
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+
+                        if showShimmer {
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.0),
+                                    Color.white.opacity(0.38),
+                                    Color.white.opacity(0.0)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: max(36, fillWidth * 0.42))
+                            .offset(x: shimmerPhase * fillWidth)
+                        }
+                    }
+                    .frame(width: fillWidth, height: height)
+                    .clipShape(Capsule(style: .continuous))
+                    .animation(.easeOut(duration: 0.22), value: frac)
+                } else {
+                    let pillWidth = max(44, totalWidth * 0.36)
+                    Capsule(style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    accentColor.opacity(0.32),
+                                    accentColor,
+                                    accentColor.opacity(0.32)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: pillWidth, height: height)
+                        .offset(x: indeterminatePhase * max(0, totalWidth - pillWidth))
+                }
+            }
+        }
+        .frame(height: height)
+        .repeatingEffect(
+            $indeterminatePhase,
+            from: 0,
+            to: 1,
+            animation: .easeInOut(duration: 1.05),
+            autoreverses: true,
+            enabled: isIndeterminate
+        )
+        .repeatingEffect(
+            $shimmerPhase,
+            from: -0.45,
+            to: 1.15,
+            animation: .linear(duration: 1.45),
+            autoreverses: false,
+            enabled: !isIndeterminate && showShimmer
+        )
+    }
+}
 
 struct TotoroxProgressCard: View {
     let title: String
     var detailText: String = ""
+    var trailingDetailText: String = ""
+    var badgeText: String? = nil
     var fraction: Double? = nil
+    var showLiveElapsedWhenIndeterminate: Bool = true
     var accentColor: Color = TotoroxTheme.mintAccent
     var titleColor: Color? = nil
     var detailColor: Color? = nil
     var backgroundColor: Color? = nil
     var borderColor: Color? = nil
-    var cornerRadius: CGFloat = 14
+    var cornerRadius: CGFloat = 15
     var isCancelling: Bool = false
     var onCancel: (() -> Void)? = nil
 
     @Environment(\.appLanguage) private var language
+    @State private var startedAt: Date = Date()
+
+    private var clampedFraction: Double? {
+        guard let fraction, fraction.isFinite else { return nil }
+        return min(max(fraction, 0.0), 1.0)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .center, spacing: 8) {
                 ProgressView()
-                    .scaleEffect(0.85)
+                    .controlSize(.small)
                     .tint(accentColor)
 
                 Text(title)
-                    .font(.system(size: 13.5, weight: .bold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(titleColor ?? TotoroxTheme.textPrimary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 6)
 
-                if let frac = fraction {
-                    Text("\(Int((min(max(frac, 0), 1) * 100).rounded()))%")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(accentColor)
-                }
+                statusBadge
 
                 if let onCancel {
                     Button(action: onCancel) {
@@ -836,36 +974,47 @@ struct TotoroxProgressCard: View {
                                 ? language.text("folders.task.cancelling")
                                 : language.text("common.cancel")
                         )
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Color.red)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Color.red.opacity(0.12))
-                        .clipShape(Capsule())
+                        .background(Color.red.opacity(0.12), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(isCancelling)
                 }
             }
 
-            if let frac = fraction {
-                ProgressView(value: min(max(frac, 0.02), 1.0), total: 1.0)
-                    .tint(accentColor)
-            } else {
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .tint(accentColor)
-            }
+            TotoroxLinearProgressBar(
+                fraction: clampedFraction,
+                accentColor: accentColor,
+                height: 7
+            )
 
-            if !detailText.isEmpty {
-                Text(detailText)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(detailColor ?? TotoroxTheme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            if !detailText.isEmpty || !trailingDetailText.isEmpty {
+                HStack(alignment: .center, spacing: 8) {
+                    if !detailText.isEmpty {
+                        Text(detailText)
+                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(detailColor ?? TotoroxTheme.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if !trailingDetailText.isEmpty {
+                        Text(trailingDetailText)
+                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(accentColor)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
             }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .background(backgroundColor ?? TotoroxTheme.activeCardBackground)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(
@@ -873,6 +1022,41 @@ struct TotoroxProgressCard: View {
                 .stroke(borderColor ?? TotoroxTheme.cardBorderColor, lineWidth: 0.8)
         )
         .shadow(color: backgroundColor == nil ? TotoroxTheme.shadowColor : .clear, radius: 8, x: 0, y: 3)
+        .onAppear {
+            startedAt = Date()
+        }
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        if let customBadge = badgeText, !customBadge.isEmpty {
+            Text(customBadge)
+                .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                .foregroundStyle(accentColor)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(accentColor.opacity(0.13), in: Capsule())
+                .fixedSize(horizontal: true, vertical: false)
+        } else if let frac = clampedFraction {
+            Text("\(Int((frac * 100).rounded()))%")
+                .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                .foregroundStyle(accentColor)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(accentColor.opacity(0.13), in: Capsule())
+                .fixedSize(horizontal: true, vertical: false)
+        } else if showLiveElapsedWhenIndeterminate {
+            TimelineView(.periodic(from: startedAt, by: 1.0)) { context in
+                let elapsed = max(0, Int(context.date.timeIntervalSince(startedAt)))
+                Text(TotoroxProgressFormatter.formatElapsed(elapsed))
+                    .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                    .foregroundStyle(accentColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(accentColor.opacity(0.12), in: Capsule())
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
     }
 }
 

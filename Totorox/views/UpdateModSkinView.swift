@@ -40,7 +40,8 @@ struct UpdateModSkinView: View {
     // Step 3: Execution & Result
     @State private var isWorking: Bool = false
     @State private var statusMessage: String = ""
-    @State private var progressValue: Double = 0.0
+    @State private var statusDetail: String = ""
+    @State private var progressValue: Double? = nil
     @State private var activeTask: Task<Void, Never>? = nil
     @State private var updatedOutput: UpdatedModOutput? = nil
     @State private var outputFormat: ModUpdaterOutputFormat = .toto
@@ -533,6 +534,7 @@ struct UpdateModSkinView: View {
             if isWorking || isPreparingResources {
                 TotoroxProgressCard(
                     title: statusMessage.isEmpty ? language.text("common.loading") : statusMessage,
+                    detailText: statusDetail,
                     fraction: progressValue,
                     accentColor: updaterAccent,
                     backgroundColor: TotoroxTheme.searchBackground,
@@ -720,8 +722,9 @@ struct UpdateModSkinView: View {
     private func handlePickedResources(_ url: URL) {
         activeTask?.cancel()
         isPreparingResources = true
-        progressValue = 0.05
+        progressValue = nil
         statusMessage = language.text("modupdater.progress.indexing_resources")
+        statusDetail = url.lastPathComponent
         let hasScope = url.startAccessingSecurityScopedResource()
 
         activeTask = Task {
@@ -732,12 +735,16 @@ struct UpdateModSkinView: View {
                 }
             }
             do {
-                let snap = try await AovModUpdaterEngine.shared.prepareResourcesSnapshot(from: url) { msg, frac in
-                    Task { @MainActor in
-                        self.statusMessage = msg
-                        self.progressValue = frac
+                let snap = try await AovModUpdaterEngine.shared.prepareResourcesSnapshot(
+                    from: url,
+                    detailedProgress: { update in
+                        Task { @MainActor in
+                            self.statusMessage = update.stage
+                            self.statusDetail = update.detail
+                            self.progressValue = update.fraction
+                        }
                     }
-                }
+                )
                 await MainActor.run {
                     self.cachedSnapshot = snap
                     self.inspectionPreview = nil
@@ -757,17 +764,21 @@ struct UpdateModSkinView: View {
     private func scanResourcesFromInstalledGame() {
         activeTask?.cancel()
         isPreparingResources = true
-        progressValue = 0.05
+        progressValue = nil
         statusMessage = language.text("modupdater.progress.locating_game")
+        statusDetail = ""
 
         activeTask = Task {
             do {
-                let snap = try await AovModUpdaterEngine.shared.prepareResourcesSnapshotFromInstalledGame { msg, frac in
-                    Task { @MainActor in
-                        self.statusMessage = msg
-                        self.progressValue = frac
+                let snap = try await AovModUpdaterEngine.shared.prepareResourcesSnapshotFromInstalledGame(
+                    detailedProgress: { update in
+                        Task { @MainActor in
+                            self.statusMessage = update.stage
+                            self.statusDetail = update.detail
+                            self.progressValue = update.fraction
+                        }
                     }
-                }
+                )
                 await MainActor.run {
                     self.cachedSnapshot = snap
                     self.inspectionPreview = nil
@@ -862,8 +873,9 @@ struct UpdateModSkinView: View {
         guard let snap = cachedSnapshot, let modURL = selectedOldModURL else { return }
         activeTask?.cancel()
         isWorking = true
-        progressValue = 0.1
+        progressValue = nil
         statusMessage = language.text("modupdater.progress.inspecting_server")
+        statusDetail = modURL.lastPathComponent
         let pw = inputPassword
 
         activeTask = Task {
@@ -871,13 +883,15 @@ struct UpdateModSkinView: View {
                 let insp = try await AovModUpdaterEngine.shared.inspectOldMod(
                     snapshot: snap,
                     oldModURL: modURL,
-                    inputPassword: pw
-                ) { msg, frac in
-                    Task { @MainActor in
-                        self.statusMessage = msg
-                        self.progressValue = frac
+                    inputPassword: pw,
+                    detailedProgress: { update in
+                        Task { @MainActor in
+                            self.statusMessage = update.stage
+                            self.statusDetail = update.detail
+                            self.progressValue = update.fraction
+                        }
                     }
-                }
+                )
                 await MainActor.run {
                     self.inspectionPreview = insp
                     self.isWorking = false
@@ -898,8 +912,9 @@ struct UpdateModSkinView: View {
         activeTask?.cancel()
         isWorking = true
         updatedOutput = nil
-        progressValue = 0.08
+        progressValue = nil
         statusMessage = language.text("modupdater.progress.checking_server_cache")
+        statusDetail = modURL.lastPathComponent
         let pw = inputPassword
         let outPw = outputPassword.trimmingCharacters(in: .whitespacesAndNewlines)
         let upg = upgradeMissingFeatures
@@ -922,13 +937,15 @@ struct UpdateModSkinView: View {
                     outputFormat: selectedOutFormat,
                     outputPassword: outPw.isEmpty ? nil : outPw,
                     totoAuthor: "Totorox",
-                    gateID: verifiedGateID
-                ) { msg, frac in
-                    Task { @MainActor in
-                        self.statusMessage = msg
-                        self.progressValue = frac
+                    gateID: verifiedGateID,
+                    detailedProgress: { update in
+                        Task { @MainActor in
+                            self.statusMessage = update.stage
+                            self.statusDetail = update.detail
+                            self.progressValue = update.fraction
+                        }
                     }
-                }
+                )
                 await MainActor.run {
                     self.updatedOutput = output
                     if let insp = output.inspection {

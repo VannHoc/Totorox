@@ -87,6 +87,18 @@ public struct AovMergeResult: Equatable, Sendable {
     public let logs: [String]
 }
 
+public struct AovMergeProgressUpdate: Sendable {
+    public let stage: String
+    public let detail: String
+    public let fraction: Double?
+
+    public init(stage: String, detail: String = "", fraction: Double? = nil) {
+        self.stage = stage
+        self.detail = detail
+        self.fraction = fraction
+    }
+}
+
 public enum AovModMergerError: LocalizedError {
     case insufficientInputMods
     case invalidArchive(String)
@@ -435,14 +447,35 @@ public final class AovModMergerEngine: @unchecked Sendable {
         outputPassword: String? = nil,
         encryptionContext: TotoPackageWriter.EncryptionContext? = nil,
         gateID: String? = nil,
-        progress: @escaping @Sendable (String, Double) -> Void
+        detailedProgress: (@Sendable (AovMergeProgressUpdate) -> Void)? = nil,
+        progress: @escaping @Sendable (String, Double) -> Void = { _, _ in }
     ) async throws -> AovMergeResult {
         guard inputURLs.count >= 2 else {
             throw AovModMergerError.insufficientInputMods
         }
 
-        // BƯỚC 1: Đọc nhanh danh mục Central Directory của tất cả các gói mod (< 5ms mỗi gói)
-        progress(AppLanguage.current.text("merge.progress.reading_catalog"), 0.05)
+        let formatByteCount: @Sendable (Int64) -> String = { bytes in
+            ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file)
+        }
+        let formatBytePair: @Sendable (Int64, Int64) -> String = { done, total in
+            if total > 0 {
+                let clamped = min(max(0, done), total)
+                return "\(formatByteCount(clamped)) / \(formatByteCount(total))"
+            }
+            return formatByteCount(done)
+        }
+        let emit: @Sendable (String, String, Double?) -> Void = { stage, detail, frac in
+            detailedProgress?(AovMergeProgressUpdate(stage: stage, detail: detail, fraction: frac))
+            progress(stage, frac ?? 0.55)
+        }
+
+        // BƯỚC 1: Đọc nhanh danh mục Central Directory của tất cả các gói mod
+        let totalInputCount = max(inputURLs.count, 1)
+        emit(
+            AppLanguage.current.text("merge.progress.reading_catalog"),
+            "1/\(totalInputCount) · \(inputURLs[0].lastPathComponent)",
+            0.02
+        )
 
         var totoKeysByURL: [URL: Data] = [:]
         var isTotoFlags: [Bool] = []
@@ -514,6 +547,12 @@ public final class AovModMergerEngine: @unchecked Sendable {
             var items: [ModMetadata] = []
             for (idx, url) in inputURLs.enumerated() {
                 let isTotoInput = isTotoFlags[idx]
+                let stepFrac = 0.02 + 0.14 * (Double(idx) / Double(totalInputCount))
+                emit(
+                    AppLanguage.current.text("merge.progress.reading_catalog"),
+                    "\(idx + 1)/\(totalInputCount) · \(url.lastPathComponent)",
+                    stepFrac
+                )
                 let workingURL = isTotoInput
                     ? try Self.materializeTotoAsStoredZip(at: url, into: materializedDir, key: capturedTotoKeys[url])
                     : url
@@ -533,6 +572,12 @@ public final class AovModMergerEngine: @unchecked Sendable {
                     : inspected.summary
                 effURLs.append(workingURL)
                 items.append(ModMetadata(summary: preservedSummary, headers: inspected.headers))
+                let doneFrac = 0.02 + 0.14 * (Double(idx + 1) / Double(totalInputCount))
+                emit(
+                    AppLanguage.current.text("merge.progress.reading_catalog"),
+                    "\(idx + 1)/\(totalInputCount) · \(url.lastPathComponent)",
+                    doneFrac
+                )
             }
             return (effURLs, items)
         }.value
@@ -662,8 +707,13 @@ public final class AovModMergerEngine: @unchecked Sendable {
         var blobAliases: [[String: Any]] = []
         var firstBlobSourceBySignature: [String: (modIndex: Int, path: String)] = [:]
         if !collidingRefs.isEmpty {
-            progress(AppLanguage.current.text("merge.progress.extracting_configs", detectedConflicts), 0.2)
-            for ref in collidingRefs {
+            let totalConfigRefs = collidingRefs.count
+            let totalConfigBytes = collidingRefs.reduce(Int64(0)) { $0 + Int64($1.header.uncompressedSize) }
+            var processedConfigBytes: Int64 = 0
+            var lastConfigEmitNs: UInt64 = 0
+            let extractTitle = AppLanguage.current.text("merge.progress.extracting_configs", detectedConflicts)
+            emit(extractTitle, "0/\(totalConfigRefs) · \(formatBytePair(0, totalConfigBytes))", 0.16)
+            for (refIdx, ref) in collidingRefs.enumerated() {
                 let sourceVer = modMetas[ref.modIndex].summary.resourceVersion
                 let canonical = Self.normalizeAovPath(ref.originalPath, fallbackVersion: targetVersion) ?? ref.originalPath
                 let normalizedForServer = Self.remapResourceVersion(
@@ -681,12 +731,26 @@ public final class AovModMergerEngine: @unchecked Sendable {
                             "target_path": normalizedForServer,
                         ])
                     }
-                    continue
+                    processedConfigBytes += Int64(ref.header.uncompressedSize)
+                } else {
+                    let modURL = effectiveInputURLs[ref.modIndex]
+                    let fileData = try PatchZipConverter.shared.extractZipEntry(header: ref.header, from: modURL)
+                    firstBlobSourceBySignature[signature] = (modIndex: ref.modIndex, path: normalizedForServer)
+                    configBundleEntries.append((path: "mod_\(ref.modIndex)/\(normalizedForServer)", data: fileData))
+                    processedConfigBytes += Int64(ref.header.uncompressedSize)
                 }
-                let modURL = effectiveInputURLs[ref.modIndex]
-                let fileData = try PatchZipConverter.shared.extractZipEntry(header: ref.header, from: modURL)
-                firstBlobSourceBySignature[signature] = (modIndex: ref.modIndex, path: normalizedForServer)
-                configBundleEntries.append((path: "mod_\(ref.modIndex)/\(normalizedForServer)", data: fileData))
+                let nowNs = DispatchTime.now().uptimeNanoseconds
+                if refIdx + 1 == totalConfigRefs || lastConfigEmitNs == 0 || (nowNs >= lastConfigEmitNs && nowNs - lastConfigEmitNs >= 75_000_000) {
+                    lastConfigEmitNs = nowNs
+                    let subFrac = totalConfigBytes > 0
+                        ? min(max(Double(processedConfigBytes) / Double(totalConfigBytes), 0), 1)
+                        : Double(refIdx + 1) / Double(max(1, totalConfigRefs))
+                    emit(
+                        extractTitle,
+                        "\(refIdx + 1)/\(totalConfigRefs) · \(formatBytePair(processedConfigBytes, totalConfigBytes))",
+                        0.16 + 0.14 * subFrac
+                    )
+                }
             }
         }
 
@@ -730,25 +794,60 @@ public final class AovModMergerEngine: @unchecked Sendable {
             throw AovModMergerError.zipCreationFailed(AppLanguage.current.text("merge.error.build_config"))
         }
 
-        progress(AppLanguage.current.text("merge.progress.uploading_server"), 0.5)
+        let uploadBundleBytes = Int64(configBundleData.count)
+        emit(
+            AppLanguage.current.text("merge.progress.uploading_server"),
+            formatBytePair(0, uploadBundleBytes),
+            0.30
+        )
 
         let planResult = await APIService.shared.mergePlanWithQueue(
             fileURL: configBundleURL,
             configJSON: configJSON,
             token: LicenseManager.shared.authToken,
             hwid: LicenseManager.shared.deviceIdentifier,
-            gateID: gateID
+            gateID: gateID,
+            onTransferProgress: { transfer in
+                switch transfer {
+                case .uploading(let sent, let total, let chunkIdx, let totalChunks):
+                    let effectiveTotal = total > 0 ? total : uploadBundleBytes
+                    let stageTitle: String
+                    if let chunkIdx, let totalChunks, totalChunks > 1 {
+                        stageTitle = AppLanguage.current.text("merge.progress.uploading_chunk", chunkIdx, totalChunks)
+                    } else {
+                        stageTitle = AppLanguage.current.text("merge.progress.uploading_server")
+                    }
+                    let frac: Double? = effectiveTotal > 0
+                        ? 0.30 + 0.18 * min(max(Double(sent) / Double(effectiveTotal), 0), 1)
+                        : nil
+                    emit(stageTitle, formatBytePair(sent, effectiveTotal), frac)
+                case .downloadingResult(let received, let expected):
+                    let frac: Double? = expected > 0
+                        ? 0.52 + 0.13 * min(max(Double(received) / Double(expected), 0), 1)
+                        : nil
+                    emit(
+                        AppLanguage.current.text("merge.progress.downloading_result"),
+                        formatBytePair(received, expected),
+                        frac
+                    )
+                }
+            }
         ) { stage in
             switch stage {
             case .uploadingChunk(let index, let total):
-                let frac = 0.45 + (0.08 * Double(index) / Double(max(1, total)))
-                progress(AppLanguage.current.text("merge.progress.uploading_chunk", index, total), frac)
-            case .queued(let position, _):
-                progress(AppLanguage.current.text("merge.progress.queued", position), 0.56)
+                let frac = 0.30 + (0.18 * Double(max(0, index - 1)) / Double(max(1, total)))
+                emit(
+                    AppLanguage.current.text("merge.progress.uploading_chunk", index, total),
+                    formatBytePair(0, uploadBundleBytes),
+                    frac
+                )
+            case .queued(let position, let queueLength):
+                let detail = queueLength > 1 ? "#\(position) / \(queueLength)" : "#\(position)"
+                emit(AppLanguage.current.text("merge.progress.queued", position), detail, nil)
             case .processing:
-                progress(AppLanguage.current.text("merge.progress.processing"), 0.63)
+                emit(AppLanguage.current.text("merge.progress.processing"), "", nil)
             case .downloadingResult:
-                progress(AppLanguage.current.text("merge.progress.downloading_result"), 0.70)
+                emit(AppLanguage.current.text("merge.progress.downloading_result"), "", nil)
             }
         }
 
@@ -765,7 +864,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
             throw AovModMergerError.invalidArchive(AppLanguage.current.text("merge.error.invalid_server_response"))
         }
 
-        progress(AppLanguage.current.text("merge.progress.packing_zip"), 0.75)
+        emit(AppLanguage.current.text("merge.progress.packing_zip"), "", 0.65)
 
         // BƯỚC 5: Nhận và giải nén các file server đã merge (nếu có)
         var serverMergedEntries: [String: Data] = [:]
@@ -901,19 +1000,8 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 totoWriter?.cancel()
             }
 
-            // 1. Ghi các file cấu hình server đã merge
-            for path in serverMergedEntries.keys.sorted() {
-                guard let data = serverMergedEntries[path] else { continue }
-                if let zw = zipWriter {
-                    try zw.add(path: path, data: data)
-                } else if let tw = totoWriter {
-                    try tw.add(path: path, data: data)
-                }
-            }
-
-            // 2. Ghi toàn bộ các file còn lại (cấu hình không xung đột + tài nguyên nặng)
-            // Gom nhóm nguyên tử các cặp `<stem>.assetbundle` + `<stem>_raw*.assetbundle` và cụm Battle HUD chung
-            // để không bao giờ trộn nửa bundle của Mod A với nửa `_raw` của Mod B.
+            // Xác định trước danh sách các tệp local sẽ ghi để tính đúng tổng số tệp & dung lượng
+            // cho thanh tiến độ đóng gói thực (tránh đứng cứng tại 75%).
             var modIndicesByPath: [String: Set<Int>] = [:]
             var nonEmptyModsByPath: [String: Set<Int>] = [:]
             for (key, refs) in pathGroups where !serverMergedKeys.contains(key) {
@@ -932,6 +1020,8 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 modIndicesByPath: modIndicesByPath
             )
 
+            var winningLocalEntries: [(normalizedKey: String, winner: ModHeaderRef)] = []
+            winningLocalEntries.reserveCapacity(pathGroups.count)
             for normalizedKey in pathGroups.keys.sorted() {
                 guard !Self.isForbiddenTauntResourcePath(normalizedKey) else { continue }
                 guard !serverMergedKeys.contains(normalizedKey) else { continue }
@@ -965,6 +1055,56 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 guard let winner = Self.selectWinningLocalRef(candidateRefs, buildInfoByModIndex: buildInfoByModIndex) else {
                     continue
                 }
+                winningLocalEntries.append((normalizedKey: normalizedKey, winner: winner))
+            }
+
+            let sortedServerKeys = serverMergedEntries.keys.sorted()
+            let totalPackEntries = max(1, sortedServerKeys.count + winningLocalEntries.count)
+            let serverPackBytes = sortedServerKeys.reduce(Int64(0)) { $0 + Int64(serverMergedEntries[$1]?.count ?? 0) }
+            let localPackBytes = winningLocalEntries.reduce(Int64(0)) { acc, item in
+                let weight = outputFormat == .zip ? item.winner.header.compressedSize : item.winner.header.uncompressedSize
+                return acc + Int64(weight)
+            }
+            let totalPackBytes = serverPackBytes + localPackBytes
+            let packStageTitle = AppLanguage.current.text("merge.progress.packing_zip")
+            var writtenPackEntries = 0
+            var writtenPackBytes: Int64 = 0
+            var lastPackEmitNs: UInt64 = 0
+
+            let emitPackProgress: (Bool) -> Void = { force in
+                let nowNs = DispatchTime.now().uptimeNanoseconds
+                if !force, lastPackEmitNs != 0, nowNs >= lastPackEmitNs, (nowNs - lastPackEmitNs) < 70_000_000 {
+                    return
+                }
+                lastPackEmitNs = nowNs
+                let ratio: Double = totalPackBytes > 0
+                    ? min(max(Double(writtenPackBytes) / Double(totalPackBytes), 0), 1)
+                    : min(max(Double(writtenPackEntries) / Double(totalPackEntries), 0), 1)
+                let frac = 0.65 + 0.34 * ratio
+                let detail = "\(writtenPackEntries)/\(totalPackEntries) · \(formatBytePair(writtenPackBytes, totalPackBytes))"
+                emit(packStageTitle, detail, frac)
+            }
+
+            emitPackProgress(true)
+
+            // 1. Ghi các file cấu hình server đã merge
+            for path in sortedServerKeys {
+                guard let data = serverMergedEntries[path] else { continue }
+                if let zw = zipWriter {
+                    try zw.add(path: path, data: data)
+                } else if let tw = totoWriter {
+                    try tw.add(path: path, data: data)
+                }
+                writtenPackEntries += 1
+                writtenPackBytes += Int64(data.count)
+                emitPackProgress(false)
+            }
+
+            // 2. Ghi toàn bộ các file còn lại (cấu hình không xung đột + tài nguyên nặng)
+            for item in winningLocalEntries {
+                let normalizedKey = item.normalizedKey
+                let winner = item.winner
+                let entryWeight = Int64(outputFormat == .zip ? winner.header.compressedSize : winner.header.uncompressedSize)
                 guard let sourceHandle = modHandles[winner.modIndex] else {
                     throw AovModMergerError.invalidArchive(
                         AppLanguage.current.text("merge.error.open_source_mod", summaries[winner.modIndex].fileName)
@@ -981,10 +1121,16 @@ public final class AovModMergerEngine: @unchecked Sendable {
                     let normalizedPkgData = Self.ensurePkgArchiveStored(rawPkgData)
                     if let tw = totoWriter {
                         try tw.add(path: winner.remappedPath, data: normalizedPkgData)
+                        writtenPackEntries += 1
+                        writtenPackBytes += entryWeight
+                        emitPackProgress(false)
                         continue
                     }
                     if winner.header.compressionMethod != 0 || normalizedPkgData != rawPkgData {
                         try zipWriter?.add(path: winner.remappedPath, data: normalizedPkgData)
+                        writtenPackEntries += 1
+                        writtenPackBytes += entryWeight
+                        emitPackProgress(false)
                         continue
                     }
                 }
@@ -1007,7 +1153,12 @@ public final class AovModMergerEngine: @unchecked Sendable {
                         archiveURL: effectiveInputURLs[winner.modIndex]
                     )
                 }
+                writtenPackEntries += 1
+                writtenPackBytes += entryWeight
+                emitPackProgress(false)
             }
+
+            emitPackProgress(true)
 
             let totalFiles: Int
             if let zw = zipWriter {
@@ -1025,7 +1176,11 @@ public final class AovModMergerEngine: @unchecked Sendable {
             let serverFilesCount = serverMergedEntries.count
 
             let finalLogs = logs + [AppLanguage.current.text("merge.log.server_merged", serverFilesCount, mergedConflicts)]
-            progress(AppLanguage.current.text("merge.progress.done"), 1.0)
+            emit(
+                AppLanguage.current.text("merge.progress.done"),
+                "\(totalFiles) · \(formatByteCount(outputSize))",
+                1.0
+            )
 
             return AovMergeResult(
                 outputZipURL: outURL,

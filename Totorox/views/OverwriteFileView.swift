@@ -2801,31 +2801,17 @@ private struct OverwriteBackupDetailSheet: View {
                     // MARK: - Card Hành động: Khôi phục & Xóa bản sao lưu
                     VStack(spacing: 12) {
                         if isRestoring {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    ProgressView()
-                                        .scaleEffect(0.85)
-                                        .tint(TotoroxTheme.mintAccent)
-                                    Text(language.text("overwrite.backup.restoring_progress", restoreCompleted, max(restoreTotal, 1)))
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(TotoroxTheme.textPrimary)
-                                    Spacer()
-                                }
-                                if restoreTotal > 0 {
-                                    ProgressView(value: Double(restoreCompleted), total: Double(restoreTotal))
-                                        .tint(TotoroxTheme.mintAccent)
-                                }
-                                if !restoreCurrentName.isEmpty {
-                                    Text(restoreCurrentName)
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(TotoroxTheme.textSecondary)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                }
-                            }
-                            .padding(12)
-                            .background(TotoroxTheme.searchBackground)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            let restoreFraction: Double? = restoreTotal > 0
+                                ? min(max(Double(restoreCompleted) / Double(restoreTotal), 0), 1)
+                                : nil
+                            TotoroxProgressCard(
+                                title: language.text("overwrite.backup.restoring_progress", restoreCompleted, max(restoreTotal, 1)),
+                                detailText: restoreCurrentName,
+                                fraction: restoreFraction,
+                                backgroundColor: TotoroxTheme.searchBackground,
+                                borderColor: TotoroxTheme.mintAccent.opacity(0.25),
+                                cornerRadius: 13
+                            )
                         }
 
                         // Nút Khôi phục về trước khi đè

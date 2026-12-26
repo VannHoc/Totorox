@@ -188,6 +188,47 @@ private enum ModDestinationAction {
 
 // MARK: - ModStoreView (Kho Mod Skin Trực Tuyến)
 
+/// Thread-safe exponential moving average transfer speed estimator for live download UI.
+private final class DownloadSpeedEstimator: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lastSampleTimeNs: UInt64 = 0
+    private var lastSampleBytes: Int64 = 0
+    private var smoothedBytesPerSec: Double = 0
+
+    func reset() {
+        lock.lock()
+        lastSampleTimeNs = DispatchTime.now().uptimeNanoseconds
+        lastSampleBytes = 0
+        smoothedBytesPerSec = 0
+        lock.unlock()
+    }
+
+    func sample(totalBytes: Int64) -> Double {
+        let now = DispatchTime.now().uptimeNanoseconds
+        lock.lock()
+        defer { lock.unlock() }
+        if lastSampleTimeNs == 0 {
+            lastSampleTimeNs = now
+            lastSampleBytes = max(0, totalBytes)
+            return 0
+        }
+        let dtNs = now > lastSampleTimeNs ? (now - lastSampleTimeNs) : 0
+        guard dtNs >= 200_000_000 else {
+            return smoothedBytesPerSec
+        }
+        let deltaBytes = max(Int64(0), totalBytes - lastSampleBytes)
+        let instantRate = Double(deltaBytes) / (Double(dtNs) / 1_000_000_000.0)
+        if smoothedBytesPerSec <= 0 {
+            smoothedBytesPerSec = instantRate
+        } else {
+            smoothedBytesPerSec = smoothedBytesPerSec * 0.65 + instantRate * 0.35
+        }
+        lastSampleTimeNs = now
+        lastSampleBytes = max(lastSampleBytes, totalBytes)
+        return smoothedBytesPerSec
+    }
+}
+
 struct ModStoreView: View {
     var isEmbedded: Bool = false
     var config: ModStoreSectionConfig = .aovModSkin
@@ -265,7 +306,8 @@ struct ModStoreView: View {
     @State private var isDownloading: Bool = false
     @State private var downloadTitle: String = ""
     @State private var downloadByteSummary: String = ""
-    @State private var downloadFraction: Double = 0.0
+    @State private var downloadSpeedText: String = ""
+    @State private var downloadFraction: Double? = nil
     @State private var activeDownloadTask: Task<Void, Never>? = nil
     @State private var cachedMergedHeroes: [AOVHeroCatalogItem] = []
     @State private var cachedHeroIconLookup: [Int: URL] = [:]
@@ -1438,38 +1480,23 @@ struct ModStoreView: View {
     private var bottomActionDock: some View {
         VStack(spacing: 10) {
             if isDownloading {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .tint(accentColor)
-                            .scaleEffect(0.85)
-                        Text(downloadTitle)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(cardTextPrimary)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Button(language.text("common.cancel")) {
-                            cancelActiveDownload()
-                        }
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.red)
+                TotoroxProgressCard(
+                    title: downloadTitle,
+                    detailText: downloadByteSummary,
+                    trailingDetailText: downloadSpeedText,
+                    fraction: downloadFraction,
+                    accentColor: accentColor,
+                    titleColor: cardTextPrimary,
+                    detailColor: cardTextSecondary,
+                    backgroundColor: Color.clear,
+                    borderColor: Color.clear,
+                    cornerRadius: 12,
+                    onCancel: {
+                        cancelActiveDownload()
                     }
-
-                    ProgressView(value: min(max(downloadFraction, 0.03), 1.0), total: 1.0)
-                        .tint(accentColor)
-
-                    if !downloadByteSummary.isEmpty {
-                        HStack {
-                            Text(downloadByteSummary)
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .foregroundStyle(cardTextSecondary)
-                            Spacer()
-                            Text("\(Int(min(max(downloadFraction, 0.0), 1.0) * 100))%")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundStyle(accentColor)
-                        }
-                    }
-                }
+                )
+                .padding(.horizontal, -14)
+                .padding(.vertical, -10)
             } else {
                 let selectedItems = selectedModsList
                 let count = selectedItems.count
@@ -1909,7 +1936,8 @@ struct ModStoreView: View {
         isDownloading = false
         downloadTitle = ""
         downloadByteSummary = ""
-        downloadFraction = 0.0
+        downloadSpeedText = ""
+        downloadFraction = nil
     }
 
     private var mergeQueuePillButton: some View {
@@ -2391,8 +2419,11 @@ struct ModStoreView: View {
 
         let activeLanguage = language
         isDownloading = true
-        downloadFraction = 0.02
-        downloadByteSummary = ""
+        downloadFraction = nil
+        downloadByteSummary = entries[0].fileSize > 0
+            ? TotoroxProgressFormatter.formatBytesPair(completed: 0, total: entries[0].fileSize)
+            : ""
+        downloadSpeedText = ""
         downloadTitle = activeLanguage.text("modstore.downloading_item", 1, entries.count, entries[0].displayName)
 
         let task = Task {
@@ -2400,6 +2431,7 @@ struct ModStoreView: View {
             var protectedURLs = Set<URL>()
             var didConsumeRemoteQuota = false
             var preserveAOVStagedFiles = false
+            let speedEstimator = DownloadSpeedEstimator()
             defer {
                 if isAOVCatalog && !preserveAOVStagedFiles {
                     resolvedURLs.forEach { try? FileManager.default.removeItem(at: $0) }
@@ -2416,10 +2448,17 @@ struct ModStoreView: View {
                     }
                     await MainActor.run {
                         self.downloadFraction = Double(index + 1) / Double(entries.count)
+                        self.downloadByteSummary = TotoroxProgressFormatter.formatBytesPair(
+                            completed: entry.fileSize,
+                            total: entry.fileSize
+                        )
+                        self.downloadSpeedText = ""
                     }
                     continue
                 }
 
+                speedEstimator.reset()
+                let knownItemTotal = entry.fileSize > 0 ? entry.fileSize : 0
                 await MainActor.run {
                     self.downloadTitle = activeLanguage.text(
                         "modstore.downloading_item",
@@ -2427,12 +2466,19 @@ struct ModStoreView: View {
                         entries.count,
                         entry.displayName
                     )
-                    let baseFrac = Double(index) / Double(entries.count)
-                    self.downloadFraction = max(0.03, baseFrac)
-                    self.downloadByteSummary = ByteCountFormatter.string(fromByteCount: entry.fileSize, countStyle: .file)
+                    if knownItemTotal > 0 {
+                        self.downloadFraction = Double(index) / Double(entries.count)
+                        self.downloadByteSummary = TotoroxProgressFormatter.formatBytesPair(
+                            completed: 0,
+                            total: knownItemTotal
+                        )
+                    } else {
+                        self.downloadFraction = nil
+                        self.downloadByteSummary = ""
+                    }
+                    self.downloadSpeedText = ""
                 }
 
-                let itemTotal = max(Int64(1), entry.fileSize)
                 let totalCount = entries.count
                 let itemIndex = index
 
@@ -2477,15 +2523,25 @@ struct ModStoreView: View {
 
                 guard !Task.isCancelled else { return }
                 let progressHandler: @Sendable (Int64, Int64) -> Void = { completed, expected in
-                    let effectiveTotal = expected > 0 ? expected : itemTotal
-                    let itemPct = min(max(Double(completed) / Double(max(1, effectiveTotal)), 0.0), 1.0)
-                    let overallPct = (Double(itemIndex) + itemPct) / Double(max(1, totalCount))
-                    let doneText = ByteCountFormatter.string(fromByteCount: completed, countStyle: .file)
-                    let totalText = ByteCountFormatter.string(fromByteCount: effectiveTotal, countStyle: .file)
+                    let effectiveTotal = expected > 0 ? expected : knownItemTotal
+                    let overallPct: Double?
+                    if effectiveTotal > 0 {
+                        let itemPct = min(max(Double(completed) / Double(effectiveTotal), 0.0), 1.0)
+                        overallPct = (Double(itemIndex) + itemPct) / Double(max(1, totalCount))
+                    } else {
+                        overallPct = nil
+                    }
+                    let summary = TotoroxProgressFormatter.formatBytesPair(
+                        completed: completed,
+                        total: effectiveTotal
+                    )
+                    let rate = speedEstimator.sample(totalBytes: completed)
+                    let speedText = TotoroxProgressFormatter.formatSpeed(rate)
                     Task { @MainActor in
                         guard self.isDownloading else { return }
                         self.downloadFraction = overallPct
-                        self.downloadByteSummary = "\(doneText) / \(totalText)"
+                        self.downloadByteSummary = summary
+                        self.downloadSpeedText = speedText
                     }
                 }
 
@@ -2733,7 +2789,8 @@ struct ModStoreView: View {
         activeDownloadTask = nil
         downloadTitle = ""
         downloadByteSummary = ""
-        downloadFraction = 0.0
+        downloadSpeedText = ""
+        downloadFraction = nil
     }
 
     @MainActor
@@ -4712,19 +4769,14 @@ private struct AOVModCartSheet: View {
 
             VStack(spacing: 10) {
                 if let progressMsg = cartBuildProgressText, !progressMsg.isEmpty {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                            .tint(accentColor)
-                        Text(progressMsg)
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(10)
-                    .background(accentColor.opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    TotoroxProgressCard(
+                        title: progressMsg,
+                        fraction: nil,
+                        accentColor: accentColor,
+                        backgroundColor: accentColor.opacity(0.08),
+                        borderColor: accentColor.opacity(0.24),
+                        cornerRadius: 12
+                    )
                 }
 
                 HStack {
@@ -4892,17 +4944,17 @@ private struct AOVModCartSheet: View {
                                     language.text("modstore.purchased.share_selected_fmt", Int64(selectedEntries.count)),
                                     systemImage: "square.and.arrow.up"
                                 )
-                                .font(.system(size: 13.5, weight: .bold))
+                                .font(.system(size: 13, weight: .bold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.82)
                                 .foregroundStyle(accentColor)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .background(accentColor.opacity(0.13))
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .frame(height: 40)
+                                .background(accentColor.opacity(0.12))
+                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                        .strokeBorder(accentColor.opacity(0.32), lineWidth: 1)
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .strokeBorder(accentColor.opacity(0.28), lineWidth: 0.9)
                                 )
                             }
                             .buttonStyle(TotoroxPressScaleStyle())
@@ -4914,16 +4966,16 @@ private struct AOVModCartSheet: View {
                                     language.text("modstore.action.overwrite_short"),
                                     systemImage: "bolt.fill"
                                 )
-                                .font(.system(size: 13.5, weight: .bold))
+                                .font(.system(size: 13, weight: .bold))
                                 .lineLimit(1)
                                 .foregroundStyle(accentColor)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .background(accentColor.opacity(0.13))
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .frame(height: 40)
+                                .background(accentColor.opacity(0.12))
+                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                        .strokeBorder(accentColor.opacity(0.32), lineWidth: 1)
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .strokeBorder(accentColor.opacity(0.28), lineWidth: 0.9)
                                 )
                             }
                             .buttonStyle(TotoroxPressScaleStyle())
@@ -4936,18 +4988,19 @@ private struct AOVModCartSheet: View {
                                 language.text("modstore.purchased.merge_selected_fmt", Int64(selectedEntries.count)),
                                 systemImage: "square.stack.3d.up.fill"
                             )
-                            .font(.system(size: 13.5, weight: .bold))
+                            .font(.system(size: 13, weight: .bold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.82)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 44)
+                            .frame(height: 40)
                             .background(palette.primaryButtonGradient)
-                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         }
                         .buttonStyle(TotoroxPressScaleStyle())
                     }
-                    .padding(16)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                     .background(TotoroxTheme.cardBackground)
                 }
             }
@@ -5033,16 +5086,18 @@ private struct AOVModCartSheet: View {
     }
 
     private func purchasedActionButtons(for entry: ModStoreDownloadEntry) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             if entry.isProtectedNoExport {
                 Button {
                     onOverwriteEntry(entry)
                 } label: {
                     Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
+                        .frame(height: 34)
                         .background(palette.primaryButtonGradient)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
@@ -5052,12 +5107,18 @@ private struct AOVModCartSheet: View {
                     onMergeEntries([entry])
                 } label: {
                     Label(language.text("modstore.action.send_to_merge_short"), systemImage: "square.stack.3d.up.fill")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(accentColor)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(accentColor.opacity(0.12))
+                        .frame(height: 34)
+                        .background(accentColor.opacity(0.11))
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(accentColor.opacity(0.22), lineWidth: 0.75)
+                        )
                 }
                 .buttonStyle(TotoroxPressScaleStyle())
             } else {
@@ -5065,12 +5126,12 @@ private struct AOVModCartSheet: View {
                     onDownloadEntry(entry)
                 } label: {
                     Label(language.text("modstore.action.download_short"), systemImage: "arrow.down.to.line")
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
+                        .frame(height: 34)
                         .background(palette.primaryButtonGradient)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
@@ -5080,14 +5141,18 @@ private struct AOVModCartSheet: View {
                     onOverwriteEntry(entry)
                 } label: {
                     Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)
                         .foregroundStyle(accentColor)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(accentColor.opacity(0.12))
+                        .frame(height: 34)
+                        .background(accentColor.opacity(0.11))
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(accentColor.opacity(0.22), lineWidth: 0.75)
+                        )
                 }
                 .buttonStyle(TotoroxPressScaleStyle())
 
@@ -5095,14 +5160,18 @@ private struct AOVModCartSheet: View {
                     onMergeEntries([entry])
                 } label: {
                     Label(language.text("modstore.action.merge_tiny"), systemImage: "square.stack.3d.up.fill")
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.82)
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
+                        .frame(height: 34)
                         .background(TotoroxTheme.searchBackground)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(TotoroxTheme.cardBorderColor.opacity(0.75), lineWidth: 0.75)
+                        )
                 }
                 .buttonStyle(TotoroxPressScaleStyle())
             }
@@ -5716,10 +5785,10 @@ private struct CustomSkinCatalogRow: View {
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
-                        .frame(height: 36)
+                        .frame(height: 32)
                         .background(palette.primaryButtonGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .frame(minHeight: 44)
+                        .clipShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                        .frame(minHeight: 38)
                         .contentShape(Rectangle())
                     }
                     .fixedSize(horizontal: true, vertical: false)

@@ -103,7 +103,7 @@ struct PatchConverterView: View {
     @State private var isConverting: Bool = false
     @State private var isCancellingConversion: Bool = false
     @State private var conversionProgressText: String = ""
-    @State private var conversionProgressFraction: Double = 0.0
+    @State private var conversionProgressFraction: Double? = nil
     @State private var conversionTask: Task<Void, Never>? = nil
     @State private var errorPresentation: AppErrorPresentation? = nil
     @State private var convertedFileURL: URL? = nil
@@ -1015,7 +1015,7 @@ struct PatchConverterView: View {
         isConverting = true
         isCancellingConversion = false
         conversionProgressText = source.lastPathComponent
-        conversionProgressFraction = 0.05
+        conversionProgressFraction = nil
         errorPresentation = nil
         convertedFileURL = nil
 
@@ -1043,7 +1043,7 @@ struct PatchConverterView: View {
                 let onProgress: @Sendable (String, Double) -> Void = { stage, frac in
                     Task { @MainActor in
                         self.conversionProgressText = stage
-                        self.conversionProgressFraction = frac
+                        self.conversionProgressFraction = frac >= 0 ? frac : nil
                     }
                 }
                 switch (srcFormat, dstFormat) {

@@ -272,14 +272,11 @@ private struct FolderTaskProgressBanner: View {
                     .disabled(progress.isCancelling)
                 }
 
-                if let frac = fraction {
-                    ProgressView(value: frac, total: 1.0)
-                        .tint(TotoroxTheme.mintAccent)
-                } else {
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .tint(TotoroxTheme.mintAccent)
-                }
+                TotoroxLinearProgressBar(
+                    fraction: fraction,
+                    accentColor: TotoroxTheme.mintAccent,
+                    height: 6
+                )
 
                 if !progress.subtitle.isEmpty {
                     Text(progress.subtitle)
@@ -311,7 +308,6 @@ private struct FolderTaskProgressBanner: View {
 struct ContainerScanProgressBanner: View {
     @ObservedObject private var scanner = AppContainerScanner.shared
     let language: AppLanguage
-    @State private var indeterminatePhase: CGFloat = 0
 
     private var fraction: Double? {
         guard scanner.scanTotal > 0 else { return nil }
@@ -350,28 +346,11 @@ struct ContainerScanProgressBanner: View {
                     }
                 }
 
-                GeometryReader { geo in
-                    let totalWidth = max(geo.size.width, 1)
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(TotoroxTheme.mintAccent.opacity(0.16))
-                            .frame(height: 4)
-
-                        if let fraction {
-                            Capsule()
-                                .fill(TotoroxTheme.mintAccent)
-                                .frame(width: max(8, totalWidth * fraction), height: 4)
-                                .animation(.easeOut(duration: 0.2), value: fraction)
-                        } else {
-                            Capsule()
-                                .fill(TotoroxTheme.mintAccent.opacity(0.8))
-                                .frame(width: totalWidth * 0.32, height: 4)
-                                .offset(x: indeterminatePhase * (totalWidth * 0.68))
-                        }
-                    }
-                }
-                .frame(height: 4)
-                .repeatingEffect($indeterminatePhase, from: 0, to: 1, animation: .easeInOut(duration: 1.0), enabled: fraction == nil)
+                TotoroxLinearProgressBar(
+                    fraction: fraction,
+                    accentColor: TotoroxTheme.mintAccent,
+                    height: 5
+                )
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

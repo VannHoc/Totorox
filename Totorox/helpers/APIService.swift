@@ -642,6 +642,11 @@ final class APIService {
         case downloadingResult
     }
 
+    enum MergeTransferProgress: Sendable {
+        case uploading(sentBytes: Int64, totalBytes: Int64, chunkIndex: Int?, totalChunks: Int?)
+        case downloadingResult(receivedBytes: Int64, expectedBytes: Int64)
+    }
+
     /// Gửi tác vụ gộp vào hàng đợi bất đồng bộ trên server rồi poll trạng thái tới khi xong,
     /// giúp miễn nhiễm hoàn toàn giới hạn timeout 100s của Cloudflare và tải thẳng binary ZIP.
     /// Khi `config_bundle.zip` > 4 MiB, tự động chia thành các mảnh 4 MiB (upload trực tiếp từ Data,
@@ -652,6 +657,7 @@ final class APIService {
         token: String,
         hwid: String,
         gateID: String? = nil,
+        onTransferProgress: (@Sendable (MergeTransferProgress) -> Void)? = nil,
         onStage: @escaping @Sendable (MergeQueueStage) -> Void
     ) async -> Result<MergePlanExecutionResult, APIServiceError> {
         let submitPath = ObfuscatedStrings.mergePlanJobs
@@ -681,6 +687,14 @@ final class APIService {
                     uploadID: uploadID,
                     token: token,
                     hwid: hwid,
+                    onByteProgress: { sent, total, chunkIdx, totalChunks in
+                        onTransferProgress?(.uploading(
+                            sentBytes: sent,
+                            totalBytes: total,
+                            chunkIndex: chunkIdx,
+                            totalChunks: totalChunks
+                        ))
+                    },
                     onStage: onStage
                 ) {
                 case .success(let totalChunks):
@@ -713,7 +727,21 @@ final class APIService {
             submitReq.timeoutInterval = APIService.mergeTimeout
             signRequest(&submitReq)
 
-            let (submitData, submitResp) = try await upload(submitReq, body: body)
+            var trackedSubmitProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+            if attachedFileURL != nil, let transferHandler = onTransferProgress {
+                let capturedSize = fileSize
+                trackedSubmitProgress = { @Sendable sent, total in
+                    let effectiveTotal = total > 0 ? total : capturedSize
+                    transferHandler(.uploading(
+                        sentBytes: sent,
+                        totalBytes: effectiveTotal,
+                        chunkIndex: nil,
+                        totalChunks: nil
+                    ))
+                }
+            }
+
+            let (submitData, submitResp) = try await upload(submitReq, body: body, onProgress: trackedSubmitProgress)
             guard let submitHTTP = submitResp as? HTTPURLResponse else {
                 return .failure(.invalidResponse)
             }
@@ -771,7 +799,17 @@ final class APIService {
                         var bundleData: Data? = nil
                         if statusBody.hasResultZip == true {
                             onStage(.downloadingResult)
-                            switch await downloadMergeJobResult(jobID: submitted.jobId, token: token, hwid: hwid) {
+                            switch await downloadMergeJobResult(
+                                jobID: submitted.jobId,
+                                token: token,
+                                hwid: hwid,
+                                onProgress: { received, expected in
+                                    onTransferProgress?(.downloadingResult(
+                                        receivedBytes: received,
+                                        expectedBytes: expected
+                                    ))
+                                }
+                            ) {
                             case .success(let raw):
                                 bundleData = raw
                             case .failure(let err):
@@ -845,7 +883,8 @@ final class APIService {
     private func downloadMergeJobResult(
         jobID: String,
         token: String,
-        hwid: String
+        hwid: String,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async -> Result<Data, APIServiceError> {
         var components = URLComponents(
             url: baseURL.appendingPathComponent(ObfuscatedStrings.mergePlanJobResult),
@@ -862,20 +901,20 @@ final class APIService {
             applyAuthHeaders(to: &request, token: token, hwid: hwid)
             request.timeoutInterval = APIService.mergeTimeout
             signRequest(&request)
-            do {
-                let (data, response) = try await session.data(for: request)
-                guard let http = response as? HTTPURLResponse else {
-                    lastError = .invalidResponse
-                    continue
+            switch await downloadToTemporaryFile(request: request, expectedBytes: 0, onProgress: onProgress) {
+            case .success(let tempURL):
+                defer { try? FileManager.default.removeItem(at: tempURL) }
+                do {
+                    let data = try Data(contentsOf: tempURL)
+                    return .success(data)
+                } catch {
+                    return .failure(.ioFailure(error.localizedDescription))
                 }
-                guard (200..<300).contains(http.statusCode) else {
-                    let msg = Self.errorMessage(from: data)
-                    handleHTTPErrorStatus(http, message: msg)
-                    return .failure(.serverRejected(status: http.statusCode, message: msg))
+            case .failure(let err):
+                if case .serverRejected = err {
+                    return .failure(err)
                 }
-                return .success(data)
-            } catch {
-                lastError = Self.failure(from: error)
+                lastError = err
                 if attempt == 0 {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                 }
@@ -890,6 +929,7 @@ final class APIService {
         uploadID: String,
         token: String,
         hwid: String,
+        onByteProgress: (@Sendable (_ sentBytes: Int64, _ totalBytes: Int64, _ chunkIndex: Int, _ totalChunks: Int) -> Void)? = nil,
         onStage: @escaping @Sendable (MergeQueueStage) -> Void
     ) async -> Result<Int?, APIServiceError> {
         let chunkSize = APIService.mergeChunkBytes
@@ -910,6 +950,7 @@ final class APIService {
         defer { try? handle.close() }
 
         let chunksPath = ObfuscatedStrings.mergePlanChunks
+        var completedBytesBeforeChunk: Int64 = 0
         for index in 0..<totalChunks {
             let chunkData: Data
             do {
@@ -919,7 +960,10 @@ final class APIService {
             }
             guard !chunkData.isEmpty else { break }
 
+            let chunkByteLen = Int64(chunkData.count)
+            let baseBytes = completedBytesBeforeChunk
             onStage(.uploadingChunk(index: index + 1, total: totalChunks))
+            onByteProgress?(baseBytes, fileSize, index + 1, totalChunks)
 
             let boundary = "Totorox-\(UUID().uuidString)"
             var payload = Data()
@@ -946,10 +990,23 @@ final class APIService {
                 request.timeoutInterval = 180
                 signRequest(&request)
 
+                var chunkUploadProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+                if let reporter = onByteProgress {
+                    let capturedChunkIndex = index + 1
+                    chunkUploadProgress = { @Sendable chunkSent, chunkExpected in
+                        let frac = chunkExpected > 0
+                            ? min(max(Double(chunkSent) / Double(chunkExpected), 0.0), 1.0)
+                            : 0.0
+                        let mapped = min(fileSize, baseBytes + Int64(Double(chunkByteLen) * frac))
+                        reporter(mapped, fileSize, capturedChunkIndex, totalChunks)
+                    }
+                }
+
                 do {
                     let (data, response) = try await upload(
                         request,
-                        body: MultipartBody(boundary: boundary, fileURL: nil, data: payload)
+                        body: MultipartBody(boundary: boundary, fileURL: nil, data: payload),
+                        onProgress: chunkUploadProgress
                     )
                     guard let http = response as? HTTPURLResponse else {
                         lastError = .invalidResponse
@@ -978,6 +1035,8 @@ final class APIService {
             if !sent {
                 return .failure(lastError)
             }
+            completedBytesBeforeChunk = min(fileSize, baseBytes + chunkByteLen)
+            onByteProgress?(completedBytesBeforeChunk, fileSize, index + 1, totalChunks)
         }
         return .success(totalChunks)
     }
@@ -1274,11 +1333,72 @@ final class APIService {
         }
     }
 
+    /// Throttles high-frequency CFNetwork byte progress callbacks (~60ms cadence)
+    /// while guaranteeing monotonic byte counts and final completion notifications.
+    private final class TransferByteThrottle: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lastEmitNs: UInt64 = 0
+        private var maxCompleted: Int64 = 0
+        private let minIntervalNs: UInt64 = 65_000_000
+        private let callback: @Sendable (Int64, Int64) -> Void
+
+        init(callback: @escaping @Sendable (Int64, Int64) -> Void) {
+            self.callback = callback
+        }
+
+        func report(completed rawCompleted: Int64, total rawTotal: Int64) {
+            let now = DispatchTime.now().uptimeNanoseconds
+            let completed = max(0, rawCompleted)
+            let total = max(0, rawTotal)
+
+            lock.lock()
+            let monotonicCompleted = max(maxCompleted, completed)
+            let isDone = total > 0 && monotonicCompleted >= total
+            let isFirst = lastEmitNs == 0 && monotonicCompleted > 0
+            let elapsedOK = now >= lastEmitNs && (now - lastEmitNs) >= minIntervalNs
+            let bytesAdvanced = monotonicCompleted > maxCompleted
+            guard isFirst || isDone || (bytesAdvanced && elapsedOK) else {
+                if monotonicCompleted > maxCompleted {
+                    maxCompleted = monotonicCompleted
+                }
+                lock.unlock()
+                return
+            }
+            maxCompleted = monotonicCompleted
+            lastEmitNs = now
+            lock.unlock()
+
+            callback(monotonicCompleted, total)
+        }
+    }
+
+    /// Lightweight per-task delegate for live upload byte callbacks.
+    /// Does not implement authentication challenge methods so SSL pinning on `session.delegate` remains active.
+    private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        private let throttle: TransferByteThrottle
+
+        init(onProgress: @escaping @Sendable (Int64, Int64) -> Void) {
+            self.throttle = TransferByteThrottle(callback: onProgress)
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            didSendBodyData bytesSent: Int64,
+            totalBytesSent: Int64,
+            totalBytesExpectedToSend: Int64
+        ) {
+            let expected = totalBytesExpectedToSend > 0 ? totalBytesExpectedToSend : 0
+            throttle.report(completed: totalBytesSent, total: expected)
+        }
+    }
+
     /// Gửi body multipart (stream từ tệp tạm, fallback bộ nhớ).
     /// Tệp tạm chỉ bị xoá trong `defer`, tức sau khi `upload` chạy xong.
     private func upload(
         _ request: URLRequest,
-        body: MultipartBody
+        body: MultipartBody,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async throws -> (Data, URLResponse) {
         defer {
             if let fileURL = body.fileURL {
@@ -1291,15 +1411,17 @@ final class APIService {
             tunedRequest.assumesHTTP3Capable = false
         }
 
+        let taskDelegate: URLSessionTaskDelegate? = onProgress.map { UploadProgressDelegate(onProgress: $0) }
+
         if let fileURL = body.fileURL {
             let fileSize = Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             if fileSize > 0, fileSize <= APIService.directMemoryUploadLimit,
                let memData = try? Data(contentsOf: fileURL) {
-                return try await session.upload(for: tunedRequest, from: memData)
+                return try await session.upload(for: tunedRequest, from: memData, delegate: taskDelegate)
             }
-            return try await session.upload(for: tunedRequest, fromFile: fileURL)
+            return try await session.upload(for: tunedRequest, fromFile: fileURL, delegate: taskDelegate)
         }
-        return try await session.upload(for: tunedRequest, from: body.data)
+        return try await session.upload(for: tunedRequest, from: body.data, delegate: taskDelegate)
     }
 
     // MARK: - Kho Mod Skin Trực Tuyến
@@ -1481,17 +1603,17 @@ final class APIService {
     private final class DownloadTaskBox: @unchecked Sendable {
         private let lock = NSLock()
         private var task: URLSessionDownloadTask?
-        private var observation: NSKeyValueObservation?
+        private var observations: [NSKeyValueObservation] = []
         private var isCancelled = false
 
-        func attach(_ newTask: URLSessionDownloadTask, observation obs: NSKeyValueObservation?) {
+        func attach(_ newTask: URLSessionDownloadTask, observations obs: [NSKeyValueObservation]) {
             lock.lock()
             self.task = newTask
-            self.observation = obs
+            self.observations = obs
             let shouldCancel = self.isCancelled
             lock.unlock()
             if shouldCancel {
-                obs?.invalidate()
+                obs.forEach { $0.invalidate() }
                 newTask.cancel()
             } else {
                 newTask.resume()
@@ -1502,19 +1624,19 @@ final class APIService {
             lock.lock()
             isCancelled = true
             let activeTask = task
-            let obs = observation
-            observation = nil
+            let obs = observations
+            observations.removeAll()
             lock.unlock()
-            obs?.invalidate()
+            obs.forEach { $0.invalidate() }
             activeTask?.cancel()
         }
 
-        func invalidateObservation() {
+        func invalidateObservations() {
             lock.lock()
-            let obs = observation
-            observation = nil
+            let obs = observations
+            observations.removeAll()
             lock.unlock()
-            obs?.invalidate()
+            obs.forEach { $0.invalidate() }
         }
     }
 
@@ -1569,6 +1691,90 @@ final class APIService {
         )
     }
 
+    /// Shared tracked download helper returning a temporary file URL moved out of CFNetwork's ephemeral temp location.
+    /// Caller owns and must remove the returned temporary file URL.
+    private func downloadToTemporaryFile(
+        request: URLRequest,
+        expectedBytes: Int64 = 0,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+    ) async -> Result<URL, APIServiceError> {
+        let box = DownloadTaskBox()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let task = self.session.downloadTask(with: request) { [weak self] tempURL, response, error in
+                    box.invalidateObservations()
+                    if let error {
+                        if let urlErr = error as? URLError, urlErr.code == .cancelled {
+                            continuation.resume(returning: .failure(.transport(AppLanguage.current.text("modstore.cancelled"))))
+                        } else {
+                            continuation.resume(returning: .failure(Self.failure(from: error)))
+                        }
+                        return
+                    }
+                    guard let http = response as? HTTPURLResponse, let tempURL else {
+                        if let tempURL { try? FileManager.default.removeItem(at: tempURL) }
+                        continuation.resume(returning: .failure(.invalidResponse))
+                        return
+                    }
+                    guard (200..<300).contains(http.statusCode) else {
+                        let errData = (try? Data(contentsOf: tempURL, options: .mappedIfSafe)) ?? Data()
+                        try? FileManager.default.removeItem(at: tempURL)
+                        let msg = errData.count <= 65_536 ? Self.errorMessage(from: errData) : nil
+                        self?.handleHTTPErrorStatus(http, message: msg)
+                        continuation.resume(returning: .failure(.serverRejected(status: http.statusCode, message: msg)))
+                        return
+                    }
+
+                    let fm = FileManager.default
+                    let stableTemp = fm.temporaryDirectory
+                        .appendingPathComponent("totorox-dl-\(UUID().uuidString).tmp")
+                    do {
+                        try fm.moveItem(at: tempURL, to: stableTemp)
+                        let finalSize = Int64((try? stableTemp.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                        if finalSize > 0 {
+                            onProgress?(finalSize, finalSize)
+                        }
+                        continuation.resume(returning: .success(stableTemp))
+                    } catch {
+                        try? fm.removeItem(at: tempURL)
+                        continuation.resume(returning: .failure(.ioFailure(error.localizedDescription)))
+                    }
+                }
+
+                var obs: [NSKeyValueObservation] = []
+                if let onProgress {
+                    let throttle = TransferByteThrottle(callback: onProgress)
+                    let emitCurrent: @Sendable (URLSessionDownloadTask) -> Void = { t in
+                        let completed = max(
+                            max(0, t.countOfBytesReceived),
+                            max(0, t.progress.completedUnitCount)
+                        )
+                        let expectedFromTask = t.countOfBytesExpectedToReceive > 0 ? t.countOfBytesExpectedToReceive : 0
+                        let expectedFromProgress = t.progress.totalUnitCount > 0 ? t.progress.totalUnitCount : 0
+                        let resolvedTotal: Int64
+                        if expectedFromTask > 0 {
+                            resolvedTotal = expectedFromTask
+                        } else if expectedFromProgress > 0 {
+                            resolvedTotal = expectedFromProgress
+                        } else {
+                            resolvedTotal = max(0, expectedBytes)
+                        }
+                        throttle.report(completed: completed, total: resolvedTotal)
+                    }
+                    obs.append(task.observe(\.countOfBytesReceived, options: [.new]) { t, _ in
+                        emitCurrent(t)
+                    })
+                    obs.append(task.progress.observe(\.completedUnitCount, options: [.new]) { _, _ in
+                        emitCurrent(task)
+                    })
+                }
+                box.attach(task, observations: obs)
+            }
+        } onCancel: {
+            box.cancel()
+        }
+    }
+
     private func performArchiveDownload(
         path: String,
         payload: [String: Any],
@@ -1595,59 +1801,24 @@ final class APIService {
         }
         request.httpBody = bodyData
 
-        let box = DownloadTaskBox()
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                let task = self.session.downloadTask(with: request) { [weak self] tempURL, response, error in
-                    box.invalidateObservation()
-                    if let error {
-                        if let urlErr = error as? URLError, urlErr.code == .cancelled {
-                            continuation.resume(returning: .failure(.transport(AppLanguage.current.text("modstore.cancelled"))))
-                        } else {
-                            continuation.resume(returning: .failure(Self.failure(from: error)))
-                        }
-                        return
-                    }
-                    guard let http = response as? HTTPURLResponse, let tempURL else {
-                        if let tempURL { try? FileManager.default.removeItem(at: tempURL) }
-                        continuation.resume(returning: .failure(.invalidResponse))
-                        return
-                    }
-                    guard (200..<300).contains(http.statusCode) else {
-                        let errData = (try? Data(contentsOf: tempURL, options: .mappedIfSafe)) ?? Data()
-                        try? FileManager.default.removeItem(at: tempURL)
-                        let msg = errData.count <= 65_536 ? Self.errorMessage(from: errData) : nil
-                        self?.handleHTTPErrorStatus(http, message: msg)
-                        continuation.resume(returning: .failure(.serverRejected(status: http.statusCode, message: msg)))
-                        return
-                    }
-
-                    do {
-                        let destURL = try Self.stageModDownload(from: tempURL, fileName: fileName)
-                        DispatchQueue.main.async {
-                            NotificationCenter.default.post(name: APIService.featureUsageChangedNotification, object: nil)
-                        }
-                        continuation.resume(returning: .success(destURL))
-                    } catch {
-                        try? FileManager.default.removeItem(at: tempURL)
-                        continuation.resume(returning: .failure(.ioFailure(error.localizedDescription)))
-                    }
+        switch await downloadToTemporaryFile(
+            request: request,
+            expectedBytes: expectedBytes,
+            onProgress: onProgress
+        ) {
+        case .success(let tempURL):
+            do {
+                let destURL = try Self.stageModDownload(from: tempURL, fileName: fileName)
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: APIService.featureUsageChangedNotification, object: nil)
                 }
-
-                let obs: NSKeyValueObservation?
-                if let onProgress {
-                    obs = task.progress.observe(\.completedUnitCount, options: [.new]) { progress, _ in
-                        let completed = max(0, progress.completedUnitCount)
-                        let total = progress.totalUnitCount > 0 ? progress.totalUnitCount : max(0, expectedBytes)
-                        onProgress(completed, total)
-                    }
-                } else {
-                    obs = nil
-                }
-                box.attach(task, observation: obs)
+                return .success(destURL)
+            } catch {
+                try? FileManager.default.removeItem(at: tempURL)
+                return .failure(.ioFailure(error.localizedDescription))
             }
-        } onCancel: {
-            box.cancel()
+        case .failure(let err):
+            return .failure(err)
         }
     }
 
@@ -3399,6 +3570,7 @@ extension APIService {
         sha256: String,
         token: String,
         hwid: String,
+        onUploadBytes: (@Sendable (Int64, Int64) -> Void)? = nil,
         onChunkProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async -> Result<ModUpdaterResourcesStatusResponse, APIServiceError> {
         let fileSize = Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
@@ -3417,7 +3589,10 @@ extension APIService {
                 fileSize: fileSize,
                 uploadID: uploadID,
                 token: token,
-                hwid: hwid
+                hwid: hwid,
+                onByteProgress: { sent, total, _, _ in
+                    onUploadBytes?(sent, total)
+                }
             ) { stage in
                 if case .uploadingChunk(let idx, let total) = stage {
                     onChunkProgress?(idx, total)
@@ -3448,7 +3623,15 @@ extension APIService {
             request.timeoutInterval = APIService.mergeTimeout
             signRequest(&request)
 
-            let (data, response) = try await upload(request, body: body)
+            var directProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+            if !sendFiles.isEmpty, let uploadBytesHandler = onUploadBytes {
+                let capturedSize = fileSize
+                directProgress = { @Sendable sent, total in
+                    uploadBytesHandler(sent, total > 0 ? total : capturedSize)
+                }
+            }
+
+            let (data, response) = try await upload(request, body: body, onProgress: directProgress)
             guard let http = response as? HTTPURLResponse else {
                 return .failure(.invalidResponse)
             }
@@ -3544,6 +3727,9 @@ extension APIService {
         token: String,
         hwid: String,
         gateID: String? = nil,
+        onUploadBytes: (@Sendable (Int64, Int64) -> Void)? = nil,
+        onServerCompiling: (@Sendable () -> Void)? = nil,
+        onDownloadBytes: (@Sendable (Int64, Int64) -> Void)? = nil,
         onChunkProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async -> Result<ModUpdaterUpdateResponse, APIServiceError> {
         let fileSize = Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
@@ -3566,7 +3752,10 @@ extension APIService {
                 fileSize: fileSize,
                 uploadID: uploadID,
                 token: token,
-                hwid: hwid
+                hwid: hwid,
+                onByteProgress: { sent, total, _, _ in
+                    onUploadBytes?(sent, total)
+                }
             ) { stage in
                 if case .uploadingChunk(let idx, let total) = stage {
                     onChunkProgress?(idx, total)
@@ -3596,7 +3785,22 @@ extension APIService {
             request.timeoutInterval = APIService.mergeTimeout
             signRequest(&request)
 
-            let (data, response) = try await upload(request, body: body)
+            var directProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+            if !sendFiles.isEmpty, let uploadBytesHandler = onUploadBytes {
+                let capturedSize = fileSize
+                let compilingHandler = onServerCompiling
+                directProgress = { @Sendable sent, total in
+                    uploadBytesHandler(sent, total > 0 ? total : capturedSize)
+                    if total > 0 && sent >= total {
+                        compilingHandler?()
+                    }
+                }
+            }
+
+            if sendFiles.isEmpty {
+                onServerCompiling?()
+            }
+            let (data, response) = try await upload(request, body: body, onProgress: directProgress)
             guard let http = response as? HTTPURLResponse else {
                 return .failure(.invalidResponse)
             }
@@ -3629,32 +3833,33 @@ extension APIService {
                 applyAuthHeaders(to: &dlReq, token: token, hwid: hwid)
                 dlReq.timeoutInterval = APIService.mergeTimeout
                 signRequest(&dlReq)
-                do {
-                    let (tempDLURL, dlResp) = try await session.download(for: dlReq)
+                switch await downloadToTemporaryFile(
+                    request: dlReq,
+                    expectedBytes: decoded.sizeBytes,
+                    onProgress: onDownloadBytes
+                ) {
+                case .success(let tempDLURL):
                     defer { try? fm.removeItem(at: tempDLURL) }
-                    guard let dlHTTP = dlResp as? HTTPURLResponse else {
-                        lastDLError = .invalidResponse
-                        continue
+                    do {
+                        try? fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        if fm.fileExists(atPath: destinationURL.path) {
+                            try? fm.removeItem(at: destinationURL)
+                        }
+                        try fm.moveItem(at: tempDLURL, to: destinationURL)
+                        downloaded = true
+                    } catch {
+                        return .failure(.ioFailure(error.localizedDescription))
                     }
-                    guard (200..<300).contains(dlHTTP.statusCode) else {
-                        let errData = (try? Data(contentsOf: tempDLURL, options: .mappedIfSafe)) ?? Data()
-                        let msg = errData.count <= 65_536 ? Self.errorMessage(from: errData) : nil
-                        handleHTTPErrorStatus(dlHTTP, message: msg)
-                        return .failure(.serverRejected(status: dlHTTP.statusCode, message: msg))
+                case .failure(let err):
+                    if case .serverRejected = err {
+                        return .failure(err)
                     }
-                    try? fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    if fm.fileExists(atPath: destinationURL.path) {
-                        try? fm.removeItem(at: destinationURL)
-                    }
-                    try fm.moveItem(at: tempDLURL, to: destinationURL)
-                    downloaded = true
-                    break
-                } catch {
-                    lastDLError = Self.failure(from: error)
+                    lastDLError = err
                     if attempt == 0 {
                         try? await Task.sleep(nanoseconds: 1_000_000_000)
                     }
                 }
+                if downloaded { break }
             }
             guard downloaded else { return .failure(lastDLError) }
 
