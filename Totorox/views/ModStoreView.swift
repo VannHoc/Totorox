@@ -5842,23 +5842,27 @@ private struct CustomSkinOverrideSheet: View {
     @State private var cachedHeroIconURL: URL? = nil
 
     private var accentColor: Color { palette.accent(isDark: isDark) }
-    private static func isPlaceholderTargetName(_ name: String) -> Bool {
+    private static func isPlaceholderTargetName(_ name: String, heroName: String = "") -> Bool {
         let low = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if low.isEmpty { return true }
-        if low == "ex" || low.contains("[ex]") || low.contains("[dnt]") { return true }
+        if low == "ex" || low == "default" || low == "none" || low == "null" { return true }
+        if low.contains("[ex]") || low.contains("[dnt]") || low.contains("未命名") { return true }
+        if low.hasPrefix("ex ") || low.hasPrefix("ex_") || low.hasPrefix("ex-") { return true }
+        if low.hasPrefix("skin #") { return true }
         if low.allSatisfy(\.isNumber) { return true }
+        let heroLow = heroName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !heroLow.isEmpty && low == heroLow { return true }
         return false
     }
 
     private func computeSelectableTargets() -> [APIService.HeroTargetSkinOption] {
-        let namedOnly = targetSkins.filter {
-            $0.skinID != skin.skinID && ($0.isDefault || !Self.isPlaceholderTargetName($0.skinName))
+        var seenIDs = Set<Int>()
+        let cleaned = targetSkins.filter { opt in
+            guard opt.skinID != skin.skinID else { return false }
+            guard seenIDs.insert(opt.skinID).inserted else { return false }
+            return opt.isDefault || !Self.isPlaceholderTargetName(opt.skinName, heroName: skin.heroName)
         }
-        if !namedOnly.isEmpty {
-            return namedOnly
-        }
-        let nonSelf = targetSkins.filter { $0.skinID != skin.skinID }
-        return nonSelf.isEmpty ? targetSkins : nonSelf
+        return cleaned
     }
 
     private var selectableTargets: [APIService.HeroTargetSkinOption] {
