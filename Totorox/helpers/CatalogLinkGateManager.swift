@@ -354,9 +354,10 @@ extension View {
     }
 }
 
-/// Thẻ tiêu đề ngang gọn gàng (chiều cao cố định 78pt), viền sáng mảnh và quầng sáng dịu.
+/// Thẻ tiêu đề ngang gọn gàng (chiều cao cố định 66pt), viền sáng mảnh và quầng sáng dịu.
 struct VibrantHeroHeaderCard<TrailingContent: View>: View {
     let title: String
+    var subtitle: String? = nil
     let iconName: String
     let palette: CatalogScreenPalette
     @ViewBuilder let trailingContent: () -> TrailingContent
@@ -436,12 +437,22 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
                         .shadow(color: Color.black.opacity(0.25), radius: 2, x: 0, y: 1)
                 }
 
-                Text(title)
-                    .font(.system(size: 16.5, weight: .heavy))
-                    .foregroundStyle(Color.white)
-                    .shadow(color: Color.black.opacity(0.28), radius: 3, x: 0, y: 1)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16.5, weight: .heavy))
+                        .foregroundStyle(Color.white)
+                        .shadow(color: Color.black.opacity(0.28), radius: 3, x: 0, y: 1)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.86))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                }
 
                 Spacer(minLength: 6)
 

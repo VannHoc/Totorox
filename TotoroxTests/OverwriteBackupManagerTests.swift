@@ -219,4 +219,55 @@ final class OverwriteBackupManagerTests: XCTestCase {
         )
         XCTAssertFalse(fm.fileExists(atPath: fakeContainerRoot.path))
     }
+
+    @MainActor
+    func testActiveRecorderNotPrunedAndFailedSnapshotsRetained() throws {
+        let fm = FileManager.default
+        let backupRoot = tempRoot.appendingPathComponent("ActivePruneBackups", isDirectory: true)
+        let destRoot = tempRoot.appendingPathComponent("ActiveDest", isDirectory: true)
+        try fm.createDirectory(at: destRoot, withIntermediateDirectories: true)
+
+        let existingFile = destRoot.appendingPathComponent("hero.bytes")
+        try Data("ORIG_HERO".utf8).write(to: existingFile)
+
+        let manager = OverwriteBackupManager(rootDirectory: backupRoot, maxRetainedSessions: 5)
+        let recorder = manager.createRecorder(
+            patchName: "InProgress.zip",
+            bundleID: "",
+            appName: "Game",
+            targetSubfolder: "Documents",
+            destinationRoot: destRoot
+        )
+        recorder.recordBeforeWrite(destinationURL: existingFile, existedBefore: true)
+
+        // Saving an unrelated completed session must NOT prune the active recorder's folder.
+        let otherSession = OverwriteBackupSession(
+            id: UUID(),
+            patchName: "Completed.zip",
+            bundleID: "",
+            appName: "Game",
+            targetSubfolder: "Documents",
+            destinationRootPath: destRoot.path,
+            entries: [
+                OverwriteBackupEntry(
+                    relativePath: "new.bin",
+                    destinationPath: destRoot.appendingPathComponent("new.bin").path,
+                    backupRelativePath: nil,
+                    wasNewFile: true,
+                    originalSize: nil,
+                    writtenSize: 4
+                )
+            ],
+            totalBackupBytes: 0
+        )
+        manager.saveSession(otherSession)
+        let activeDir = backupRoot.appendingPathComponent(recorder.sessionID.uuidString, isDirectory: true)
+        XCTAssertTrue(fm.fileExists(atPath: activeDir.path))
+
+        // Failed overwrites on existing files retain their backup snapshot on finalize.
+        let finalized = recorder.finalize(succeededURLs: [], failedURLs: [existingFile])
+        XCTAssertEqual(finalized?.overwrittenCount, 1)
+        XCTAssertTrue(fm.fileExists(atPath: activeDir.appendingPathComponent("files/00000_hero.bytes").path))
+        manager.finishRecorder(id: recorder.sessionID)
+    }
 }

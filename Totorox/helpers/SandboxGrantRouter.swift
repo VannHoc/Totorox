@@ -1,16 +1,21 @@
 import Foundation
 import Darwin
 
-/// Routes container path access requests on iOS 26+ exclusively through `worse_query`.
+/// Routes container path access requests.
 ///
 /// Architecture notes for maintainers / AI agents:
 /// - Legacy `bad_query` has been completely removed from Totorox. Do NOT re-introduce it.
-/// - There is NO fallback grant backend on iOS 26+: if `WorseQuery.grantGroup == nil`
-///   (missing App Group entitlement/profile, patched build >= 27.3 beta 2, or missing API),
-///   `grant()` returns `-1` immediately.
-/// - iOS 16–18 do not use this router (`majorVersion < 26` returns `-1` immediately).
-/// - iOS 26.0–27.3 beta 1 use `worse_query` exclusively, confirmed via a real `open(2)`
-///   probe (`verifyAccess`) before any handle is cached in `ContainerStore.activeGrantHandles`.
+/// - There is NO fallback grant backend on iOS 26.0–27.3 beta 1: if
+///   `WorseQuery.grantGroup == nil` (missing App Group entitlement/profile,
+///   or missing API), `grant()` returns `-1` immediately.
+/// - iOS 15–18 (`majorVersion < 26`) and iOS 27.3 beta 2 – 27.3 RC (where Apple
+///   patched `worse_query`, train `24C` outside `5000..<5049`) use the vendored
+///   `hotd0g` sandbox escape (`Hotd0g.swift`, `exploit/hotd0g/`) for
+///   `/private/var/mobile/Containers`, `/private/var/mobile/Media` and
+///   `/private/var/mobile/Library`. hotd0g never runs on iOS 26.0–27.3 beta 1.
+/// - iOS 26.0–27.3 beta 1 use `worse_query` exclusively, confirmed via a real
+///   `open(2)` probe (`verifyAccess`) before any handle is cached in
+///   `ContainerStore.activeGrantHandles`.
 enum SandboxGrantRouter {
 
     private static let stateLock = NSLock()
@@ -141,9 +146,10 @@ enum SandboxGrantRouter {
                                   didRepairCache: Bool) -> Int64 {
         guard path.count > 1, path.hasPrefix("/") else { return -1 }
 
-        // iOS 16–18 use direct container access / MHA-C2; do not invoke worse_query there.
-        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 else {
-            return -1
+        // iOS 15–18 and iOS 27.3 beta 2 – 27.3 RC: hotd0g sandbox escape backend (see Hotd0g.swift).
+        // iOS 26.0 – 27.3 beta 1: worse_query only — never fall back to hotd0g there.
+        if Hotd0g.isActiveRoute {
+            return grantViaHotd0g(path: path, requireWrite: requireWrite)
         }
 
         if isNoTokenExhaustedForSession {
@@ -230,7 +236,37 @@ enum SandboxGrantRouter {
     }
 
     static func release(_ handle: Int64) {
+        // hotd0g extensions are consumed for the process lifetime and are not
+        // tracked by worse_query (including on iOS 27.3 beta 2 – 27.3 RC).
+        guard !Hotd0g.isActiveRoute,
+              ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 else { return }
         WorseQuery.release(handle)
+    }
+
+    // MARK: - hotd0g backend (iOS 15–18 & iOS 27.3 beta 2–27.3 RC)
+
+    private static func grantViaHotd0g(path: String, requireWrite: Bool) -> Int64 {
+        guard Hotd0g.isActiveRoute else { return -1 }
+        if verifyAccess(path: path, requireWrite: requireWrite) == 0 {
+            return 1
+        }
+        if let cached = cachedFailure(path: path, requireWrite: requireWrite) { return cached }
+
+        let result = Hotd0g.grant(path: path, requireWrite: requireWrite)
+        guard result.granted else {
+            log("grant: hotd0g failed path=\(path) requireWrite=\(requireWrite) detail=\(result.detail)")
+            rememberFailure(-1, path: path, requireWrite: requireWrite)
+            return -1
+        }
+
+        let check = verifyAccess(path: path, requireWrite: requireWrite)
+        guard check == 0 else {
+            log("grant: hotd0g route=\(result.route) did not cover path=\(path) errno=\(-check)")
+            rememberFailure(check, path: path, requireWrite: requireWrite)
+            return -1
+        }
+        record(backend: "hotd0g-" + result.route, handle: result.handle)
+        return result.handle
     }
 
     // MARK: - Internals

@@ -1041,4 +1041,23 @@ final class FileIOEngineTests: XCTestCase {
         XCTAssertEqual(DirectorySizeService.countImmediateChildren(at: root.path), 2)
         XCTAssertEqual(DirectorySizeService.countImmediateChildren(at: child.path), 2)
     }
+
+    func testDeleteItemUnlinksDirectorySymlinkWithoutTouchingTargetAndReadCapEnforced() async throws {
+        let externalDir = tempDirectory.appendingPathComponent("ExternalTarget", isDirectory: true)
+        try fileManager.createDirectory(at: externalDir, withIntermediateDirectories: true)
+        let keptFile = externalDir.appendingPathComponent("must_keep.txt")
+        try Data("SAFE".utf8).write(to: keptFile)
+
+        let linkDir = tempDirectory.appendingPathComponent("DirSymlink")
+        try fileManager.createSymbolicLink(at: linkDir, withDestinationURL: externalDir)
+
+        try await engine.deleteItem(at: linkDir)
+        XCTAssertFalse(fileManager.fileExists(atPath: linkDir.path))
+        XCTAssertEqual(try Data(contentsOf: keptFile), Data("SAFE".utf8))
+
+        let capFile = tempDirectory.appendingPathComponent("capped.bin")
+        try Data(repeating: 0x55, count: 64).write(to: capFile)
+        XCTAssertNil(ContainerStore.readDataDirectly(atPath: capFile.path, maxBytes: 32))
+        XCTAssertEqual(ContainerStore.readDataDirectly(atPath: capFile.path, maxBytes: 64)?.count, 64)
+    }
 }

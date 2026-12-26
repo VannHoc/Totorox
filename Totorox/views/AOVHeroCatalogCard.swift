@@ -22,7 +22,7 @@ struct AOVHeroCatalogCard: View {
 
     private var accessibilityStatus: String {
         if hasMods {
-            return language == .vietnamese ? "\(hero.modCount) skin" : "\(hero.modCount) mods"
+            return language == .vietnamese ? "\(hero.modCount) skin" : (hero.modCount == 1 ? "1 mod" : "\(hero.modCount) mods")
         }
         return language.text("modstore.hero.no_mods")
     }
@@ -57,37 +57,35 @@ struct AOVHeroCatalogCard: View {
     }
 
     var body: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 9) {
             avatar
                 .opacity(hasMods ? 1.0 : 0.80)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(hero.name)
                     .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(hasMods ? primaryText : secondaryText.opacity(0.82))
+                    .foregroundStyle(hasMods ? primaryText : secondaryText)
                     .lineLimit(2)
                     .minimumScaleFactor(0.78)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if hasMods {
-                    Text(language == .vietnamese ? "\(hero.modCount) skin" : "\(hero.modCount) mod")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(palette.primaryButtonGradient, in: Capsule())
+                    Text(accessibilityStatus)
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(secondaryText)
+                        .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(cardFillColor)
                 .shadow(
-                    color: hasMods ? accent.opacity(isDark ? 0.18 : 0.12) : Color.clear,
+                    color: hasMods ? accent.opacity(isDark ? 0.09 : 0.06) : Color.clear,
                     radius: hasMods ? 5 : 0,
                     y: 2
                 )
@@ -95,10 +93,11 @@ struct AOVHeroCatalogCard: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
-                    hasMods ? accent.opacity(0.70) : palette.glassCardBorder(isDark: isDark).opacity(0.65),
-                    lineWidth: hasMods ? 1.3 : 0.8
+                    hasMods ? accent.opacity(0.34) : palette.glassCardBorder(isDark: isDark).opacity(0.65),
+                    lineWidth: hasMods ? 0.8 : 0.6
                 )
         )
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(hero.name), \(accessibilityStatus)")
     }
@@ -114,8 +113,8 @@ struct AOVHeroCatalogCard: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(
-                        hasMods ? accent.opacity(0.55) : Color.white.opacity(isDark ? 0.22 : 0.72),
-                        lineWidth: hasMods ? 1.1 : 0.8
+                        hasMods ? accent.opacity(0.25) : Color.white.opacity(isDark ? 0.22 : 0.72),
+                        lineWidth: hasMods ? 0.7 : 0.5
                     )
             )
         } else {

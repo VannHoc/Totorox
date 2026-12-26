@@ -3,9 +3,10 @@ import Foundation
 enum ExploitSupportPolicy {
     static let verifiedIOS16Range = "16.0–16.7.x (TrollStore)"
     static let verifiedIOS17Range = "17.0–17.7.x"
-    static let verifiedIOS18Range = "18.0–18.7.1"
+    static let verifiedIOS18Range = "18.0–18.7.x"
     static let verifiedIOS26Range = "26.0–26.0.1"
     static let verifiedWorseQueryRange = "26.0.2–27.3 beta 1"
+    static let verifiedHotd0g27Range = "27.3 beta 2–27.3 RC"
 
     static let verifiedIOS27Builds: [(beta: Int, publicBeta: Int?, build: String)] = [
         (1, nil, "24A5355q"),
@@ -51,9 +52,11 @@ enum ExploitSupportPolicy {
     }
 
     /// Returns true for all supported iOS versions (MHA-C2 on iOS 16 via TrollStore,
-    /// direct kernel path on 17/18/26.0-26.0.1, worse_query on 26.0.2–27.3 beta 1).
-    /// Includes worse_query range: iOS 26.0.2–27.3 beta 1.
+    /// direct kernel path on 17/18.0–18.7.1/26.0–26.0.1/27.0b1–4, hotd0g sandbox escape on
+    /// 18.x and 27.3 beta 2–27.3 RC, worse_query on 26.0.2–27.3 beta 1).
     static func isSupported(major: Int, minor: Int, patch: Int, build: String) -> Bool {
+        guard minor >= 0, patch >= 0 else { return false }
+
         // iOS 16: only the MHA-C2 tier (entitlements + MCM) is available,
         // which requires TrollStore / fake-signing to honor the private
         // entitlements. No kernel exploit path exists for iOS 16.
@@ -61,7 +64,19 @@ enum ExploitSupportPolicy {
             return true
         }
 
+        // iOS 18.x: 18.0–18.7.1 via kernel exploit, 18.7.2–18.7.10 via the vendored
+        // hotd0g sandbox escape (Hotd0g.swift, iOS 15.0–27.3 RC).
+        if major == 18 {
+            return minor <= 7
+        }
+
         if supportsKernelExploit(major: major, minor: minor, patch: patch, build: build) {
+            return true
+        }
+
+        // iOS 27.3 beta 2 – 27.3 RC: worse_query is patched (24C outside 5000..<5049),
+        // routed through hotd0g instead. Keep 26.0.2–27.3 beta 1 on worse_query-only.
+        if major == 27 && supportsHotd0g(major: major, minor: minor, patch: patch, build: build) {
             return true
         }
 
@@ -134,6 +149,21 @@ enum ExploitSupportPolicy {
     static func isIOS273Beta1Build(_ build: String) -> Bool {
         guard build.hasPrefix("24C") else { return false }
         return !isPatchedWorseQueryBuild(build)
+    }
+
+    /// True when `hotd0g` should act as the active sandbox-grant route:
+    /// - iOS 15–18 (`major < 26`), OR
+    /// - iOS 27.3 beta 2 – 27.3 RC (`major == 27, minor == 3, patch == 0`, train `24C`
+    ///   where `worse_query` is patched). iOS 26.0–27.3 beta 1 keeps `worse_query`-only.
+    static func supportsHotd0g(major: Int, minor: Int, patch: Int, build: String = "") -> Bool {
+        guard minor >= 0, patch >= 0 else { return false }
+        if major >= 15 && major < 26 {
+            return true
+        }
+        if major == 27 && minor == 3 && patch == 0 {
+            return build.hasPrefix("24C") && isPatchedWorseQueryBuild(build)
+        }
+        return false
     }
 
 }

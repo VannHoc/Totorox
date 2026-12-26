@@ -26,6 +26,7 @@ class AppLog: ObservableObject {
     private static let noisySubstrings: [String] = [
         "kexploit:",
         "krw:",
+        "hotd0g:",
         "worse_query:",
         "health:",
         "setupLogCapture:",
@@ -78,10 +79,15 @@ class AppLog: ObservableObject {
 
     static func isErrorOrWarning(_ message: String) -> Bool {
         let lower = message.lowercased()
+            .replacingOccurrences(of: "error=none", with: "")
+            .replacingOccurrences(of: "error=0", with: "")
         return errorKeywords.contains { lower.contains($0) }
     }
 
     private static let highSignalDiagnostics: [String] = [
+        "hotd0g: connect ok=true",
+        "hotd0g: granted ",
+        "grant: backend=hotd0g-",
         "worse_query: probe ",
         "worse_query: token probe",
         "worse_query: using App Group",

@@ -14,6 +14,7 @@ final class AppNavigationCoordinator: ObservableObject {
     @Published var pendingOverwriteBundleCandidates: [String] = []
     @Published var pendingMergeModURLs: [URL] = []
     @Published var pendingMergeProtectedURLs: Set<URL> = []
+    @Published var pendingMergeDeleteSourceAfterCopy: Bool = false
     @Published var isModStoreModalPresented: Bool = false
 
     init() {}
@@ -46,9 +47,19 @@ final class AppNavigationCoordinator: ObservableObject {
         self.selectedTab = .catalog
     }
 
-    func navigateToMerge(modURLs: [URL], protectedURLs: Set<URL> = []) {
-        self.pendingMergeProtectedURLs = protectedURLs
+    func navigateToMerge(
+        modURLs: [URL],
+        protectedURLs: Set<URL> = [],
+        deleteSourceAfterCopy: Bool = false
+    ) {
         self.pendingMergeModURLs = modURLs
+        self.pendingMergeProtectedURLs = protectedURLs
+        self.pendingMergeDeleteSourceAfterCopy = deleteSourceAfterCopy
+        self.catalogRoute = .aovMerge
+        self.selectedTab = .catalog
+    }
+
+    func openMergeWorkspace() {
         self.catalogRoute = .aovMerge
         self.selectedTab = .catalog
     }

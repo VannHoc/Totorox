@@ -736,4 +736,56 @@ final class TotoInstallerTests: XCTestCase {
         XCTAssertEqual(restore.deletedNewCount, 1)
         XCTAssertEqual(try snapshotTree(at: root), before)
     }
+
+    func testRecoverValidatesBackupsBeforeRemovingLiveTargets() throws {
+        let fm = FileManager.default
+        let rootApp = tempDir.appendingPathComponent("container_validate_first")
+        let baseDocs = rootApp.appendingPathComponent("Documents")
+        let liveFile = baseDocs.appendingPathComponent("Mods/keep_me.bin")
+        let liveReplaceDir = baseDocs.appendingPathComponent("Mods/ReplacePack")
+        let liveReplaceFile = liveReplaceDir.appendingPathComponent("stock.bin")
+        try fm.createDirectory(at: liveFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createDirectory(at: liveReplaceDir, withIntermediateDirectories: true)
+        try Data("LIVE_KEEP".utf8).write(to: liveFile)
+        try Data("LIVE_REPLACE".utf8).write(to: liveReplaceFile)
+
+        // Case 1: missing file backup must throw before deleting liveFile
+        let wFileMissing = tempDir.appendingPathComponent("work_file_missing")
+        try fm.createDirectory(at: wFileMissing.appendingPathComponent("backup"), withIntermediateDirectories: true)
+        let j1: [String: Any] = [
+            "state": "applying",
+            "destRoot": rootApp.standardizedFileURL.path,
+            "base": baseDocs.standardizedFileURL.path,
+            "replaceDirs": [] as [String],
+            "backups": ["Mods/keep_me.bin"],
+            "createdFiles": [] as [String],
+            "createdDirs": [] as [String],
+        ]
+        try JSONSerialization.data(withJSONObject: j1)
+            .write(to: wFileMissing.appendingPathComponent("install_journal.json"))
+        assertThrowsTotoError(.badJournal) {
+            _ = try TotoInstaller.recover(workDir: wFileMissing, grantAccess: alwaysGrant)
+        }
+        XCTAssertEqual(try Data(contentsOf: liveFile), Data("LIVE_KEEP".utf8))
+
+        // Case 2: missing replaceDir backup when replacedExistingDirs marks it must throw before deleting liveReplaceDir
+        let wDirMissing = tempDir.appendingPathComponent("work_dir_missing")
+        try fm.createDirectory(at: wDirMissing.appendingPathComponent("backup"), withIntermediateDirectories: true)
+        let j2: [String: Any] = [
+            "state": "applying",
+            "destRoot": rootApp.standardizedFileURL.path,
+            "base": baseDocs.standardizedFileURL.path,
+            "replaceDirs": ["Mods/ReplacePack"],
+            "replacedExistingDirs": ["Mods/ReplacePack"],
+            "backups": [] as [String],
+            "createdFiles": [] as [String],
+            "createdDirs": [] as [String],
+        ]
+        try JSONSerialization.data(withJSONObject: j2)
+            .write(to: wDirMissing.appendingPathComponent("install_journal.json"))
+        assertThrowsTotoError(.badJournal) {
+            _ = try TotoInstaller.recover(workDir: wDirMissing, grantAccess: alwaysGrant)
+        }
+        XCTAssertEqual(try Data(contentsOf: liveReplaceFile), Data("LIVE_REPLACE".utf8))
+    }
 }

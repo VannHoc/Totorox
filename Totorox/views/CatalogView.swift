@@ -453,15 +453,7 @@ private struct FieryHeroCardButton: View {
                 .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
         }
-        .buttonStyle(CatalogScalePressStyle())
-    }
-}
-
-private struct CatalogScalePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 }
 
@@ -473,6 +465,8 @@ struct CatalogView: View {
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @State private var selectedGenre: CatalogGenre = .all
+    @Namespace private var genreNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var maintenanceAlert: MaintenanceFeatureAlert? = nil
 
     private var filteredGames: [CatalogGameID] {
@@ -573,6 +567,7 @@ struct CatalogView: View {
                     .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
                     .clipped()
             }
+            .scrollDismissesKeyboard(.interactively)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -582,7 +577,7 @@ struct CatalogView: View {
             VStack(alignment: .leading, spacing: 14) {
                 genreFilterStrip
 
-                VStack(spacing: 11) {
+                VStack(spacing: 14) {
                     ForEach(filteredGames) { game in
                         gameRowButton(for: game)
                     }
@@ -598,19 +593,29 @@ struct CatalogView: View {
                     let isSelected = (selectedGenre == genre)
                     Button {
                         TotoroxHaptics.lightTap()
-                        withAnimation(.easeInOut(duration: 0.18)) {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) {
                             selectedGenre = genre
                         }
                     } label: {
                         Text(genre.title(for: language))
                             .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? .white : TotoroxTheme.textSecondary)
+                            .foregroundStyle(isSelected ? TotoroxTheme.onMint : TotoroxTheme.textSecondary)
                             .padding(.horizontal, 15)
-                            .padding(.vertical, 7.5)
-                            .background(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
-                            .clipShape(Capsule())
+                            .padding(.vertical, 10)
+                            .background {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(TotoroxTheme.mintAccent)
+                                        .matchedGeometryEffect(id: "genre", in: genreNamespace)
+                                } else {
+                                    Capsule().fill(TotoroxTheme.searchBackground)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
         }
@@ -624,7 +629,7 @@ struct CatalogView: View {
             }
         } label: {
             HStack(spacing: 12) {
-                gameIconView(for: game, size: 42)
+                gameIconView(for: game, size: 46)
 
                 Text(game.title(for: language))
                     .font(.system(size: 15, weight: .bold))
@@ -642,10 +647,10 @@ struct CatalogView: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.55))
             }
-            .totoroxCard(cornerRadius: 16, padding: 12)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .totoroxCard(cornerRadius: 18, padding: 15)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(CatalogScalePressStyle())
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 
     @ViewBuilder
@@ -808,7 +813,7 @@ struct CatalogView: View {
         )
 
         return Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(
@@ -823,7 +828,7 @@ struct CatalogView: View {
                         .foregroundStyle(isMaintenance ? Color.orange : item.accentColor)
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(item.title(for: language))
                         .font(.system(size: 15, weight: isHighlighted ? .bold : .semibold))
                         .foregroundStyle(
@@ -860,8 +865,8 @@ struct CatalogView: View {
                     )
                     .fixedSize()
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 13)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 15)
             .frame(maxWidth: .infinity)
             .background {
                 if isHighlighted {
@@ -874,9 +879,9 @@ struct CatalogView: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
                         isHighlighted
-                            ? item.accentColor.opacity(isDark ? 0.65 : 0.52)
+                            ? item.accentColor.opacity(isDark ? 0.4 : 0.32)
                             : TotoroxTheme.cardBorderColor,
-                        lineWidth: isHighlighted ? 1.25 : 0.8
+                        lineWidth: isHighlighted ? 1 : 0.6
                     )
             )
             .shadow(
@@ -888,7 +893,7 @@ struct CatalogView: View {
             .opacity(isMaintenance ? 0.84 : 1.0)
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(CatalogScalePressStyle())
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 
     @ViewBuilder
@@ -1165,7 +1170,7 @@ struct CatalogView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle())
 
             Spacer(minLength: 8)
 

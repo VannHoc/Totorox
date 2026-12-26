@@ -80,6 +80,7 @@ private struct ConverterShareURLItem: Identifiable {
 
 struct PatchConverterView: View {
     @Environment(\.appLanguage) private var language
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @State private var sourceFormat: ConverterFormat = .zip
@@ -156,7 +157,7 @@ struct PatchConverterView: View {
                                         showTotoUnlockSheet = true
                                         return
                                     }
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
                                         if sourceFormat != fmt {
                                             sourceFormat = fmt
                                             switch fmt {
@@ -180,31 +181,36 @@ struct PatchConverterView: View {
                                         }
                                     }
                                 } label: {
-                                    if fmt == .toto {
-                                        DynamicGoldTotoPill(
-                                            label: fmt.label,
-                                            isSelected: isSelected,
-                                            isLocked: !totoUnlocked
-                                        )
-                                    } else {
-                                        Text(fmt.label)
-                                            .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .monospaced))
-                                            .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 8)
-                                            .background {
-                                                if isSelected {
-                                                    Capsule()
-                                                        .fill(TotoroxTheme.mintAccent)
-                                                        .matchedGeometryEffect(id: "converterSourcePill", in: sourcePillNamespace)
-                                                } else {
-                                                    Capsule()
-                                                        .fill(TotoroxTheme.searchBackground)
+                                    Group {
+                                        if fmt == .toto {
+                                            DynamicGoldTotoPill(
+                                                label: fmt.label,
+                                                isSelected: isSelected,
+                                                isLocked: !totoUnlocked
+                                            )
+                                        } else {
+                                            Text(fmt.label)
+                                                .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .monospaced))
+                                                .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 8)
+                                                .background {
+                                                    if isSelected {
+                                                        Capsule()
+                                                            .fill(TotoroxTheme.mintAccent)
+                                                            .matchedGeometryEffect(id: "converterSourcePill", in: sourcePillNamespace)
+                                                    } else {
+                                                        Capsule()
+                                                            .fill(TotoroxTheme.searchBackground)
+                                                    }
                                                 }
-                                            }
+                                        }
                                     }
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
                             }
                         }
 
@@ -218,7 +224,7 @@ struct PatchConverterView: View {
                                 let isSelected = (targetFormat == fmt)
                                 Button {
                                     TotoroxHaptics.lightTap()
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
                                         if sourceFormat == .toto {
                                             targetFormat = fmt
                                         } else if (sourceFormat == .zip && fmt == .zip) || (sourceFormat == .patch3105 && fmt == .patch3105) {
@@ -254,8 +260,11 @@ struct PatchConverterView: View {
                                                     .fill(TotoroxTheme.searchBackground)
                                             }
                                         }
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
                             }
                         }
                     }
@@ -299,6 +308,7 @@ struct PatchConverterView: View {
                                 Button(language.text("converter.button.change_file")) {
                                     showFilePicker = true
                                 }
+                                .buttonStyle(TotoroxPressScaleStyle())
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(TotoroxTheme.mintAccent)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -361,7 +371,7 @@ struct PatchConverterView: View {
                             )
                             .shadow(color: TotoroxTheme.shadowColor, radius: 8, x: 0, y: 3)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
                     }
 
                     // Source Unlock Password Field (only shown when input file is password-protected)
@@ -424,7 +434,7 @@ struct PatchConverterView: View {
                                     }
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(TotoroxTheme.mintAccent)
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(TotoroxPressScaleStyle())
                                 }
 
                                 Button {
@@ -434,7 +444,7 @@ struct PatchConverterView: View {
                                         .font(.system(size: 14))
                                         .foregroundStyle(TotoroxTheme.textSecondary)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
                             }
                             .padding(.horizontal, 14)
                             .frame(height: 44)
@@ -492,7 +502,7 @@ struct PatchConverterView: View {
                                                 .font(.system(size: 14))
                                                 .foregroundStyle(TotoroxTheme.textSecondary)
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(TotoroxPressScaleStyle())
                                     }
 
                                     Text(".\(targetFormat.fileExtension)")
@@ -552,7 +562,7 @@ struct PatchConverterView: View {
                                             .font(.system(size: 14))
                                             .foregroundStyle(TotoroxTheme.textSecondary)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(TotoroxPressScaleStyle())
                                 }
                                 .padding(.horizontal, 12)
                                 .frame(height: 44)
@@ -637,7 +647,7 @@ struct PatchConverterView: View {
                                 .foregroundColor(.white)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                         }
                         .totoroxCard()
                     }
@@ -694,7 +704,7 @@ struct PatchConverterView: View {
                                                 .background(TotoroxTheme.mintAccent.opacity(0.12))
                                                 .clipShape(Circle())
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(TotoroxPressScaleStyle())
                                     }
                                     .totoroxCard(cornerRadius: 14, padding: 12)
                                 }
@@ -708,6 +718,7 @@ struct PatchConverterView: View {
                 .padding(.bottom, 28)
                 .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
             }
+            .scrollDismissesKeyboard(.interactively)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(TotoroxTheme.tabCanvasBackground)
@@ -722,6 +733,7 @@ struct PatchConverterView: View {
                 inspectSourceFile(picked, keepCustomInputs: false)
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .sheet(isPresented: $showTotoUnlockSheet) {
             NavigationStack {
@@ -734,11 +746,12 @@ struct PatchConverterView: View {
                     )
                     .padding(16)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .background(TotoroxTheme.tabCanvasBackground.ignoresSafeArea())
                 .navigationTitle(language.text("converter.toto_unlock.title"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button(language.text("common.done")) {
                             showTotoUnlockSheet = false
                         }
@@ -748,7 +761,7 @@ struct PatchConverterView: View {
             .onChange(of: license.unlockedFeaturesKey) { _ in
                 if license.isFeatureUnlocked("toto_converter") && showTotoUnlockSheet {
                     showTotoUnlockSheet = false
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
                         sourceFormat = .toto
                         inspectGeneration = UUID()
                         selectedSourceURL = nil
@@ -763,10 +776,12 @@ struct PatchConverterView: View {
                 }
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .sheet(item: $activeShareItem) { item in
             ActivityViewControllerWrapper(activityItems: [item.url])
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .totoroxErrorPopup(error: $errorPresentation)
     }

@@ -130,6 +130,7 @@ public enum TotoInstaller {
         let destRoot: String?
         let base: String?
         let replaceDirs: [String]?
+        let replacedExistingDirs: [String]?
         let backups: [String]?
         let createdFiles: [String]?
         let createdDirs: [String]?
@@ -354,6 +355,22 @@ public enum TotoInstaller {
         return lstat(url.path, &st) == 0
     }
 
+    private static func removeItemIfExists(at url: URL) throws {
+        var st = stat()
+        if lstat(url.path, &st) != 0 {
+            if errno == ENOENT { return }
+            let err = errno
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(err), userInfo: [
+                NSLocalizedDescriptionKey: "lstat failed for \(url.lastPathComponent): \(String(cString: strerror(err)))"
+            ])
+        }
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let nsErr as NSError where nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSFileNoSuchFileError {
+            return
+        }
+    }
+
     private static func checkedAdd(_ a: UInt64, _ b: UInt64) throws -> UInt64 {
         let (sum, overflow) = a.addingReportingOverflow(b)
         guard !overflow else {
@@ -419,35 +436,45 @@ public enum TotoInstaller {
 
         let base = URL(fileURLWithPath: basePath)
         let backup = resolvedWork.appendingPathComponent("backup")
+        let mustRestoreDirs = Set(journal.replacedExistingDirs ?? [])
 
+        // Validate all required backup entries BEFORE removing any live targets.
+        var replacePlan: [(rel: String, tgt: URL, src: URL, backupExists: Bool)] = []
         for rel in (journal.replaceDirs ?? []) {
             let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-            if lexists(tgt) {
-                try fm.removeItem(at: tgt)
-            }
             let src = try TotoValidator.safeJoin(base: backup.appendingPathComponent("replace"), relativePath: rel)
-            if lexists(src) {
-                try copyItemEnsuringParent(from: src, to: tgt)
+            let backupExists = lexists(src)
+            if mustRestoreDirs.contains(rel) && !backupExists {
+                throw TotoError(.badJournal, "missing replace directory backup for '\(rel)'")
             }
+            replacePlan.append((rel, tgt, src, backupExists))
         }
 
+        var fileRestorePlan: [(rel: String, tgt: URL, src: URL)] = []
         for rel in (journal.backups ?? []) {
             let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-            if lexists(tgt) {
-                try fm.removeItem(at: tgt)
-            }
             let src = try TotoValidator.safeJoin(base: backup.appendingPathComponent("files"), relativePath: rel)
             guard lexists(src) else {
                 throw TotoError(.badJournal, "missing backup item for '\(rel)'")
             }
-            try copyItemEnsuringParent(from: src, to: tgt)
+            fileRestorePlan.append((rel, tgt, src))
+        }
+
+        for item in replacePlan {
+            try removeItemIfExists(at: item.tgt)
+            if item.backupExists {
+                try copyItemEnsuringParent(from: item.src, to: item.tgt)
+            }
+        }
+
+        for item in fileRestorePlan {
+            try removeItemIfExists(at: item.tgt)
+            try copyItemEnsuringParent(from: item.src, to: item.tgt)
         }
 
         for rel in (journal.createdFiles ?? []) {
             let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-            if lexists(tgt) {
-                try? fm.removeItem(at: tgt)
-            }
+            try removeItemIfExists(at: tgt)
         }
 
         // Xóa các thư mục mới tạo (từ sâu nhất lên nông nhất, chỉ xóa nếu rỗng).
@@ -511,7 +538,7 @@ public enum TotoInstaller {
         let backup = resolvedWork.appendingPathComponent("backup")
 
         try writeJournal(
-            InstallJournal(state: "staging", destRoot: nil, base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
+            InstallJournal(state: "staging", destRoot: nil, base: nil, replaceDirs: nil, replacedExistingDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
             in: resolvedWork
         )
 
@@ -519,6 +546,7 @@ public enum TotoInstaller {
             let res = try reader.extract(to: staging)
 
             let touched = (res.files + res.deletes).filter { !isInside($0, dirs: replaceDirs) }
+            var replacedExistingDirs: [String] = []
             var backups: [String] = []
             var createdFiles: [String] = []
             var createdDirsSet: Set<String> = []
@@ -528,6 +556,7 @@ public enum TotoInstaller {
                 if lexists(tgt) {
                     let dst = try TotoValidator.safeJoin(base: backup.appendingPathComponent("replace"), relativePath: rel)
                     try copyItemEnsuringParent(from: tgt, to: dst)
+                    replacedExistingDirs.append(rel)
                 }
             }
 
@@ -582,6 +611,7 @@ public enum TotoInstaller {
                     destRoot: resolvedDest.path,
                     base: base.path,
                     replaceDirs: replaceDirs,
+                    replacedExistingDirs: replacedExistingDirs,
                     backups: backups,
                     createdFiles: createdFiles,
                     createdDirs: createdDirs
@@ -592,11 +622,11 @@ public enum TotoInstaller {
             // Áp dụng từng bước vào app đích
             for rel in replaceDirs {
                 let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-                try? fm.removeItem(at: tgt)
+                try removeItemIfExists(at: tgt)
             }
             for rel in res.deletes {
                 let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-                try? fm.removeItem(at: tgt)
+                try removeItemIfExists(at: tgt)
             }
             for rel in res.mkdirs {
                 let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
@@ -609,7 +639,7 @@ public enum TotoInstaller {
             }
 
             try writeJournal(
-                InstallJournal(state: "committed", destRoot: nil, base: nil, replaceDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
+                InstallJournal(state: "committed", destRoot: nil, base: nil, replaceDirs: nil, replacedExistingDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
                 in: resolvedWork
             )
 

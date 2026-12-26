@@ -14,6 +14,8 @@ final class AppLogTests: XCTestCase {
 
     func testNoisyProbeMessagesAreSuppressedUnlessError() {
         XCTAssertFalse(AppLog.shouldRecord("kexploit: probing offsets"))
+        XCTAssertFalse(AppLog.shouldRecord("hotd0g: BEFORE exists=1 readable=0"))
+        XCTAssertFalse(AppLog.shouldRecord("hotd0g: CONTROL getVoiceShortcuts -> count=0 error=none"))
         XCTAssertFalse(AppLog.shouldRecord("worse_query: probed group container"))
         XCTAssertFalse(AppLog.shouldRecord("health: iOS 26.0: App Group=ok"))
         XCTAssertFalse(AppLog.shouldRecord("browser: inventory progress 12/40"))
@@ -21,6 +23,8 @@ final class AppLogTests: XCTestCase {
 
         // Errors and warnings must still pass through even on suppressed prefixes.
         XCTAssertTrue(AppLog.shouldRecord("kexploit: failed with errno=1"))
+        XCTAssertTrue(AppLog.shouldRecord("hotd0g: connect ok=false err=timeout"))
+        XCTAssertTrue(AppLog.shouldRecord("hotd0g: connect ok=true control=reused"))
         XCTAssertTrue(AppLog.shouldRecord("worse_query: access denied for group"))
         XCTAssertTrue(AppLog.shouldRecord("health: Sandbox access — warning"))
     }

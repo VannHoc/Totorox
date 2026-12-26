@@ -761,6 +761,7 @@ final class LicenseManager: ObservableObject {
         serverSyncedUptime = 0
         tokenRemover()
         clearSnapshot()
+        MergeWorkspaceStore.shared.resetForLogout()
         status = nextStatus
     }
 

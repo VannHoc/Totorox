@@ -131,6 +131,9 @@ enum TotoroxTheme {
         dark: UIColor(red: 0.306, green: 0.788, blue: 0.710, alpha: 1.0)
     )
 
+    /// Dark ink stays readable on the mint selection pill in either scheme.
+    static let onMint = Color(red: 0.03, green: 0.15, blue: 0.13)
+
     /// Input / Search / Secondary container surface (#F4F3FD light / #212836 dark)
     static let searchBackground = dynamicColor(
         light: UIColor(red: 0.957, green: 0.953, blue: 0.992, alpha: 1.0),
@@ -450,7 +453,7 @@ struct TotoroxTopHeader: View {
                             }
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.92))
                     .accessibilityLabel(language.text("notifications.title"))
                 }
 
@@ -465,12 +468,15 @@ struct TotoroxTopHeader: View {
                             diameter: circleSize
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.92))
                     .accessibilityLabel(themeManager.mode.displayTitle(for: language))
                 }
 
                 // Settings Gear Button
-                Button(action: onSettingsTapped) {
+                Button {
+                    TotoroxHaptics.lightTap()
+                    onSettingsTapped()
+                } label: {
                     headerCircleButton(
                         systemName: "gearshape",
                         size: 15.5,
@@ -489,7 +495,7 @@ struct TotoroxTopHeader: View {
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.92))
             }
         }
         .padding(.horizontal, 16)
@@ -870,20 +876,60 @@ struct TotoroxProgressCard: View {
     }
 }
 
+// MARK: - Reusable Tactile Button Style & Sheet Chrome
+
+struct TotoroxPressScaleStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+    var pressedOpacity: Double = 0.92
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1.0)
+            .opacity(configuration.isPressed ? pressedOpacity : 1.0)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.76),
+                value: configuration.isPressed
+            )
+    }
+}
+
+struct TotoroxSheetChromeModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(24)
+        } else {
+            content
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+extension View {
+    func totoroxSheetChrome() -> some View {
+        modifier(TotoroxSheetChromeModifier())
+    }
+}
+
 // MARK: - Reusable Search Bar Component
 
 struct TotoroxSearchBar: View {
     @Binding var text: String
     var placeholder: String? = nil
     var onFilterTapped: (() -> Void)? = nil
+    var horizontalInset: CGFloat = 16
+    @FocusState private var isFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appLanguage) private var language
 
     var body: some View {
         let promptText = placeholder ?? language.text("search.default_placeholder")
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(TotoroxTheme.textSecondary)
+                .font(.system(size: 15.5, weight: .semibold))
+                .foregroundStyle(isFocused ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
 
             TextField(
                 "",
@@ -893,29 +939,80 @@ struct TotoroxSearchBar: View {
             .font(.system(size: 15))
             .foregroundStyle(TotoroxTheme.textPrimary)
             .tint(TotoroxTheme.mintAccent)
+            .submitLabel(.search)
+            .autocorrectionDisabled()
+            .focused($isFocused)
 
             if !text.isEmpty {
-                Button(action: { text = "" }) {
+                Button {
+                    TotoroxHaptics.lightTap()
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                        text = ""
+                    }
+                } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 15))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .font(.system(size: 16))
+                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.75))
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.9))
+                .accessibilityLabel(language.text("modstore.search.clear"))
+                .transition(.opacity)
             }
 
             if let onFilter = onFilterTapped {
-                Button(action: onFilter) {
+                Button {
+                    TotoroxHaptics.lightTap()
+                    onFilter()
+                } label: {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 15.5, weight: .semibold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
+                        .frame(width: 40, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.9))
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, text.isEmpty && onFilterTapped == nil ? 14 : 4)
         .frame(height: 44)
         .background(TotoroxTheme.searchBackground)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .padding(.horizontal, 16)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    isFocused ? TotoroxTheme.mintAccent.opacity(0.72) : TotoroxTheme.cardBorderColor,
+                    lineWidth: isFocused ? 1.25 : 0.8
+                )
+        )
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isFocused)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: text.isEmpty)
+        .padding(.horizontal, horizontalInset)
+    }
+}
+
+struct TotoroxSearchReset: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            TotoroxHaptics.lightTap()
+            action()
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(TotoroxTheme.textPrimary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(TotoroxTheme.mintAccent.opacity(0.14), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(TotoroxPressScaleStyle())
     }
 }
 
@@ -960,17 +1057,24 @@ struct TotoroxPrimaryButton: View {
                         .font(.system(size: 15, weight: .semibold))
                 }
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
             }
             .frame(maxWidth: .infinity)
             .frame(height: 48)
             .background(activeAppearance ? TotoroxTheme.mintAccent : TotoroxTheme.disabledBackground)
             .foregroundColor(activeAppearance ? .white : TotoroxTheme.disabledText)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: activeAppearance ? TotoroxTheme.mintAccent.opacity(0.3) : Color.clear, radius: 8, x: 0, y: 4)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(
+                        activeAppearance ? Color.white.opacity(0.18) : Color.clear,
+                        lineWidth: 0.8
+                    )
+            )
+            .shadow(color: activeAppearance ? TotoroxTheme.mintAccent.opacity(0.28) : Color.clear, radius: 8, x: 0, y: 4)
         }
         .disabled(!isEnabled || isLoading)
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
     }
 }
 
@@ -980,25 +1084,35 @@ struct TotoroxPillSelector<T: Hashable>: View {
     let items: [T]
     @Binding var selected: T
     let titleProvider: (T) -> String
+    @Namespace private var pillNamespace
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             ForEach(items, id: \.self) { item in
                 let isSelected = (item == selected)
                 Button(action: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    TotoroxHaptics.lightTap()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
                         selected = item
                     }
                 }) {
                     Text(titleProvider(item))
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .rounded))
                         .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 15)
                         .padding(.vertical, 8)
-                        .background(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
-                        .clipShape(Capsule())
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(TotoroxTheme.mintAccent)
+                                    .matchedGeometryEffect(id: "totoroxPillHighlight", in: pillNamespace)
+                            } else {
+                                Capsule()
+                                    .fill(TotoroxTheme.searchBackground)
+                            }
+                        }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.95))
             }
         }
     }
@@ -1078,7 +1192,7 @@ struct AppLogo: View {
 
     var body: some View {
         Group {
-            if let icon = UIImage(named: "AppAvatar") ?? UIImage(named: "AppIcon") {
+            if let icon = UIImage(named: "AppLogo") ?? UIImage(named: "AppAvatar") ?? UIImage(named: "AppIcon") {
                 Image(uiImage: icon)
                     .resizable()
                     .scaledToFill()
@@ -1637,18 +1751,18 @@ struct TotoroxDialogCard<Accessory: View>: View {
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.90))
                 .accessibilityLabel(language.text("common.close"))
                 .padding(14)
             }
         }
         .background(TotoroxTheme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(tone.color.opacity(isDark ? 0.34 : 0.22), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(tone.color.opacity(isDark ? 0.28 : 0.18), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(isDark ? 0.50 : 0.16), radius: 24, x: 0, y: 10)
+        .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.14), radius: 24, x: 0, y: 10)
     }
 
     @ViewBuilder
@@ -1687,7 +1801,7 @@ struct TotoroxDialogCard<Accessory: View>: View {
                 .background(primaryButtonFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: primaryButtonFill.opacity(0.24), radius: 6, x: 0, y: 3)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
     }
 
     private func secondaryButtonView(_ actionItem: TotoroxDialogAction, fixedLabel: Bool) -> some View {
@@ -1710,7 +1824,7 @@ struct TotoroxDialogCard<Accessory: View>: View {
                         .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
                 )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
     }
 }
 
@@ -2537,6 +2651,13 @@ struct AdminControlledPopupCard: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appLanguage) private var language
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var mascotAppeared = false
+    @State private var headBreathing = false
+    @State private var happyBounce = false
+    @State private var sparkleBurst = false
+    @State private var ctaSheenOffset: CGFloat = -1.3
 
     private var lines: [String] {
         active.popup.content
@@ -2545,24 +2666,98 @@ struct AdminControlledPopupCard: View {
             .filter { !$0.isEmpty }
     }
 
-    private let redDeep = Color(red: 0.659, green: 0.075, blue: 0.102)
-    private let redMid = Color(red: 0.886, green: 0.227, blue: 0.118)
-    private let redWarm = Color(red: 1.0, green: 0.478, blue: 0.184)
+    // Calibrated WCAG AAA palette matching Totorox Mint + Warm Peach Callout
+    private let luminousMint = Color(red: 0.424, green: 0.894, blue: 0.745)     // #6CE4BE
+    private let richMintLight = Color(red: 0.255, green: 0.710, blue: 0.620)    // #41B59E
+    private let deepForestInk = Color(red: 0.047, green: 0.165, blue: 0.133)    // #0C2A22
+    private let peachBorder = Color(red: 0.914, green: 0.659, blue: 0.549)      // #E9A88C
+    private let starGold = Color(red: 1.000, green: 0.824, blue: 0.349)         // #FFD259
+    private let darkCardSurface = Color(red: 0.075, green: 0.102, blue: 0.133)  // #131A22
+    private let darkCalloutFill = Color(red: 0.173, green: 0.137, blue: 0.133)  // #2C2322
+    private let darkCalloutInk = Color(red: 0.969, green: 0.835, blue: 0.761)   // #F7D5C2
+    private let lightCalloutFill = Color(red: 1.000, green: 0.957, blue: 0.937) // #FFF4EF
+    private let lightCalloutInk = Color(red: 0.420, green: 0.173, blue: 0.110)  // #6B2C1C
+
+    // Mascot 2.5D registration (512x400 aspect = 1.28; card rim aligns cleanly at 86% down)
+    private let mascotWidth: CGFloat = 114
+    private let mascotHeight: CGFloat = 89
+    private let mascotTrailingInset: CGFloat = 14
+    private var rimAnchorOffsetY: CGFloat { -(mascotHeight * 0.86) } // ~ -76.5pt (paws drape ~12.5pt over card rim!)
+
+    private var hasLayeredMascot: Bool {
+        UIImage(named: "MascotPeekHead") != nil && UIImage(named: "MascotPeekPaws") != nil
+    }
 
     var body: some View {
         let isDark = colorScheme == .dark
-        VStack(spacing: 0) {
-            header
+        let cardSurface = isDark ? darkCardSurface : TotoroxTheme.cardBackground
+        let rimColor = isDark ? luminousMint.opacity(0.62) : richMintLight.opacity(0.55)
+        let ctaFill = isDark ? luminousMint : richMintLight
+        let ctaInk = isDark ? deepForestInk : Color.white
 
-            VStack(spacing: 14) {
+        // 3-Layer 2.5D Sandwich:
+        // zIndex 0: Mascot Head BEHIND card rim (moves/breathes/tilts freely behind the border)
+        // zIndex 1: Card body + luminous rim + warm star bounce light on top border
+        // zIndex 2: Mascot Paws + Golden Star IN FRONT OF card rim (clamped onto edge with real contact shadow!)
+        ZStack(alignment: .topTrailing) {
+            // LAYER 0: Mascot Head behind the card top edge
+            // 3 independent composable animation stages (Boop -> Breathing -> Entrance) so they NEVER interrupt or snap!
+            if hasLayeredMascot {
+                Image("MascotPeekHead")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: mascotWidth, height: mascotHeight)
+                    // Stage 1: Tap-to-boop (independent spring, never interrupts breathing)
+                    .rotationEffect(.degrees(happyBounce ? -5.5 : 0), anchor: .bottom)
+                    .offset(y: happyBounce ? -5.5 : 0)
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.62),
+                        value: happyBounce
+                    )
+                    // Stage 2: Idle breathing (starts at EXACT 0° / 0pt for C1-continuous handoff)
+                    .rotationEffect(.degrees(headBreathing ? 1.8 : 0), anchor: .bottom)
+                    .offset(y: headBreathing ? -2.4 : 0)
+                    .animation(
+                        reduceMotion ? nil : .easeInOut(duration: 2.4).repeatForever(autoreverses: true),
+                        value: headBreathing
+                    )
+                    // Stage 3: Smooth single-curve entrance rising from behind the card rim
+                    .scaleEffect(mascotAppeared ? 1.0 : 0.93, anchor: .bottom)
+                    .offset(
+                        x: -mascotTrailingInset,
+                        y: rimAnchorOffsetY + (mascotAppeared ? 0 : 28)
+                    )
+                    .opacity(mascotAppeared ? 1 : 0)
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.54, dampingFraction: 0.82),
+                        value: mascotAppeared
+                    )
+                    .zIndex(0)
+                    .accessibilityHidden(true)
+            }
+
+            // LAYER 1: Notification Card Body (Physically overlaps chin & sits underneath gripping paws!)
+            VStack(alignment: .leading, spacing: 14) {
+                // Luminous Pill Badge (HỆ THỐNG)
+                Text(language.text("notifications.badge.system").uppercased())
+                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                    .tracking(0.6)
+                    .foregroundStyle(isDark ? deepForestInk : Color(red: 0.071, green: 0.306, blue: 0.247))
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 5.5)
+                    .background(isDark ? luminousMint : luminousMint.opacity(0.32))
+                    .clipShape(Capsule())
+
+                // Crisp Left-Aligned Headline
                 Text(active.popup.title)
                     .font(.system(size: 23, weight: .heavy, design: .rounded))
                     .foregroundStyle(TotoroxTheme.textPrimary)
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
 
+                // High-Contrast Body & Warm Callout Lines
                 ScrollView(.vertical, showsIndicators: true) {
-                    VStack(alignment: .leading, spacing: 9) {
+                    VStack(alignment: .leading, spacing: 11) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                             lineView(line, isDark: isDark)
                         }
@@ -2570,23 +2765,40 @@ struct AdminControlledPopupCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxHeight: 260)
+                .frame(maxHeight: 250)
 
-                VStack(spacing: 2) {
+                // Primary & Secondary Controls
+                VStack(spacing: 6) {
                     Button {
                         TotoroxHaptics.success()
                         onOK()
                     } label: {
                         Text(language.text("popup.button.ok"))
-                            .font(.system(size: 17, weight: .heavy, design: .rounded))
-                            .foregroundStyle(.white)
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .foregroundStyle(ctaInk)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 52)
-                            .background(LinearGradient(colors: [redDeep, redMid], startPoint: .leading, endPoint: .trailing))
-                            .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-                            .shadow(color: redMid.opacity(0.35), radius: 10, x: 0, y: 6)
+                            .frame(height: 50)
+                            .background(ctaFill)
+                            .overlay {
+                                if !reduceMotion {
+                                    LinearGradient(
+                                        colors: [.clear, Color.white.opacity(isDark ? 0.34 : 0.42), .clear],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                    .frame(width: 68)
+                                    .offset(x: ctaSheenOffset * 180)
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .shadow(
+                                color: ctaFill.opacity(isDark ? 0.24 : 0.28),
+                                radius: 10,
+                                x: 0,
+                                y: 4
+                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
 
                     Button {
                         TotoroxHaptics.lightTap()
@@ -2594,67 +2806,200 @@ struct AdminControlledPopupCard: View {
                     } label: {
                         Text(language.text("popup.button.hide_1h"))
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .foregroundStyle(isDark ? Color.white.opacity(0.76) : TotoroxTheme.textSecondary)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 44)
+                            .frame(height: 40)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.96))
+                }
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 22)
+            .padding(.bottom, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                ZStack(alignment: .topTrailing) {
+                    cardSurface
+                    // Subtle warm golden-mint bounce glow kissing the top-right edge under the mascot's star
+                    RadialGradient(
+                        colors: [
+                            starGold.opacity(isDark ? 0.14 : 0.18),
+                            luminousMint.opacity(isDark ? 0.08 : 0.10),
+                            Color.clear
+                        ],
+                        center: .center,
+                        startRadius: 2,
+                        endRadius: 72
+                    )
+                    .frame(width: 144, height: 84)
+                    .offset(x: -4, y: -32)
+                    .allowsHitTesting(false)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 10)
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .strokeBorder(rimColor, lineWidth: 1.2)
+            )
+            .shadow(color: (isDark ? luminousMint : Color.black).opacity(isDark ? 0.14 : 0.10), radius: 22, x: 0, y: 0)
+            .shadow(color: Color.black.opacity(isDark ? 0.52 : 0.10), radius: 24, x: 0, y: 12)
+            .zIndex(1)
+
+            // LAYER 2: Mascot Paws + Golden Star clamped OVER the front edge of the card + Real Contact Shadow!
+            if hasLayeredMascot {
+                ZStack {
+                    // Ambient tiny sparkles near the golden star (boost on tap)
+                    if !reduceMotion {
+                        Image(systemName: "sparkle")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(starGold)
+                            .shadow(color: starGold.opacity(0.65), radius: 4, x: 0, y: 0)
+                            .scaleEffect(sparkleBurst ? 1.32 : 1.0)
+                            .offset(x: 42, y: sparkleBurst ? -30 : -18)
+                            .animation(.spring(response: 0.24, dampingFraction: 0.62), value: sparkleBurst)
+                            .scaleEffect(headBreathing ? 1.06 : 0.78)
+                            .opacity(headBreathing ? 0.92 : 0.48)
+                            .animation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true), value: headBreathing)
+                            .opacity(mascotAppeared ? 1 : 0)
+                            .animation(.easeOut(duration: 0.35).delay(0.18), value: mascotAppeared)
+
+                        Image(systemName: "sparkle")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(luminousMint)
+                            .scaleEffect(sparkleBurst ? 1.28 : 1.0)
+                            .offset(x: -48, y: sparkleBurst ? -24 : -14)
+                            .animation(.spring(response: 0.24, dampingFraction: 0.62), value: sparkleBurst)
+                            .scaleEffect(headBreathing ? 0.80 : 1.06)
+                            .opacity(headBreathing ? 0.50 : 0.88)
+                            .animation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true), value: headBreathing)
+                            .opacity(mascotAppeared ? 1 : 0)
+                            .animation(.easeOut(duration: 0.35).delay(0.22), value: mascotAppeared)
+                    }
+
+                    Image("MascotPeekPaws")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: mascotWidth, height: mascotHeight)
+                        // Stage 1: Tap-to-boop squash (independent)
+                        .scaleEffect(
+                            x: happyBounce ? 1.035 : 1.0,
+                            y: happyBounce ? 0.945 : 1.0,
+                            anchor: .bottom
+                        )
+                        .animation(
+                            reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.62),
+                            value: happyBounce
+                        )
+                        // Stage 2: Gentle idle breath sync (starts at EXACT 1.0 for zero snap)
+                        .scaleEffect(
+                            x: 1.0,
+                            y: headBreathing ? 0.985 : 1.0,
+                            anchor: .bottom
+                        )
+                        .animation(
+                            reduceMotion ? nil : .easeInOut(duration: 2.4).repeatForever(autoreverses: true),
+                            value: headBreathing
+                        )
+                        // Real contact shadow cast directly onto the card surface under both paws!
+                        .shadow(color: Color.black.opacity(isDark ? 0.42 : 0.18), radius: 4, x: 0, y: 3.5)
+                        // Stage 3: Smooth entrance rising in sync with head
+                        .scaleEffect(mascotAppeared ? 1.0 : 0.94, anchor: .bottom)
+                        .offset(y: mascotAppeared ? 0 : 14)
+                        .opacity(mascotAppeared ? 1 : 0)
+                        .animation(
+                            reduceMotion ? nil : .spring(response: 0.50, dampingFraction: 0.84).delay(0.03),
+                            value: mascotAppeared
+                        )
+                }
+                .offset(x: -mascotTrailingInset, y: rimAnchorOffsetY)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    triggerMascotBoop()
+                }
+                .zIndex(2)
+                .accessibilityHidden(true)
+            }
         }
-        .background(TotoroxTheme.cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-        .shadow(color: Color.black.opacity(isDark ? 0.5 : 0.3), radius: 26, x: 0, y: 14)
+        // Reserve space above card so the animated mascot ears never clip inside overlays/scrollviews
+        .padding(.top, 78)
+        .onAppear {
+            startMascotLife()
+        }
     }
 
-    private var header: some View {
-        LinearGradient(colors: [redDeep, redMid, redWarm], startPoint: .topLeading, endPoint: .bottomTrailing)
-            .frame(height: 136)
-            .overlay(alignment: .topTrailing) {
-                Circle()
-                    .strokeBorder(Color.white.opacity(0.1), lineWidth: 24)
-                    .frame(width: 200, height: 200)
-                    .offset(x: 70, y: -100)
+    private func startMascotLife() {
+        guard !mascotAppeared else { return }
+        if reduceMotion {
+            mascotAppeared = true
+            return
+        }
+        // Trigger entrance cleanly on the next runloop tick so initial hidden frame is committed first
+        DispatchQueue.main.async {
+            mascotAppeared = true
+        }
+        // Start C1-continuous breathing only after entrance settles (starts from 0°/0pt -> zero jump)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.62) {
+            headBreathing = true
+            withAnimation(.easeInOut(duration: 0.85)) {
+                ctaSheenOffset = 1.4
             }
-            .overlay(alignment: .bottomLeading) {
-                Circle()
-                    .fill(Color.white.opacity(0.1))
-                    .frame(width: 120, height: 120)
-                    .offset(x: -40, y: 55)
+        }
+    }
+
+    private func triggerMascotBoop() {
+        TotoroxHaptics.lightTap()
+        guard !reduceMotion else { return }
+        happyBounce = true
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.60)) {
+            sparkleBurst = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+            happyBounce = false
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.72)) {
+                sparkleBurst = false
             }
-            .overlay {
-                Image(systemName: "megaphone.fill")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(redMid)
-                    .frame(width: 80, height: 80)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                    .shadow(color: redDeep.opacity(0.45), radius: 12, x: 0, y: 8)
-            }
-            .clipped()
+        }
     }
 
     @ViewBuilder
     private func lineView(_ line: String, isDark: Bool) -> some View {
         if line.hasPrefix(">") {
-            Text(String(line.dropFirst()).trimmingCharacters(in: .whitespaces))
-                .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                .foregroundStyle(isDark ? TotoroxTheme.textPrimary : Color(red: 0.561, green: 0.063, blue: 0.082))
+            let content = String(line.dropFirst()).trimmingCharacters(in: .whitespaces)
+            calloutText(content, isDark: isDark)
+                .font(.system(size: 14, weight: .medium, design: .rounded))
+                .lineSpacing(3.5)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(redMid.opacity(isDark ? 0.3 : 0.14))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(isDark ? darkCalloutFill : lightCalloutFill)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(peachBorder.opacity(isDark ? 0.78 : 0.65), lineWidth: 1)
+                )
         } else {
             Text(line)
-                .font(.system(size: 14.5, weight: .medium, design: .rounded))
-                .lineSpacing(3)
-                .foregroundStyle(TotoroxTheme.textPrimary.opacity(0.85))
+                .font(.system(size: 15, weight: .medium, design: .rounded))
+                .lineSpacing(4.5)
+                .foregroundStyle(isDark ? Color.white.opacity(0.90) : TotoroxTheme.textPrimary.opacity(0.88))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private func calloutText(_ content: String, isDark: Bool) -> Text {
+        let ink = isDark ? darkCalloutInk : lightCalloutInk
+        if let colonIdx = content.firstIndex(of: ":") {
+            let prefixEnd = content.index(after: colonIdx)
+            let prefix = String(content[..<prefixEnd])
+            if prefix.count <= 18 {
+                let rest = String(content[prefixEnd...])
+                return Text(prefix).fontWeight(.bold).foregroundColor(ink)
+                    + Text(rest).foregroundColor(ink)
+            }
+        }
+        return Text(content).foregroundColor(ink)
     }
 }
 
@@ -2680,6 +3025,18 @@ struct InAppNotificationsSheet: View {
 
     @State private var filter: FilterMode = .all
     @State private var openedPost: NotificationTargetPost? = nil
+    @Namespace private var filterPillNamespace
+
+    private func unreadCount(for mode: FilterMode) -> Int {
+        switch mode {
+        case .all:
+            return manager.notifications.filter { !$0.isRead }.count
+        case .system:
+            return manager.notifications.filter { !$0.isRead && ($0.source == "system" || $0.kind == "system") }.count
+        case .forum:
+            return manager.notifications.filter { !$0.isRead && !($0.source == "system" || $0.kind == "system") }.count
+        }
+    }
 
     private var filteredItems: [APIService.InAppNotificationItem] {
         switch filter {
@@ -2797,8 +3154,10 @@ struct InAppNotificationsSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(.easeInOut(duration: 0.2), value: filter)
         }
         .background(TotoroxTheme.pageBackground.ignoresSafeArea())
+        .totoroxSheetChrome()
         .task {
             await manager.refreshIfAuthenticated()
         }
@@ -2814,19 +3173,41 @@ struct InAppNotificationsSheet: View {
     @ViewBuilder
     private func filterPill(_ mode: FilterMode, titleKey: String) -> some View {
         let selected = filter == mode
+        let modeUnread = unreadCount(for: mode)
         Button {
             TotoroxHaptics.lightTap()
-            filter = mode
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                filter = mode
+            }
         } label: {
-            Text(language.text(titleKey))
-                .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                .foregroundStyle(selected ? .white : TotoroxTheme.textSecondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6.5)
-                .background(selected ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
-                .clipShape(Capsule())
+            HStack(spacing: 5) {
+                Text(language.text(titleKey))
+                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                if modeUnread > 0 && mode != .all {
+                    Text("\(modeUnread)")
+                        .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(selected ? Color.white.opacity(0.24) : TotoroxTheme.mintAccent.opacity(0.16))
+                        .foregroundStyle(selected ? .white : TotoroxTheme.mintAccent)
+                        .clipShape(Capsule())
+                }
+            }
+            .foregroundStyle(selected ? .white : TotoroxTheme.textSecondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6.5)
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(TotoroxTheme.mintAccent)
+                        .matchedGeometryEffect(id: "notifFilterPill", in: filterPillNamespace)
+                } else {
+                    Capsule()
+                        .fill(TotoroxTheme.searchBackground)
+                }
+            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.95))
     }
 
     @ViewBuilder
@@ -2856,10 +3237,10 @@ struct InAppNotificationsSheet: View {
     @ViewBuilder
     private func systemNotificationRow(_ item: APIService.InAppNotificationItem) -> some View {
         let isDark = colorScheme == .dark
-        let sysRed = Color(red: 0.92, green: 0.24, blue: 0.16)
-        let sysOrange = Color(red: 0.98, green: 0.56, blue: 0.12)
+        let sysCoral = TotoroxTheme.badgeText
+        let sysAmber = Color(red: 0.96, green: 0.62, blue: 0.24)
         let highlightGradient = LinearGradient(
-            colors: [sysRed, sysOrange],
+            colors: [sysCoral, sysAmber],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -2870,46 +3251,35 @@ struct InAppNotificationsSheet: View {
                 Task { await manager.markRead(item) }
             }
         } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 9) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(highlightGradient)
-                            .frame(width: 34, height: 34)
-                            .shadow(color: sysRed.opacity(isDark ? 0.42 : 0.26), radius: 6, x: 0, y: 3)
-                        Image(systemName: "megaphone.fill")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
                     Text(language.text("notifications.badge.system").uppercased())
                         .font(.system(size: 10, weight: .heavy, design: .rounded))
-                        .tracking(0.4)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
+                        .tracking(0.5)
+                        .foregroundStyle(sysCoral)
+                        .padding(.horizontal, 8.5)
                         .padding(.vertical, 3.5)
-                        .background(highlightGradient)
+                        .background(sysCoral.opacity(isDark ? 0.16 : 0.11))
                         .clipShape(Capsule())
 
                     Spacer(minLength: 4)
 
                     if !item.createdAtVn.isEmpty {
                         Text(item.createdAtVn)
-                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(isDark ? Color.white.opacity(0.62) : TotoroxTheme.textSecondary)
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.8))
                     }
 
                     if !item.isRead {
                         Circle()
-                            .fill(sysOrange)
-                            .frame(width: 8.5, height: 8.5)
-                            .shadow(color: sysOrange.opacity(0.75), radius: 4, x: 0, y: 0)
+                            .fill(sysCoral)
+                            .frame(width: 8, height: 8)
                     }
                 }
 
                 if !item.title.isEmpty {
                     Text(item.title)
-                        .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 15, weight: item.isRead ? .semibold : .bold, design: .rounded))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -2918,55 +3288,43 @@ struct InAppNotificationsSheet: View {
                 if !item.body.isEmpty {
                     Text(item.body)
                         .font(.system(size: 13.5, weight: .regular))
-                        .lineSpacing(3.5)
-                        .foregroundStyle(isDark ? Color.white.opacity(0.90) : TotoroxTheme.textPrimary.opacity(0.88))
+                        .lineSpacing(3.2)
+                        .foregroundStyle(TotoroxTheme.textSecondary)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.top, 14)
-            .padding(.bottom, 14)
+            .padding(.top, 13)
+            .padding(.bottom, 13)
             .padding(.trailing, 14)
-            .padding(.leading, 18)
+            .padding(.leading, item.isRead ? 14 : 17)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                ZStack {
-                    TotoroxTheme.cardBackground
-                    LinearGradient(
-                        colors: [
-                            sysRed.opacity(isDark ? (item.isRead ? 0.16 : 0.24) : (item.isRead ? 0.08 : 0.14)),
-                            sysOrange.opacity(isDark ? (item.isRead ? 0.09 : 0.15) : (item.isRead ? 0.04 : 0.09))
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                }
+                item.isRead
+                    ? TotoroxTheme.cardBackground
+                    : sysCoral.opacity(isDark ? 0.10 : 0.06)
             )
             .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(highlightGradient)
-                    .frame(width: 4)
-                    .padding(.vertical, 10)
-                    .padding(.leading, 6)
+                if !item.isRead {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(highlightGradient)
+                        .frame(width: 3.5)
+                        .padding(.vertical, 10)
+                        .padding(.leading, 6)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                sysRed.opacity(item.isRead ? (isDark ? 0.45 : 0.30) : 0.78),
-                                sysOrange.opacity(item.isRead ? (isDark ? 0.35 : 0.22) : 0.65)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: item.isRead ? 1.0 : 1.5
+                        item.isRead
+                            ? TotoroxTheme.cardBorderColor
+                            : sysCoral.opacity(isDark ? 0.34 : 0.24),
+                        lineWidth: 0.9
                     )
             )
-            .shadow(color: sysRed.opacity(isDark ? (item.isRead ? 0.14 : 0.25) : 0.10), radius: 10, x: 0, y: 4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 
     @ViewBuilder
@@ -3061,7 +3419,7 @@ struct InAppNotificationsSheet: View {
                     )
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 }
 

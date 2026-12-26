@@ -152,6 +152,7 @@ private enum CommunityFormatters {
 }
 
 private struct LeaderboardMedalBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
     let rank: Int
 
     private var iconName: String? {
@@ -190,7 +191,7 @@ private struct LeaderboardMedalBadge: View {
             Text("#\(rank)")
                 .font(.system(size: 11.5, weight: .heavy, design: .rounded))
         }
-        .foregroundStyle(pillForeground)
+        .foregroundStyle(colorScheme == .dark ? pillForeground : TotoroxTheme.textPrimary)
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 9)
@@ -285,12 +286,12 @@ struct CommunityView: View {
         .sheet(isPresented: $showAvatarSheet) {
             customAvatarSheet
                 .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .totoroxSheetChrome()
         }
         .sheet(item: $previewingFrame) { frame in
             framePreviewSheet(for: frame)
                 .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .totoroxSheetChrome()
         }
         .onChange(of: selectedAvatarPhoto) { newItem in
             guard let newItem else { return }
@@ -363,7 +364,7 @@ struct CommunityView: View {
             } label: {
                 headerCircleIcon("arrow.left", isHighlighted: false)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle())
             .accessibilityLabel(language.text("common.back"))
 
             Spacer(minLength: 8)
@@ -406,8 +407,8 @@ struct CommunityView: View {
                     isHighlighted: false
                 )
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(language.text("forum.new_post"))
+            .buttonStyle(TotoroxPressScaleStyle())
+            .accessibilityLabel(language.text(selectedTab == .forum ? "forum.new_post" : "folders.refresh"))
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -436,6 +437,8 @@ struct CommunityView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(isHighlighted ? TotoroxTheme.mintAccent : TotoroxTheme.textPrimary)
         }
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
     }
 
     private var subTabBar: some View {
@@ -444,6 +447,9 @@ struct CommunityView: View {
                 let isSelected = (selectedTab == tab)
                 Button {
                     TotoroxHaptics.lightTap()
+                    if selectedTab == .forum && tab != .forum {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
                     if !mountedTabs.contains(tab) {
                         mountedTabs.insert(tab)
                     }
@@ -466,38 +472,27 @@ struct CommunityView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                     }
-                    .foregroundStyle(isSelected ? .white : TotoroxTheme.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 8.5)
+                    .foregroundStyle(isSelected ? TotoroxTheme.onMint : TotoroxTheme.textSecondary)
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Capsule())
                     .background {
                         if isSelected {
                             Capsule()
-                                .fill(XianxiaPalette.auroraGradient)
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(XianxiaPalette.auroraPale.opacity(0.45), lineWidth: 0.8)
-                                )
-                                .shadow(color: XianxiaPalette.emeraldMid.opacity(0.32), radius: 6, x: 0, y: 2)
+                                .fill(TotoroxTheme.mintAccent)
                                 .matchedGeometryEffect(id: "community_tab_pill", in: tabNamespace)
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(4)
         .background(TotoroxTheme.cardBackground.opacity(isDark ? 0.88 : 0.94))
         .clipShape(Capsule())
         .animation(motionAnimation, value: selectedTab)
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    TotoroxTheme.mintAccent.opacity(isDark ? 0.25 : 0.18),
-                    lineWidth: 0.9
-                )
-        )
-        .shadow(color: TotoroxTheme.shadowColor, radius: 6, x: 0, y: 2)
+        .shadow(color: TotoroxTheme.shadowColor, radius: 4, y: 2)
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
     }
@@ -568,12 +563,12 @@ struct CommunityView: View {
                             .padding(.top, 11)
                             .padding(.bottom, 7)
 
-                            Divider().overlay(TotoroxTheme.dividerColor)
+                            Divider().opacity(0.55).padding(.horizontal, 14)
 
                             LazyVStack(spacing: 0) {
                                 ForEach(Array(vm.restEntries.enumerated()), id: \.element.id) { index, entry in
                                     if index > 0 {
-                                        Divider().overlay(TotoroxTheme.dividerColor)
+                                        Divider().opacity(0.55).padding(.horizontal, 14)
                                     }
                                     leaderboardFlatRow(for: entry)
                                 }
@@ -586,6 +581,7 @@ struct CommunityView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func myLeaderboardCard(_ me: LeaderboardMeInfo) -> some View {
@@ -656,7 +652,7 @@ struct CommunityView: View {
     @ViewBuilder
     private func topThreePodiumSection(_ sortedTopThree: [LeaderboardEntry]) -> some View {
         let stageContent = Group {
-            if dynamicTypeSize.isAccessibilitySize {
+            if dynamicTypeSize >= .xxLarge {
                 VStack(spacing: 10) {
                     ForEach(sortedTopThree) { entry in
                         podiumCard(for: entry, isCenterChampion: entry.rank == 1)
@@ -821,10 +817,10 @@ struct CommunityView: View {
             }
         }()
 
-        return VStack(spacing: isCenterChampion ? 6 : 5) {
+        return VStack(spacing: isCenterChampion ? 8 : 7) {
             LeaderboardMedalBadge(rank: entry.rank)
 
-            VStack(spacing: entry.frame != nil ? -2 : 4) {
+            VStack(spacing: entry.frame != nil ? 0 : 4) {
                 ZStack {
                     Circle()
                         .fill(
@@ -835,7 +831,7 @@ struct CommunityView: View {
                                 endRadius: isCenterChampion ? 45 : 39
                             )
                         )
-                        .frame(width: isCenterChampion ? 90 : 78, height: isCenterChampion ? 90 : 78)
+                        .frame(width: isCenterChampion ? 76 : 68, height: isCenterChampion ? 76 : 68)
 
                     TitleAvatarFrameView(
                         username: entry.displayName,
@@ -859,7 +855,7 @@ struct CommunityView: View {
                 } else {
                     Text(isVietnamese ? "Tân Thủ" : "Member")
                         .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .foregroundStyle(pal.accent.opacity(isDark ? 0.90 : 0.85))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(pal.accent.opacity(isDark ? 0.16 : 0.12))
@@ -878,18 +874,14 @@ struct CommunityView: View {
 
             Text(formatVND(entry.totalTopupVnd))
                 .font(.system(size: isCenterChampion ? 12.5 : 11.5, weight: .heavy, design: .monospaced))
-                .foregroundStyle(isCenterChampion ? XianxiaPalette.imperialGold : TotoroxTheme.textPrimary)
+                .foregroundStyle(isCenterChampion && isDark ? XianxiaPalette.imperialGold : TotoroxTheme.textPrimary)
                 .lineLimit(1)
                 .allowsTightening(true)
                 .minimumScaleFactor(0.65)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 5)
                 .padding(.vertical, 4)
                 .background(pal.amountBg)
                 .clipShape(Capsule())
-                .overlay(
-                    Capsule()
-                        .strokeBorder(pal.accent.opacity(isDark ? 0.32 : 0.24), lineWidth: 0.7)
-                )
         }
         .padding(.horizontal, 5)
         .padding(.top, isCenterChampion ? 12 : 10)
@@ -933,12 +925,12 @@ struct CommunityView: View {
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: isCenterChampion ? 1.6 : 1.15
+                    lineWidth: isCenterChampion ? 1 : 0.65
                 )
         )
         .shadow(
-            color: pal.accent.opacity(isCenterChampion ? (isDark ? 0.30 : 0.24) : (isDark ? 0.16 : 0.12)),
-            radius: isCenterChampion ? 12 : 6,
+            color: pal.accent.opacity(isCenterChampion ? 0.14 : 0.06),
+            radius: isCenterChampion ? 7 : 4,
             x: 0,
             y: 4
         )
@@ -989,7 +981,7 @@ struct CommunityView: View {
                 .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(entry.isMe ? TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10) : Color.clear)
         .overlay(alignment: .leading) {
@@ -1021,7 +1013,7 @@ struct CommunityView: View {
                         )
                         .padding(.top, 28)
                     } else {
-                        LazyVStack(spacing: 8) {
+                        LazyVStack(spacing: 12) {
                             ForEach(filteredFrames) { frame in
                                 frameCompactRow(for: frame)
                             }
@@ -1035,6 +1027,7 @@ struct CommunityView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func filteredFramesList(from frames: [TitleFrameInfo]) -> [TitleFrameInfo] {
@@ -1102,7 +1095,7 @@ struct CommunityView: View {
                             .background(TotoroxTheme.badgeBackground)
                             .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(vm.isEquippingFrameId != nil)
                 }
             }
@@ -1180,14 +1173,15 @@ struct CommunityView: View {
                                 .font(.system(size: 12.5, weight: isSelected ? .bold : .medium, design: .rounded))
                             Text("\(count)")
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .opacity(isSelected ? 0.92 : 0.7)
+                                .opacity(isSelected ? 1 : 0.9)
                         }
-                        .foregroundStyle(isSelected ? .white : TotoroxTheme.textSecondary)
+                        .foregroundStyle(isSelected ? TotoroxTheme.onMint : TotoroxTheme.textSecondary)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 6.5)
+                        .padding(.vertical, 9)
                         .background {
                             if isSelected {
-                                Capsule().fill(XianxiaPalette.auroraGradient)
+                                Capsule().fill(TotoroxTheme.mintAccent)
+                                    .matchedGeometryEffect(id: "frameFilter", in: tabNamespace)
                             } else {
                                 Capsule().fill(TotoroxTheme.cardBackground)
                             }
@@ -1199,8 +1193,11 @@ struct CommunityView: View {
                                     lineWidth: 0.8
                                 )
                         )
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
         }
@@ -1209,7 +1206,7 @@ struct CommunityView: View {
     private func frameCompactRow(for frame: TitleFrameInfo) -> some View {
         let unlocked = frame.isUnlocked ?? false
         let equipped = frame.isEquipped ?? false
-        let cardShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         let adminDescription = resolvedAdminDescription(for: frame)
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -1220,7 +1217,7 @@ struct CommunityView: View {
             } label: {
                 HStack(alignment: .center, spacing: 8) {
                     TitleBadgePillView(frame: frame, compact: true, animate: unlocked)
-                        .opacity(unlocked ? 1 : 0.70)
+                        .opacity(unlocked ? 1 : 0.85)
                         .layoutPriority(1)
 
                     Spacer(minLength: 4)
@@ -1232,7 +1229,7 @@ struct CommunityView: View {
                             Text(isVietnamese ? "Động" : "Animated")
                                 .font(.system(size: 10, weight: .semibold, design: .rounded))
                         }
-                        .foregroundStyle(XianxiaPalette.primaryColor(for: frame))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
                         .padding(.horizontal, 7.5)
                         .padding(.vertical, 3)
                         .background(XianxiaPalette.primaryColor(for: frame).opacity(isDark ? 0.16 : 0.10))
@@ -1242,7 +1239,7 @@ struct CommunityView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
 
             // Hàng 2: Điều kiện mở khóa bên trái + nút xem trước & Trang bị bên phải
             HStack(alignment: .center, spacing: 10) {
@@ -1256,7 +1253,7 @@ struct CommunityView: View {
                             .foregroundStyle(unlocked ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
 
                         Text(adminDescription)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(TotoroxTheme.textSecondary)
                             .multilineTextAlignment(.leading)
                             .lineLimit(3)
@@ -1265,7 +1262,7 @@ struct CommunityView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
 
                 HStack(spacing: 7) {
                     Button {
@@ -1275,23 +1272,25 @@ struct CommunityView: View {
                         Image(systemName: "eye.fill")
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(TotoroxTheme.mintAccent)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 36, height: 36)
                             .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10))
                             .clipShape(Circle())
                             .overlay(
                                 Circle()
                                     .strokeBorder(TotoroxTheme.mintAccent.opacity(0.30), lineWidth: 0.8)
                             )
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .accessibilityLabel(isVietnamese ? "Xem trước danh hiệu" : "Preview frame")
 
                     framePrimaryActionButton(frame: frame, unlocked: unlocked, equipped: equipped)
                 }
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 14)
         .background {
             ZStack {
                 TotoroxTheme.activeCardBackground
@@ -1304,7 +1303,7 @@ struct CommunityView: View {
         .overlay(
             cardShape.strokeBorder(
                 equipped ? XianxiaPalette.imperialGold.opacity(0.45) : TotoroxTheme.cardBorderColor,
-                lineWidth: equipped ? 1.1 : 0.8
+                lineWidth: equipped ? 0.9 : 0.6
             )
         )
     }
@@ -1562,7 +1561,7 @@ struct CommunityView: View {
                             .background(TotoroxTheme.badgeBackground)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(vm.isEquippingFrameId != nil)
                 } else if unlocked {
                     Button {
@@ -1587,13 +1586,14 @@ struct CommunityView: View {
                         .background(XianxiaPalette.auroraGradient)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(vm.isEquippingFrameId != nil)
                 }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(TotoroxTheme.pageBackground.ignoresSafeArea())
         .repeatingEffect($previewGlowActive, from: false, to: true, animation: .easeInOut(duration: 1.5), enabled: frame.isAnimated)
     }
@@ -1612,7 +1612,7 @@ struct CommunityView: View {
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .lineLimit(1)
             }
-            .foregroundStyle(XianxiaPalette.imperialGold)
+            .foregroundStyle(isDark ? XianxiaPalette.imperialGold : TotoroxTheme.textPrimary)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background(XianxiaPalette.imperialGoldSoft)
@@ -1641,9 +1641,11 @@ struct CommunityView: View {
                 .padding(.vertical, 7)
                 .background(XianxiaPalette.auroraGradient)
                 .clipShape(Capsule())
-                .shadow(color: XianxiaPalette.emeraldMid.opacity(0.30), radius: 4, x: 0, y: 1.5)
+                .shadow(color: XianxiaPalette.emeraldMid.opacity(0.15), radius: 4, x: 0, y: 1.5)
+                .frame(minHeight: 44)
+                .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(vm.isEquippingFrameId != nil)
         } else {
             HStack(spacing: 4) {
@@ -1759,7 +1761,7 @@ struct CommunityView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .disabled(avatarStore.isSyncing)
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
 
                 HStack(spacing: 10) {
                     if hasAvatar {
@@ -1789,13 +1791,14 @@ struct CommunityView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .disabled(avatarStore.isSyncing)
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
 
                     Button {
                         TotoroxHaptics.lightTap()
                         showAvatarSheet = false
                         withAnimation(motionAnimation) {
+                            mountedTabs.insert(.frames)
                             selectedTab = .frames
                         }
                         Task { await vm.loadFrames() }
@@ -1812,7 +1815,7 @@ struct CommunityView: View {
                         .background(TotoroxTheme.mintAccent.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
             }
 

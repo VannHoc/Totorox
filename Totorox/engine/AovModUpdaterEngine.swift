@@ -586,10 +586,17 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
             }
         }
 
+        var enumerationError: Error?
         guard let enumerator = fm.enumerator(
             at: scanRoot,
             includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-            options: [.skipsHiddenFiles]
+            options: [.skipsHiddenFiles],
+            errorHandler: { _, error in
+                if enumerationError == nil {
+                    enumerationError = error
+                }
+                return true
+            }
         ) else {
             throw AovModUpdaterError.invalidResourcesSource(AppLanguage.current.text("modupdater.error.invalid_resources"))
         }
@@ -601,8 +608,16 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         let basePrefix = scanRoot.standardizedFileURL.path
 
         while let fileURL = enumerator.nextObject() as? URL {
-            let vals = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard vals?.isRegularFile == true else { continue }
+            let vals: URLResourceValues
+            do {
+                vals = try fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            } catch {
+                if enumerationError == nil {
+                    enumerationError = error
+                }
+                continue
+            }
+            guard vals.isRegularFile == true else { continue }
             let fullPath = fileURL.standardizedFileURL.path
             guard fullPath.hasPrefix(basePrefix) else { continue }
             var rel = String(fullPath.dropFirst(basePrefix.count)).replacingOccurrences(of: "\\", with: "/")
@@ -621,9 +636,13 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
                 if relLow == "databin/client/actor/heroskin.bytes" { hasHeroSkin = true }
                 configFiles.append((rel: rel, url: fileURL))
             } else {
-                let sz = vals?.fileSize ?? -1
+                let sz = vals.fileSize ?? -1
                 virtualLines.append("\(rel)\t\(sz)\t0")
             }
+        }
+
+        if let enumerationError {
+            throw enumerationError
         }
 
         guard hasHeroSkin, !configFiles.isEmpty else {

@@ -112,15 +112,34 @@
 "logs.empty_message" = "Các sự kiện chính và lỗi hệ thống (nếu có) sẽ hiển thị ngắn gọn tại đây.";
 "logs.count_fmt" = "%lld sự kiện gần nhất";
 
-/* --- Onboarding --- */
+/* --- Launch Splash & Onboarding --- */
+"splash.tagline" = "Trợ lý Mod & Tài nguyên Game";
+"onboarding.skip" = "Bỏ qua";
 "onboarding.language_title" = "Chọn ngôn ngữ";
 "onboarding.language_subtitle" = "Thiết lập ngôn ngữ cho Totorox.";
+"onboarding.features_title" = "Khởi Ấn Vạn Quân";
+"onboarding.features_subtitle" = "Một niệm định càn khôn. Vạn tướng thu trong tay.";
+"onboarding.feature_catalog_title" = "Kho Bảo Vật Vạn Tướng";
+"onboarding.feature_catalog_desc" = "Hóa thân tuyệt thế — một chạm hiển linh.";
+"onboarding.feature_merge_title" = "Hợp Nhất Thần Thông";
+"onboarding.feature_merge_desc" = "Gộp vạn linh bảo, trường tồn qua mọi phiên bản.";
+"onboarding.feature_files_title" = "Ngự Pháp Định Càn Khôn";
+"onboarding.feature_files_desc" = "Chấp chưởng .toto, .3105, .zip trong chớp mắt.";
 "onboarding.versions_title" = "Hỗ trợ iOS";
 "onboarding.versions_subtitle" = "Các phiên bản đã kiểm chứng tương thích.";
 "onboarding.full" = "Full";
 "onboarding.versions_footer" = "Yêu cầu chứng chỉ hợp lệ để hoạt động ổn định.";
+"onboarding.device_card_title" = "Thiết bị của bạn";
+"onboarding.device_supported_badge" = "Được hỗ trợ";
+"onboarding.device_supported_desc" = "Thiết bị này tương thích đầy đủ với các tính năng của Totorox.";
+"onboarding.device_unsupported_badge" = "Chưa hỗ trợ";
+"onboarding.device_unsupported_desc" = "%@ chưa nằm trong dải tương thích (16.0 – 27.3 RC). Tính năng truy cập dữ liệu game sẽ không hoạt động trên phiên bản này.";
+"onboarding.device_missing_app_group" = "Bản ký hiện tại thiếu App Group trong chứng chỉ/profile nên quyền đọc/ghi container game có thể bị hạn chế.";
+"onboarding.device_ios16_trollstore" = "Trên iOS 16, ưu tiên cài đặt qua TrollStore để giữ đầy đủ quyền MHA-C2.";
+"onboarding.version_current_badge" = "Máy này";
 "onboarding.continue" = "Tiếp tục";
 "onboarding.get_started" = "Bắt đầu";
+"onboarding.continue_limited" = "Tiếp tục dùng bản giới hạn";
 
 /* --- Exploit status --- */
 "status.not_attempted" = "Chưa thử";
@@ -494,6 +513,7 @@
 "folders.search_in_folder" = "Tìm kiếm trong thư mục này...";
 "folders.empty_or_unreadable" = "Thư mục trống";
 "folders.permission_denied" = "Không thể đọc thư mục này (bị từ chối quyền). Kéo xuống để thử lại.";
+"folders.import_file" = "Nhập tệp";
 "folders.new_folder.title" = "Tạo thư mục mới";
 "folders.new_folder.placeholder" = "Tên thư mục";
 "folders.new_folder.create_btn" = "Tạo";
@@ -759,6 +779,11 @@
 "community.tab.forum" = "Diễn đàn";
 "forum.detail_title" = "Bài viết";
 "forum.empty" = "Diễn đàn chưa có bài nào. Hãy đăng bài đầu tiên!";
+"forum.search" = "Tìm bài viết hoặc tác giả";
+"forum.no_matches" = "Không tìm thấy bài viết phù hợp.";
+"forum.like" = "Thích";
+"forum.share" = "Chia sẻ bài viết";
+"forum.send" = "Gửi bình luận";
 "forum.comments" = "Bình luận";
 "forum.comments_empty" = "Chưa có bình luận. Hãy là người đầu tiên!";
 "forum.comment_placeholder" = "Viết bình luận...";
@@ -991,6 +1016,15 @@
 "modstore.detail.save_share" = "Lưu / Chia sẻ tệp";
 "modstore.detail.no_video_hint" = "Bấm để xem thông tin chi tiết";
 "modstore.detail.has_video_hint" = "Có video xem trước • Bấm để xem chi tiết";
+"modstore.action.detail_short" = "Chi tiết";
+"modstore.action.quick_select_short" = "Chọn";
+"modstore.action.selected_short" = "Đã chọn";
+"modstore.action.quick_select_a11y" = "Chọn nhanh";
+"modstore.action.merge_tiny" = "Gộp";
+"modstore.merge_queue.pill" = "Chờ gộp";
+"modstore.merge_queue.banner_fmt" = "Đang chờ gộp %lld gói (giữ nguyên khi đổi tab)";
+"modstore.merge_queue.open" = "Mở Gộp file";
+"modstore.detail.send_merge_with_count_fmt" = "Thêm vào Gộp file (đang có %lld)";
 "merge.badge.protected" = "Bảo vệ";
 "merge.result.protected_notice" = "Gói gộp có chứa tệp chống leak — chỉ hỗ trợ Đè file trực tiếp trong app, không hỗ trợ lưu ra ngoài hoặc chuyển đổi.";
 "overwrite.patch.protected_badge" = "Chống leak";

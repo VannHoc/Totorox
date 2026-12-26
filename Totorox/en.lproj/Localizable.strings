@@ -112,15 +112,34 @@
 "logs.empty_message" = "Key actions and system errors (if any) will appear concisely here.";
 "logs.count_fmt" = "%lld recent events";
 
-/* --- Onboarding --- */
+/* --- Launch Splash & Onboarding --- */
+"splash.tagline" = "Game Mod & Resource Companion";
+"onboarding.skip" = "Skip";
 "onboarding.language_title" = "Choose Your Language";
 "onboarding.language_subtitle" = "Choose your language for Totorox.";
+"onboarding.features_title" = "Awaken the Sovereign";
+"onboarding.features_subtitle" = "One decree shapes the realm. Every hero answers your call.";
+"onboarding.feature_catalog_title" = "Vault of Ten Thousand Forms";
+"onboarding.feature_catalog_desc" = "Ascend any skin — manifest in a single tap.";
+"onboarding.feature_merge_title" = "Arcane Fusion & Renewal";
+"onboarding.feature_merge_desc" = "Unite multiple mods, enduring through every update.";
+"onboarding.feature_files_title" = "Absolute File Dominion";
+"onboarding.feature_files_desc" = "Command .toto, .3105, and .zip at will.";
 "onboarding.versions_title" = "Supported iOS";
 "onboarding.versions_subtitle" = "Verified compatible versions.";
 "onboarding.full" = "Full";
 "onboarding.versions_footer" = "Requires a valid certificate for stable operation.";
+"onboarding.device_card_title" = "This Device";
+"onboarding.device_supported_badge" = "Supported";
+"onboarding.device_supported_desc" = "Your device is fully compatible with Totorox features.";
+"onboarding.device_unsupported_badge" = "Not Supported";
+"onboarding.device_unsupported_desc" = "%@ is outside the verified range (16.0 – 27.3 RC). Game container access will not work on this version.";
+"onboarding.device_missing_app_group" = "This signed build is missing an App Group in its certificate/profile, so game container read/write access may be restricted.";
+"onboarding.device_ios16_trollstore" = "On iOS 16, install via TrollStore to retain full MHA-C2 entitlements.";
+"onboarding.version_current_badge" = "Current";
 "onboarding.continue" = "Continue";
 "onboarding.get_started" = "Get Started";
+"onboarding.continue_limited" = "Continue with Limited Access";
 
 /* --- Exploit status --- */
 "status.not_attempted" = "Not attempted";
@@ -494,6 +513,7 @@
 "folders.search_in_folder" = "Search in this folder...";
 "folders.empty_or_unreadable" = "Folder is empty";
 "folders.permission_denied" = "Cannot read this folder (permission denied). Pull to refresh to try again.";
+"folders.import_file" = "Import file";
 "folders.new_folder.title" = "New Folder";
 "folders.new_folder.placeholder" = "Folder name";
 "folders.new_folder.create_btn" = "Create";
@@ -759,6 +779,11 @@
 "community.tab.forum" = "Forum";
 "forum.detail_title" = "Post";
 "forum.empty" = "No posts yet. Be the first to post!";
+"forum.search" = "Search posts or authors";
+"forum.no_matches" = "No matching posts.";
+"forum.like" = "Like";
+"forum.share" = "Share post";
+"forum.send" = "Send comment";
 "forum.comments" = "Comments";
 "forum.comments_empty" = "No comments yet. Be the first!";
 "forum.comment_placeholder" = "Write a comment...";
@@ -991,6 +1016,15 @@
 "modstore.detail.save_share" = "Save / Share File";
 "modstore.detail.no_video_hint" = "Tap to view details";
 "modstore.detail.has_video_hint" = "Preview video available • Tap for details";
+"modstore.action.detail_short" = "Details";
+"modstore.action.quick_select_short" = "Select";
+"modstore.action.selected_short" = "Selected";
+"modstore.action.quick_select_a11y" = "Quick select";
+"modstore.action.merge_tiny" = "Merge";
+"modstore.merge_queue.pill" = "Merge";
+"modstore.merge_queue.banner_fmt" = "%lld mod(s) queued for merge";
+"modstore.merge_queue.open" = "Open Merge";
+"modstore.detail.send_merge_with_count_fmt" = "Add to Merge (%lld queued)";
 "merge.badge.protected" = "Protected";
 "merge.result.protected_notice" = "Merged output includes a leak-protected mod — direct in-app Overwrite only; external sharing and conversion are disabled.";
 "overwrite.patch.protected_badge" = "Protected";

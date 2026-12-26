@@ -10,11 +10,23 @@ struct ActivationView: View {
         var id: String { rawValue }
     }
 
+    private enum FocusField: Hashable {
+        case username
+        case password
+        case confirmPassword
+    }
+
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @ObservedObject private var bootstrap = BootstrapManager.shared
     @Environment(\.appLanguage) private var language
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    @Namespace private var authSegmentNamespace
+    @FocusState private var focusedField: FocusField?
 
     @State private var authMode: AuthMode = .login
     @State private var usernameInput: String = ""
@@ -22,6 +34,13 @@ struct ActivationView: View {
     @State private var confirmPasswordInput: String = ""
     @State private var showPassword: Bool = false
     @State private var localError: String? = nil
+
+    // 2.5D Living Mascot states perched on top-center of auth card
+    @State private var mascotAppeared = false
+    @State private var headBreathing = false
+    @State private var happyBounce = false
+
+    private var isDark: Bool { colorScheme == .dark }
 
     private var isBusy: Bool {
         if case .authenticating = license.status { return true }
@@ -38,93 +57,240 @@ struct ActivationView: View {
         return nil
     }
 
+    private var primaryCTAFill: Color {
+        isDark
+            ? Color(red: 0.424, green: 0.894, blue: 0.745) // #6CE4BE
+            : TotoroxTheme.mintAccent
+    }
+
+    private var primaryCTAInk: Color {
+        isDark
+            ? Color(red: 0.047, green: 0.165, blue: 0.133) // #0C2A22
+            : Color.white
+    }
+
+    private var hasLayeredMascot: Bool {
+        UIImage(named: "MascotPeekHead") != nil && UIImage(named: "MascotPeekPaws") != nil
+    }
+
+    private let mascotWidth: CGFloat = 104
+    private let mascotHeight: CGFloat = 81
+    private var rimAnchorOffsetY: CGFloat { -(mascotHeight * 0.86) }
+
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 16) {
-                HStack {
-                    Spacer()
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        themeManager.toggle()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: themeManager.mode.iconName)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(TotoroxTheme.mintAccent)
-                            Text(themeManager.mode.displayTitle(for: language))
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(TotoroxTheme.cardBackground)
-                        .overlay(
-                            Capsule()
-                                .stroke(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
-                        )
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
+            VStack(spacing: 18) {
+                topThemeBar
 
                 headerSection
 
-                authCard
+                authCardWithMascot
 
                 ActivationSupportLinksSection()
             }
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
-            .padding(.top, 10)
-            .padding(.bottom, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
         .scrollIndicators(.hidden)
         .background(TotoroxTheme.pageBackground.ignoresSafeArea())
         .preferredColorScheme(themeManager.mode.colorScheme)
         .onChange(of: authMode) { _ in
             localError = nil
         }
+        .onAppear {
+            startMascotLife()
+        }
+    }
+
+    // MARK: - Top Theme Toggle Bar
+
+    private var topThemeBar: some View {
+        HStack {
+            Spacer()
+            Button {
+                TotoroxHaptics.lightTap()
+                themeManager.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: themeManager.mode.iconName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                    Text(themeManager.mode.displayTitle(for: language))
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(TotoroxTheme.cardBackground)
+                .overlay(
+                    Capsule()
+                        .stroke(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
+                )
+                .clipShape(Capsule())
+            }
+            .buttonStyle(TotoroxPressScaleStyle(scale: 0.94))
+        }
     }
 
     // MARK: - Header
 
     private var headerSection: some View {
-        VStack(spacing: 8) {
-            AppLogo(size: 62)
-                .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
+        VStack(spacing: 7) {
+            if !hasLayeredMascot {
+                AppLogo(size: 64)
+                    .shadow(color: TotoroxTheme.mintAccent.opacity(0.20), radius: 10, x: 0, y: 4)
+                    .padding(.bottom, 4)
+            }
 
             Text(authMode == .login ? language.text("auth.title_login") : language.text("auth.title_register"))
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 25, weight: .heavy, design: .rounded))
                 .foregroundStyle(TotoroxTheme.textPrimary)
+                .multilineTextAlignment(.center)
 
             Text(authMode == .login ? language.text("auth.subtitle_login") : language.text("auth.subtitle_register"))
-                .font(.system(size: 13.5))
+                .font(.system(size: 13.5, weight: .medium, design: .rounded))
                 .foregroundStyle(TotoroxTheme.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 8)
         }
-        .padding(.top, 4)
+        .padding(.top, 2)
     }
 
-    // MARK: - Login / Register Card
+    // MARK: - 3-Layer 2.5D Living Mascot + Login/Register Card
+
+    private var authCardWithMascot: some View {
+        ZStack(alignment: .top) {
+            // LAYER 0: Mascot Head behind the top-center border of the card
+            // 3 independent composable stages (Boop -> Breathing -> Entrance) so there is zero snap or jitter!
+            if hasLayeredMascot {
+                Image("MascotPeekHead")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: mascotWidth, height: mascotHeight)
+                    // Stage 1: Tap-to-boop (independent spring, never interrupts breathing)
+                    .rotationEffect(.degrees(happyBounce ? -5.5 : 0), anchor: .bottom)
+                    .offset(y: happyBounce ? -5 : 0)
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.62),
+                        value: happyBounce
+                    )
+                    // Stage 2: Idle breathing (starts at EXACT 0° / 0pt for C1-continuous handoff)
+                    .rotationEffect(.degrees(headBreathing ? 1.8 : 0), anchor: .bottom)
+                    .offset(y: headBreathing ? -2.2 : 0)
+                    .animation(
+                        reduceMotion ? nil : .easeInOut(duration: 2.4).repeatForever(autoreverses: true),
+                        value: headBreathing
+                    )
+                    // Stage 3: Smooth single-curve entrance rising from behind the card rim
+                    .scaleEffect(mascotAppeared ? 1.0 : 0.93, anchor: .bottom)
+                    .offset(y: rimAnchorOffsetY + (mascotAppeared ? 0 : 26))
+                    .opacity(mascotAppeared ? 1 : 0)
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.54, dampingFraction: 0.82),
+                        value: mascotAppeared
+                    )
+                    .zIndex(0)
+                    .accessibilityHidden(true)
+            }
+
+            // LAYER 1: Auth Card Body
+            authCard
+                .zIndex(1)
+
+            // LAYER 2: Mascot Paws + Golden Star clamped OVER the front top-center border
+            if hasLayeredMascot {
+                Image("MascotPeekPaws")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: mascotWidth, height: mascotHeight)
+                    // Stage 1: Tap-to-boop squash (independent)
+                    .scaleEffect(
+                        x: happyBounce ? 1.035 : 1.0,
+                        y: happyBounce ? 0.945 : 1.0,
+                        anchor: .bottom
+                    )
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.62),
+                        value: happyBounce
+                    )
+                    // Stage 2: Gentle idle breath sync (starts at EXACT 1.0 for zero snap)
+                    .scaleEffect(
+                        x: 1.0,
+                        y: headBreathing ? 0.985 : 1.0,
+                        anchor: .bottom
+                    )
+                    .animation(
+                        reduceMotion ? nil : .easeInOut(duration: 2.4).repeatForever(autoreverses: true),
+                        value: headBreathing
+                    )
+                    .shadow(color: Color.black.opacity(isDark ? 0.42 : 0.18), radius: 4, x: 0, y: 3.5)
+                    // Stage 3: Smooth entrance rising in sync with head
+                    .scaleEffect(mascotAppeared ? 1.0 : 0.94, anchor: .bottom)
+                    .offset(y: rimAnchorOffsetY + (mascotAppeared ? 0 : 13))
+                    .opacity(mascotAppeared ? 1 : 0)
+                    .animation(
+                        reduceMotion ? nil : .spring(response: 0.50, dampingFraction: 0.84).delay(0.03),
+                        value: mascotAppeared
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        triggerMascotBoop()
+                    }
+                    .zIndex(2)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.top, hasLayeredMascot ? 66 : 0)
+    }
 
     private var authCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Picker("", selection: $authMode) {
-                Text(language.text("auth.mode_login")).tag(AuthMode.login)
-                Text(language.text("auth.mode_register")).tag(AuthMode.register)
+        VStack(alignment: .leading, spacing: 14) {
+            // Smooth Sliding Pill Mode Switcher (Đăng nhập | Đăng ký)
+            HStack(spacing: 4) {
+                ForEach(AuthMode.allCases) { mode in
+                    let selected = (authMode == mode)
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.80)) {
+                            authMode = mode
+                        }
+                    } label: {
+                        Text(mode == .login ? language.text("auth.mode_login") : language.text("auth.mode_register"))
+                            .font(.system(size: 14, weight: selected ? .bold : .semibold, design: .rounded))
+                            .foregroundStyle(selected ? TotoroxTheme.textPrimary : TotoroxTheme.textSecondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 38)
+                            .background {
+                                if selected {
+                                    Capsule()
+                                        .fill(isDark ? Color(red: 0.18, green: 0.22, blue: 0.29) : TotoroxTheme.cardBackground)
+                                        .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.08), radius: 4, x: 0, y: 2)
+                                        .matchedGeometryEffect(id: "authModePill", in: authSegmentNamespace)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
+                }
             }
-            .pickerStyle(.segmented)
+            .padding(4)
+            .background(TotoroxTheme.searchBackground)
+            .clipShape(Capsule())
+            .padding(.top, hasLayeredMascot ? 6 : 0)
 
-            // Username
-            VStack(alignment: .leading, spacing: 6) {
-                Text(language.text("auth.username_label"))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
+            // Input Stack
+            VStack(spacing: 11) {
+                // Username
+                authInputContainer(focused: focusedField == .username) {
+                    Image(systemName: "person")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(focusedField == .username ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                        .frame(width: 20)
 
-                HStack(spacing: 10) {
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
                     TextField(
                         "",
                         text: $usernameInput,
@@ -137,23 +303,19 @@ struct ActivationView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.next)
+                    .focused($focusedField, equals: .username)
+                    .onSubmit {
+                        focusedField = .password
+                    }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .background(TotoroxTheme.searchBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
 
-            // Password
-            VStack(alignment: .leading, spacing: 6) {
-                Text(language.text("auth.password_label"))
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
+                // Password
+                authInputContainer(focused: focusedField == .password) {
+                    Image(systemName: "lock")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(focusedField == .password ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                        .frame(width: 20)
 
-                HStack(spacing: 10) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
                     Group {
                         if showPassword {
                             TextField(
@@ -176,33 +338,37 @@ struct ActivationView: View {
                     .tint(TotoroxTheme.mintAccent)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .submitLabel(authMode == .register ? .next : .go)
+                    .focused($focusedField, equals: .password)
+                    .onSubmit {
+                        if authMode == .register {
+                            focusedField = .confirmPassword
+                        } else if canSubmit && !isBusy {
+                            submitAuth()
+                        }
+                    }
 
                     Button {
+                        TotoroxHaptics.lightTap()
                         showPassword.toggle()
                     } label: {
-                        Image(systemName: showPassword ? "eye.slash.fill" : "eye.fill")
-                            .font(.system(size: 14))
+                        Image(systemName: showPassword ? "eye.slash" : "eye")
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(TotoroxTheme.textSecondary)
+                            .frame(width: 30, height: 30)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.9))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .background(TotoroxTheme.searchBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
 
-            // Confirm Password (Register only)
-            if authMode == .register {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(language.text("auth.confirm_password_label"))
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                // Confirm Password (Register only)
+                if authMode == .register {
+                    authInputContainer(focused: focusedField == .confirmPassword) {
+                        Image(systemName: "checkmark.shield")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(focusedField == .confirmPassword ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+                            .frame(width: 20)
 
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.shield.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(TotoroxTheme.mintAccent)
                         Group {
                             if showPassword {
                                 TextField(
@@ -225,11 +391,15 @@ struct ActivationView: View {
                         .tint(TotoroxTheme.mintAccent)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .focused($focusedField, equals: .confirmPassword)
+                        .onSubmit {
+                            if canSubmit && !isBusy {
+                                submitAuth()
+                            }
+                        }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
-                    .background(TotoroxTheme.searchBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
 
@@ -240,57 +410,136 @@ struct ActivationView: View {
                         .foregroundStyle(Color.orange)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(language.text("auth.session_evicted_title"))
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
                             .foregroundStyle(Color.orange)
                         Text(evictionNotice)
-                            .font(.system(size: 12))
+                            .font(.system(size: 12.5))
                             .foregroundStyle(TotoroxTheme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(10)
+                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Color.orange.opacity(isDark ? 0.14 : 0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.orange.opacity(0.32), lineWidth: 0.9)
+                )
             } else if let errorMessage = activeErrorMessage {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Color.red)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(TotoroxTheme.badgeText)
+                        .padding(.top, 1)
                     Text(errorMessage)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color.red)
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.badgeText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.vertical, 4)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(TotoroxTheme.badgeBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            TotoroxPrimaryButton(
-                title: authMode == .login ? language.text("auth.login_button") : language.text("auth.register_button"),
-                icon: authMode == .login ? "arrow.right.circle.fill" : "person.badge.plus",
-                isLoading: isBusy,
-                isEnabled: !isBusy && canSubmit
-            ) {
+            // Primary Submit CTA
+            let activeAppearance = canSubmit || isBusy
+            Button {
+                TotoroxHaptics.lightTap()
+                focusedField = nil
                 submitAuth()
+            } label: {
+                HStack(spacing: 8) {
+                    if isBusy {
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: primaryCTAInk))
+                            .scaleEffect(0.9)
+                    }
+                    Text(authMode == .login ? language.text("auth.login_button") : language.text("auth.register_button"))
+                        .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .background(activeAppearance ? primaryCTAFill : TotoroxTheme.disabledBackground)
+                .foregroundStyle(activeAppearance ? primaryCTAInk : TotoroxTheme.disabledText)
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .shadow(
+                    color: activeAppearance ? primaryCTAFill.opacity(isDark ? 0.24 : 0.28) : Color.clear,
+                    radius: 10,
+                    x: 0,
+                    y: 4
+                )
             }
+            .disabled(!canSubmit || isBusy)
+            .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
 
             if authMode == .login {
                 Button {
+                    TotoroxHaptics.lightTap()
                     openForgotPasswordBot()
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "paperplane.fill")
                             .font(.system(size: 12, weight: .semibold))
                         Text(language.text("auth.forgot_password_button"))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
                     }
                     .foregroundStyle(TotoroxTheme.mintAccent)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 4)
+                    .frame(height: 32)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.96))
             }
         }
-        .totoroxCard()
+        .padding(18)
+        .background {
+            ZStack(alignment: .top) {
+                TotoroxTheme.cardBackground
+                RadialGradient(
+                    colors: [
+                        Color(red: 1.0, green: 0.824, blue: 0.349).opacity(isDark ? 0.10 : 0.14),
+                        TotoroxTheme.mintAccent.opacity(isDark ? 0.06 : 0.08),
+                        Color.clear
+                    ],
+                    center: .center,
+                    startRadius: 2,
+                    endRadius: 72
+                )
+                .frame(width: 150, height: 76)
+                .offset(y: -30)
+                .allowsHitTesting(false)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(TotoroxTheme.cardBorderColor, lineWidth: 1)
+        )
+        .shadow(color: TotoroxTheme.shadowColor, radius: 14, x: 0, y: 6)
+    }
+
+    private func authInputContainer<Content: View>(
+        focused: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(spacing: 10) {
+            content()
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 48)
+        .background(TotoroxTheme.searchBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .stroke(
+                    focused ? TotoroxTheme.mintAccent.opacity(0.75) : TotoroxTheme.cardBorderColor,
+                    lineWidth: focused ? 1.25 : 0.8
+                )
+        )
+        .animation(.easeOut(duration: 0.16), value: focused)
     }
 
     private var canSubmit: Bool {
@@ -300,6 +549,31 @@ struct ActivationView: View {
             return userOK && passOK && !confirmPasswordInput.isEmpty
         }
         return userOK && passOK
+    }
+
+    // MARK: - Mascot Life Helpers
+
+    private func startMascotLife() {
+        guard !mascotAppeared else { return }
+        if reduceMotion {
+            mascotAppeared = true
+            return
+        }
+        DispatchQueue.main.async {
+            mascotAppeared = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.62) {
+            headBreathing = true
+        }
+    }
+
+    private func triggerMascotBoop() {
+        TotoroxHaptics.lightTap()
+        guard !reduceMotion else { return }
+        happyBounce = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+            happyBounce = false
+        }
     }
 
     // MARK: - Actions
@@ -358,70 +632,76 @@ struct ActivationView: View {
     }
 }
 
-/// Thẻ liên kết Web Store & Telegram dùng chung cho màn hình Đăng nhập và Modal Kích hoạt gói.
+/// Thẻ liên kết Web Store & Telegram gọn 2 cột cân đối dùng chung cho Đăng nhập & Modal Kích hoạt gói.
 private struct ActivationSupportLinksSection: View {
     @Environment(\.appLanguage) private var language
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var columns: [GridItem] {
+        let count = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: count)
+    }
 
     var body: some View {
-        VStack(spacing: 10) {
-            supportLinkCard(
+        LazyVGrid(columns: columns, spacing: 10) {
+            supportLinkTile(
                 url: URL(string: "https://totorox.io.vn")!,
-                icon: "globe",
+                icon: "bag.fill",
                 accentColor: TotoroxTheme.mintAccent,
                 title: language.text("activation.web_store_title"),
+                handle: "totorox.io.vn",
                 subtitle: language.text("activation.web_store_subtitle")
             )
 
-            supportLinkCard(
+            supportLinkTile(
                 url: URL(string: "https://t.me/milototoro")!,
                 icon: "paperplane.fill",
-                accentColor: .blue,
+                accentColor: Color(red: 0.34, green: 0.62, blue: 0.96),
                 title: language.text("activation.buy_support_title"),
+                handle: "@milototoro",
                 subtitle: language.text("activation.buy_support_subtitle")
             )
         }
     }
 
-    private func supportLinkCard(
+    private func supportLinkTile(
         url: URL,
         icon: String,
         accentColor: Color,
         title: String,
+        handle: String,
         subtitle: String
     ) -> some View {
         Link(destination: url) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(accentColor.opacity(0.14))
-                        .frame(width: 36, height: 36)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
                     Image(systemName: icon)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(accentColor)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
                         .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(accentColor)
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
                         .foregroundStyle(TotoroxTheme.textPrimary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
 
-                Spacer(minLength: 8)
+                Text(handle)
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(accentColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
 
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 12.5, weight: .semibold))
+                Text(subtitle)
+                    .font(.system(size: 11.5))
                     .foregroundStyle(TotoroxTheme.textSecondary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .totoroxCard(padding: 12)
+            .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
+            .totoroxCard(cornerRadius: 16, padding: 13)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
     }
 }
 
@@ -447,7 +727,7 @@ struct RedeemCodeSheet: View {
                                 .foregroundStyle(TotoroxTheme.mintAccent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(language.text("redeem.title"))
-                                    .font(.system(size: 18, weight: .bold))
+                                    .font(.system(size: 18, weight: .bold, design: .rounded))
                                     .foregroundStyle(TotoroxTheme.textPrimary)
                                 Text("@\(license.username)")
                                     .font(.system(size: 13, weight: .semibold, design: .monospaced))
@@ -526,6 +806,7 @@ struct RedeemCodeSheet: View {
                 .padding(18)
                 .animation(.easeInOut(duration: 0.2), value: license.isDeviceVerified)
             }
+            .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
             .background(TotoroxTheme.pageBackground.ignoresSafeArea())
             .navigationTitle(language.text("redeem.nav_title"))

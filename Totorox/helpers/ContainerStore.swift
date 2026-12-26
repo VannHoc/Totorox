@@ -331,10 +331,14 @@ enum ContainerStore {
         _uuidMap?[cleanUUID.lowercased()] = cleanBundleID
     }
 
-    /// `worse_query` chỉ áp dụng trên iOS 26+. iOS 16–18 dùng cơ chế truy cập
-    /// trực tiếp / MHA-C2, không đi qua SandboxGrantRouter.
+    /// `worse_query` chỉ áp dụng trên iOS 26.0–27.3 beta 1 (khi chưa bị vá).
+    /// iOS 15–18 và iOS 27.3 beta 2–27.3 RC dùng `hotd0g` trong SandboxGrantRouter.
     private static var shouldUseWorseQuery: Bool {
-        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 && !Hotd0g.isActiveRoute
+    }
+    /// Mọi dải iOS dùng `hotd0g` hoặc `worse_query` đều cần gọi SandboxGrantRouter.
+    private static var shouldUseSandboxGrant: Bool {
+        shouldUseWorseQuery || Hotd0g.isActiveRoute
     }
     private static let applicationBundleRoots: [(path: String, nested: Bool)] = [
         ("/var/containers/Bundle/Application", true),
@@ -381,12 +385,13 @@ enum ContainerStore {
     }
 
     static func resolveAppContainerPathByMetadataScan(bundleID: String) -> String? {
-        // iOS < 26: kernel R/W is enough, no need to require full sandbox escape.
-        // iOS 26+: either the kernel exploit or a worse_query App Group
-        // extension can make the raw UUID containers readable.
+        // iOS < 26: kernel R/W or hotd0g is enough.
+        // iOS 26+: kernel exploit, worse_query, or hotd0g (27.3 beta 2–27.3 RC)
+        // can make the raw UUID containers readable.
         if KernelExploit.requiresSandboxEscape,
            !KernelExploit.hasSandboxAccess(),
-           (WorseQuery.grantGroup == nil) {
+           (WorseQuery.grantGroup == nil),
+           !Hotd0g.isActiveRoute {
             log("patch: metadata scan skipped — sandbox access not active")
             return nil
         }
@@ -717,7 +722,7 @@ enum ContainerStore {
                     ContainerDiscoveryMerger.canonicalPath(cachePath)
                 )
                 if access(cachePath, R_OK) != 0 {
-                    let handle = shouldUseWorseQuery ? grantContainerAccess(cachePath) : -1
+                    let handle = shouldUseSandboxGrant ? grantContainerAccess(cachePath) : -1
                     if handle < 0 && !hasLease && access(cachePath, R_OK) != 0 {
                         continue
                     }
@@ -1052,7 +1057,7 @@ enum ContainerStore {
         if isDefinitelyMissing(path) { return [] }
 
         let handle = grantContainerAccess(path)
-        if handle >= 0 || !shouldUseWorseQuery {
+        if handle >= 0 || !shouldUseSandboxGrant {
             let clean = (path.hasSuffix("/") && path.count > 1) ? String(path.dropLast()) : path
             if let subdirs = posixSubdirectories(at: clean, includeHidden: false), !subdirs.isEmpty {
                 return subdirs
@@ -1067,8 +1072,9 @@ enum ContainerStore {
         return enumerateDirectories(path: path)
     }
 
-    static func readDataDirectly(atPath path: String) -> Data? {
-        // 1. First attempt: POSIX open & read (fastest, zero Foundation overhead, single allocation)
+    static func readDataDirectly(atPath path: String, maxBytes: Int = 10_000_000) -> Data? {
+        guard maxBytes >= 0 else { return nil }
+        // 1. First attempt: POSIX open & read (exact byte count, strict cap, rejects truncated reads)
         let fd = open(path, O_RDONLY | O_CLOEXEC)
         if fd >= 0 {
             defer { close(fd) }
@@ -1077,50 +1083,76 @@ enum ContainerStore {
                 if st.st_size == 0 {
                     return Data()
                 }
-                if st.st_size > 0 && st.st_size < 10_000_000 {
-                    let fileSize = Int(st.st_size)
-                    var data = Data(count: fileSize)
-                    let totalRead = data.withUnsafeMutableBytes { rawBuf -> Int in
-                        guard let base = rawBuf.baseAddress else { return 0 }
-                        var offset = 0
-                        while offset < fileSize {
-                            let bytes = read(fd, base.advanced(by: offset), fileSize - offset)
-                            if bytes > 0 {
-                                offset += bytes
-                            } else if bytes < 0 && errno == EINTR {
-                                continue
-                            } else {
-                                break
-                            }
-                        }
-                        return offset
-                    }
-                    if totalRead == fileSize {
-                        return data
-                    }
-                    if totalRead > 0 {
-                        return data.prefix(totalRead)
-                    }
+                guard st.st_size > 0 && st.st_size <= Int64(maxBytes) else {
+                    return nil
                 }
+                let fileSize = Int(st.st_size)
+                var data = Data(count: fileSize)
+                let totalRead = data.withUnsafeMutableBytes { rawBuf -> Int in
+                    guard let base = rawBuf.baseAddress else { return 0 }
+                    var offset = 0
+                    while offset < fileSize {
+                        let bytes = read(fd, base.advanced(by: offset), fileSize - offset)
+                        if bytes > 0 {
+                            offset += bytes
+                        } else if bytes < 0 && errno == EINTR {
+                            continue
+                        } else {
+                            return -1
+                        }
+                    }
+                    return offset
+                }
+                if totalRead == fileSize {
+                    return data
+                }
+                return nil
             }
         }
-        // 2. Second attempt: Standard Swift Data(contentsOf:)
-        if let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+        // Check size before Foundation/stdio fallbacks so large assets never blow RAM (Jetsam).
+        var preStat = stat()
+        if lstat(path, &preStat) == 0 {
+            guard (preStat.st_mode & S_IFMT) == S_IFREG,
+                  preStat.st_size >= 0,
+                  preStat.st_size <= Int64(maxBytes) else {
+                return nil
+            }
+            if preStat.st_size == 0 {
+                return Data()
+            }
+        } else if errno != EPERM && errno != EACCES {
+            return nil
+        }
+        // 2. Second attempt: Standard Swift Data(contentsOf:) (bounded by preStat or mapped read)
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+           let sz = (attrs[.size] as? NSNumber)?.int64Value,
+           sz > Int64(maxBytes) {
+            return nil
+        }
+        if let data = try? Data(contentsOf: URL(fileURLWithPath: path)), data.count <= maxBytes {
             return data
         }
-        // 3. Third attempt: fopen & fread with "rb"
+        // 3. Third attempt: fopen & fread with "rb" (bounded + checks ferror)
         if let fp = fopen(path, "rb") {
             defer { fclose(fp) }
             var buffer = [UInt8](repeating: 0, count: 32768)
             var result = Data()
             while true {
                 let n = fread(&buffer, 1, buffer.count, fp)
-                if n <= 0 { break }
-                result.append(buffer, count: n)
+                if n > 0 {
+                    if result.count + n > maxBytes {
+                        return nil
+                    }
+                    result.append(buffer, count: n)
+                }
+                if n < buffer.count {
+                    if ferror(fp) != 0 {
+                        return nil
+                    }
+                    break
+                }
             }
-            if !result.isEmpty {
-                return result
-            }
+            return result
         }
         return nil
     }

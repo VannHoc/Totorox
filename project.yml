@@ -17,6 +17,9 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: Totorox
+        excludes:
+          - Assets-xtool
+          - Info-xtool.plist
     info:
       path: Totorox/Info.plist
       properties:
@@ -90,7 +93,8 @@ targets:
         UIDeviceFamily:
           - 1
           - 2
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchScreenBg
         UIRequiredDeviceCapabilities:
           - arm64
         UISupportedInterfaceOrientations:

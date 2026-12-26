@@ -268,7 +268,7 @@ private struct FolderTaskProgressBanner: View {
                             .background(Color.red.opacity(0.12))
                             .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(progress.isCancelling)
                 }
 
@@ -579,7 +579,10 @@ struct FolderExplorerView: View {
                         .padding(.vertical, 6)
                         .background(TotoroxTheme.searchBackground)
                         .clipShape(Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(!canGoBack)
 
                     // Quick location shortcuts (chỉ giữ Documents & Containers AppData)
@@ -613,7 +616,10 @@ struct FolderExplorerView: View {
                         .padding(.vertical, 6)
                         .background(TotoroxTheme.searchBackground)
                         .clipShape(Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
 
                     Spacer(minLength: 2)
 
@@ -631,7 +637,11 @@ struct FolderExplorerView: View {
                             .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityLabel(language.text("folders.sort_by"))
 
                     // New Folder Button
                     Button {
@@ -644,7 +654,11 @@ struct FolderExplorerView: View {
                             .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityLabel(language.text("folders.new_folder.title"))
 
                     // Import File Button
                     Button {
@@ -656,7 +670,11 @@ struct FolderExplorerView: View {
                             .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityLabel(language.text("folders.import_file"))
 
                     // Multi-select toggle (ONLY inside an app container)
                     if canMultiSelectHere {
@@ -674,7 +692,12 @@ struct FolderExplorerView: View {
                                 .frame(width: 31, height: 31)
                                 .background(isSelectionMode ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
                                 .clipShape(Circle())
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(TotoroxPressScaleStyle())
+                        .accessibilityLabel(language.text("folders.multi.enter_selection"))
+                        .accessibilityAddTraits(isSelectionMode ? .isSelected : [])
                     }
 
                     // Refresh Button
@@ -687,7 +710,11 @@ struct FolderExplorerView: View {
                             .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityLabel(language.text("folders.refresh"))
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
@@ -718,7 +745,7 @@ struct FolderExplorerView: View {
                                 .background(TotoroxTheme.mintAccent.opacity(0.12))
                                 .clipShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
 
                         Button {
                             withAnimation(.easeInOut(duration: 0.15)) {
@@ -730,7 +757,7 @@ struct FolderExplorerView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textSecondary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 2)
@@ -743,6 +770,7 @@ struct FolderExplorerView: View {
                         ? language.text("overwrite.search_apps_placeholder")
                         : language.text("folders.search_in_folder")
                 )
+                .textInputAutocapitalization(.never)
 
                 // Thanh tiến trình quét container (chỉ hiện khi quét full chưa xong)
                 ContainerScanProgressBanner(language: language)
@@ -776,12 +804,18 @@ struct FolderExplorerView: View {
                                         .font(.system(size: 14))
                                         .foregroundStyle(TotoroxTheme.textSecondary)
                                 } else {
-                                    Image(systemName: "folder")
+                                    Image(systemName: searchText.isEmpty ? "folder" : "magnifyingglass")
                                         .font(.system(size: 44))
                                         .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.4))
                                     Text(searchText.isEmpty ? language.text("folders.empty_or_unreadable") : language.text("overwrite.folder.no_match"))
                                         .font(.system(size: 14))
                                         .foregroundStyle(TotoroxTheme.textSecondary)
+                                    if !searchText.isEmpty {
+                                        TotoroxSearchReset(title: language.text("modstore.search.clear")) {
+                                            searchText = ""
+                                            dismissSearchKeyboard()
+                                        }
+                                    }
                                 }
                             }
                             .frame(maxWidth: .infinity)
@@ -805,6 +839,7 @@ struct FolderExplorerView: View {
                     .padding(.top, 10)
                     .padding(.bottom, clipboardItem != nil ? 80 : 20)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .scrollIndicators(.visible)
                 .onChange(of: currentURL) { _ in
                     restoreScrollIfNeeded(using: scrollProxy)
@@ -977,6 +1012,7 @@ struct FolderExplorerView: View {
             if !shareItems.isEmpty {
                 ActivityViewControllerWrapper(activityItems: shareItems)
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
         }
         .sheet(isPresented: $showImportPicker) {
@@ -984,10 +1020,12 @@ struct FolderExplorerView: View {
                 importFileIntoCurrentDirectory(pickedURL)
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .sheet(item: $inspectingEntry) { entry in
             FileInfoInspectorSheet(entry: entry)
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .totoroxCenteredOverlay(
             isPresented: selectedArchiveForExtraction != nil,
@@ -1029,7 +1067,7 @@ struct FolderExplorerView: View {
                                 .strokeBorder(TotoroxTheme.mintAccent.opacity(0.28), lineWidth: 0.8)
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
             }
         }
@@ -1206,9 +1244,10 @@ struct FolderExplorerView: View {
                         Image(systemName: "info.circle")
                             .font(.system(size: 17))
                             .foregroundStyle(TotoroxTheme.mintAccent)
-                            .frame(width: 26, height: 30)
+                            .frame(width: 34, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .fixedSize()
 
                     // Context Menu trigger
@@ -1218,7 +1257,8 @@ struct FolderExplorerView: View {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(TotoroxTheme.textSecondary)
-                            .frame(width: 26, height: 30)
+                            .frame(width: 34, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .fixedSize()
                 }
@@ -1229,7 +1269,7 @@ struct FolderExplorerView: View {
                     .stroke(selected ? TotoroxTheme.mintAccent : Color.clear, lineWidth: 1.5)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
         .contextMenu {
             entryMenuItems(for: entry)
         }
@@ -1383,6 +1423,7 @@ struct FolderExplorerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(disabled)
 
             Button {
@@ -1401,6 +1442,7 @@ struct FolderExplorerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(disabled)
 
             Button {
@@ -1418,6 +1460,7 @@ struct FolderExplorerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(disabled)
 
             Button(role: .destructive) {
@@ -1435,6 +1478,7 @@ struct FolderExplorerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(disabled)
         }
         .foregroundStyle(disabled ? TotoroxTheme.textSecondary.opacity(0.4) : TotoroxTheme.mintAccent)
@@ -1881,6 +1925,7 @@ struct FolderExplorerView: View {
             var combinedSucceeded: [URL] = []
             var combinedSkipped: [URL] = []
             var combinedFailed: [FileIOFailureRecord] = []
+            var failedCutSources: [URL] = []
             var cancelled = false
             var doneOffset = 0
             let throttle = FileProgressThrottle()
@@ -1933,10 +1978,15 @@ struct FolderExplorerView: View {
                             ContainerMetadataCache.shared.invalidate(path: source.deletingLastPathComponent().path)
                         } catch {
                             log("paste: cut completed but could not remove source: \(error.localizedDescription)")
+                            combinedFailed.append(FileIOFailureRecord(url: source, reason: error.localizedDescription))
+                            failedCutSources.append(source)
                         }
                     } else {
                         log("paste: keeping cut source because not every item was copied")
+                        failedCutSources.append(source)
                     }
+                } else if clip.isCut {
+                    failedCutSources.append(source)
                 }
                 doneOffset += subTotal
                 if cancelled { break }
@@ -1951,7 +2001,9 @@ struct FolderExplorerView: View {
             ContainerMetadataCache.shared.invalidate(path: baseDir.path)
             await MainActor.run {
                 progressModel.finish()
-                self.clipboardItem = nil
+                self.clipboardItem = (clip.isCut && !failedCutSources.isEmpty)
+                    ? ClipboardItem(urls: failedCutSources, isCut: true)
+                    : nil
                 self.outcomeResult = FileIOResultWrapper(result: mergedResult)
                 self.loadCurrentDirectory(forceRefresh: true)
             }
@@ -2240,6 +2292,7 @@ struct FileInfoInspectorSheet: View {
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(TotoroxTheme.mintAccent)
                                 }
+                                .buttonStyle(TotoroxPressScaleStyle())
                             }
 
                             Text(entry.path)
@@ -2298,6 +2351,7 @@ struct FileInfoInspectorSheet: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(TotoroxTheme.pageBackground)
             .navigationTitle(language.text("folders.info.title"))
             .navigationBarTitleDisplayMode(.inline)

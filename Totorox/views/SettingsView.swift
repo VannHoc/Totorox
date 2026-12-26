@@ -72,6 +72,7 @@ struct SettingsView: View {
     @State private var cacheClearedMessage = false
     @State private var didCopyUDID = false
     @State private var showRedeemSheet = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showChangePasswordSheet = false
     @State private var showTelegramLinkSheet = false
     @State private var showLogoutConfirm = false
@@ -108,10 +109,11 @@ struct SettingsView: View {
                     }
                 }
                 .padding(14)
-                .animation(.easeInOut(duration: 0.22), value: selectedTab)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: selectedTab)
                 .animation(.easeInOut(duration: 0.25), value: license.hasActivePackage)
                 .animation(.easeInOut(duration: 0.25), value: license.isDeviceVerified)
             }
+            .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
             .background(TotoroxTheme.pageBackground)
             .navigationTitle(language.text("settings.title"))
@@ -126,18 +128,23 @@ struct SettingsView: View {
             .sheet(isPresented: $showLogs) {
                 LogView()
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
             .sheet(isPresented: $showRedeemSheet) {
                 RedeemCodeSheet()
+                    .scrollDismissesKeyboard(.interactively)
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
             .sheet(isPresented: $showChangePasswordSheet) {
                 ChangePasswordSheet()
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
             .sheet(isPresented: $showTelegramLinkSheet) {
                 TelegramLinkSheet()
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
             .totoroxCenteredOverlay(
                 isPresented: showClearCacheAlert,
@@ -275,7 +282,7 @@ struct SettingsView: View {
                 Button {
                     guard selectedTab != tab else { return }
                     TotoroxHaptics.lightTap()
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.84)) {
                         selectedTab = tab
                     }
                 } label: {
@@ -295,7 +302,7 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(isSelected ? .white : TotoroxTheme.textSecondary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 36)
+                    .frame(height: 44)
                     .background {
                         if isSelected {
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -306,7 +313,8 @@ struct SettingsView: View {
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(4)
@@ -412,8 +420,10 @@ struct SettingsView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
                     }
-                    .padding(.vertical, 4)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(TotoroxPressScaleStyle())
 
                 Divider()
 
@@ -432,8 +442,10 @@ struct SettingsView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
                     }
-                    .padding(.vertical, 4)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(TotoroxPressScaleStyle())
             }
             .totoroxCard()
 
@@ -535,7 +547,7 @@ struct SettingsView: View {
                             .background(TotoroxTheme.mintAccent.opacity(0.12))
                             .clipShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
                 }
 
@@ -630,8 +642,10 @@ struct SettingsView: View {
                         .foregroundStyle(TotoroxTheme.textPrimary)
                     Spacer()
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(license.isRefreshing)
 
             Divider()
@@ -678,8 +692,10 @@ struct SettingsView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TotoroxPressScaleStyle())
 
             Divider()
 
@@ -699,8 +715,10 @@ struct SettingsView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TotoroxPressScaleStyle())
 
             Divider()
 
@@ -717,8 +735,10 @@ struct SettingsView: View {
                         .foregroundStyle(Color.red)
                     Spacer()
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TotoroxPressScaleStyle())
         }
         .totoroxCard()
     }
@@ -857,7 +877,7 @@ struct SettingsView: View {
                     .background(TotoroxTheme.mintAccent)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
                 .disabled(isPurchasingPlan)
 
                 Button {
@@ -891,7 +911,7 @@ struct SettingsView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
             }
         }
         .padding(12)
@@ -1030,7 +1050,7 @@ struct SettingsView: View {
             .background(TotoroxTheme.mintAccent.opacity(0.12))
             .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 
     private func copyToClipboard(_ value: String) {
@@ -1214,6 +1234,7 @@ struct ChangePasswordSheet: View {
                 }
                 .padding(18)
             }
+            .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
             .background(TotoroxTheme.pageBackground.ignoresSafeArea())
             .navigationTitle(language.text("change_password.nav_title"))
@@ -1272,7 +1293,7 @@ struct ChangePasswordSheet: View {
                             .font(.system(size: 14))
                             .foregroundStyle(TotoroxTheme.textSecondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
             }
             .padding(.horizontal, 12)
@@ -1671,6 +1692,7 @@ struct TelegramLinkSheet: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
                             }
+                            .buttonStyle(TotoroxPressScaleStyle())
                         }
                         .totoroxCard()
                     } else {
@@ -1694,6 +1716,7 @@ struct TelegramLinkSheet: View {
                                     Image(systemName: showPassword ? "eye.slash" : "eye")
                                         .foregroundStyle(TotoroxTheme.textSecondary)
                                 }
+                                .buttonStyle(TotoroxPressScaleStyle())
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 11)
@@ -1726,6 +1749,7 @@ struct TelegramLinkSheet: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(TotoroxTheme.pageBackground.ignoresSafeArea())
             .navigationTitle(isLinked ? language.text("telegram.sheet_unlink_title") : language.text("telegram.sheet_link_title"))
             .navigationBarTitleDisplayMode(.inline)

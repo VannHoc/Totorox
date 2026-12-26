@@ -8,8 +8,21 @@ struct TotoroxApp: App {
     @StateObject private var bootstrapManager = BootstrapManager.shared
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.systemDefault.rawValue
     @State private var showOnboarding = OnboardingStore.shouldShow()
+    @State private var showLaunchSplash = Self.shouldShowLaunchSplash()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static func shouldShowLaunchSplash() -> Bool {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            return false
+        }
+#if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--skip-splash") {
+            return false
+        }
+#endif
+        return true
+    }
 
     init() {
         #if !DEBUG
@@ -35,8 +48,8 @@ struct TotoroxApp: App {
                     .environment(\.appLanguage, language)
                     .environment(\.locale, language.locale)
                     .opacity(showOnboarding ? 0 : 1)
-                    .allowsHitTesting(!showOnboarding)
-                    .effectsVisible(!showOnboarding && !bootstrapManager.mustUpdate)
+                    .allowsHitTesting(!showOnboarding && !showLaunchSplash)
+                    .effectsVisible(!showLaunchSplash && !showOnboarding && !bootstrapManager.mustUpdate)
 
                 if showOnboarding {
                     OnboardingView {
@@ -49,6 +62,7 @@ struct TotoroxApp: App {
                     }
                     .environment(\.appLanguage, language)
                     .environment(\.locale, language.locale)
+                    .allowsHitTesting(!showLaunchSplash)
                     .transition(
                         reduceMotion
                             ? .opacity
@@ -56,15 +70,33 @@ struct TotoroxApp: App {
                     )
                     .zIndex(1)
                 }
+
+                if showLaunchSplash {
+                    LaunchSplashView {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.28)) {
+                            showLaunchSplash = false
+                        }
+                    }
+                    .environment(\.appLanguage, language)
+                    .environment(\.locale, language.locale)
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .opacity.combined(with: .scale(scale: 1.03))
+                    )
+                    .zIndex(2)
+                }
             }
-            .preferredColorScheme(themeManager.mode.colorScheme)
+            .preferredColorScheme(showLaunchSplash ? .light : themeManager.mode.colorScheme)
             .tint(TotoroxTheme.mintAccent)
             // --- Force Update Kill Switch ---
             // Gọi bootstrap ngay khi app xuất hiện; chặn toàn màn hình nếu server yêu cầu.
             .task {
                 await bootstrapManager.checkBootstrap()
                 if !bootstrapManager.mustUpdate {
-                    await AppPopupManager.shared.refreshAndTrigger(placement: showOnboarding ? "" : "app_open")
+                    await AppPopupManager.shared.refreshAndTrigger(
+                        placement: (showLaunchSplash || showOnboarding) ? "" : "app_open"
+                    )
                     await InAppNotificationManager.shared.refreshIfAuthenticated()
                 }
             }
@@ -74,7 +106,7 @@ struct TotoroxApp: App {
                     downloadURL: bootstrapManager.updateURL
                 )
             }
-            .adminControlledPopupOverlay(suppressed: showOnboarding || bootstrapManager.mustUpdate)
+            .adminControlledPopupOverlay(suppressed: showLaunchSplash || showOnboarding || bootstrapManager.mustUpdate)
             // --------------------------------
             .onAppear {
                 themeManager.applyToAllWindows()
@@ -84,8 +116,13 @@ struct TotoroxApp: App {
                     appState.detectSupport()
                 }
             }
+            .onChange(of: showLaunchSplash) { splash in
+                if !splash, !showOnboarding, !bootstrapManager.mustUpdate {
+                    AppPopupManager.shared.trigger(placement: "app_open")
+                }
+            }
             .onChange(of: showOnboarding) { onboarding in
-                if !onboarding, !bootstrapManager.mustUpdate {
+                if !onboarding, !showLaunchSplash, !bootstrapManager.mustUpdate {
                     AppPopupManager.shared.trigger(placement: "app_open")
                 }
             }
@@ -98,7 +135,9 @@ struct TotoroxApp: App {
                 Task {
                     await LicenseManager.shared.refresh()
                     if !bootstrapManager.mustUpdate {
-                        await AppPopupManager.shared.refreshAndTrigger(placement: "app_open")
+                        if !showLaunchSplash {
+                            await AppPopupManager.shared.refreshAndTrigger(placement: "app_open")
+                        }
                         await InAppNotificationManager.shared.refreshIfAuthenticated()
                     }
                 }
@@ -169,14 +208,13 @@ class AppState: ObservableObject {
             // with a reason instead of leaving the user with an empty app list.
             StartupHealthCheck.run()
 
-            // iOS 16–18 cần kernel exploit trước khi đọc được container khác.
-            // Nếu exploit còn đang chạy, hoãn quét — completion của exploit sẽ
-            // gọi prewarm. iOS 26+ dùng worse_query nên quét ngay như cũ.
+            // Khi hotd0g khả dụng (iOS 15–18, 27.3 beta 2–27.3 RC) hoặc worse_query (26.0.2–27.3 b1),
+            // quét & recover ngay không cần hoãn chờ kernel exploit.
             let v = AppInfo.versionTuple
             let exploitApplicable = KernelExploit.isApplicable(
                 major: v.major, minor: v.minor, patch: v.patch, build: AppInfo.osBuild
             )
-            if !exploitApplicable || AppState.kernelExploitFinished {
+            if !exploitApplicable || Hotd0g.isActiveRoute || AppState.kernelExploitFinished {
                 AppContainerScanner.shared.prewarmOnLaunch()
                 Task { @MainActor in
                     TotoInstallCoordinator.shared.recoverOnStartupIfNeeded()
@@ -230,7 +268,7 @@ class AppState: ObservableObject {
         )
         guard applicable else {
             if !exploitStatus.isSuccess {
-                exploitStatus = .success(method: "MHA-C2")
+                exploitStatus = .success(method: Hotd0g.isActiveRoute ? "hotd0g" : "MHA-C2")
             }
             return
         }
@@ -279,12 +317,16 @@ class AppState: ObservableObject {
                 AppState.markKernelExploitFinished()
                 self.kernelExploitRunning = false
                 if ok {
+                    SandboxGrantRouter.resetSessionState()
                     self.exploitStatus = .success(method: "kexploit")
                     if KernelExploit.requiresSandboxEscape {
                         log("app: kernel exploit success — sandbox access verified")
                     } else {
                         log("app: kernel exploit success — kernel access active")
                     }
+                } else if Hotd0g.isActiveRoute {
+                    self.exploitStatus = .success(method: "hotd0g")
+                    log("app: kernel exploit failed — falling back to hotd0g sandbox escape")
                 } else {
                     self.exploitStatus = .failed(method: "kexploit", code: -1)
                     log("app: kernel exploit failed — relaunch the app before retrying")

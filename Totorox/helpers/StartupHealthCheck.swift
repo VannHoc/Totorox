@@ -77,17 +77,27 @@ enum StartupHealthCheck {
         let osText = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
         let patchHint = WorseQuery.isPatchedBuild
         let group = WorseQuery.grantGroup
-        // WQFiles/worse_query chỉ áp dụng iOS 26+. Trên iOS 16–18 lấy danh sách
-        // bằng DarkSword kernel exploit / MHA-C2; thiếu App Group ở đây KHÔNG
-        // phải lỗi (và kernel exploit thực sự không hỗ trợ 18.7.2–18.7.10).
-        let worseQueryExpected = os.majorVersion >= 26
+        // worse_query chỉ áp dụng trên iOS 26.0–27.3 beta 1 (khi chưa bị vá).
+        // iOS 16–18 và 27.3 beta 2–27.3 RC dùng hotd0g / DarkSword / MHA-C2;
+        // thiếu App Group ở đây KHÔNG phải lỗi.
+        let hotd0gActive = Hotd0g.isActiveRoute
+        let worseQueryExpected = os.majorVersion >= 26 && !hotd0gActive
+        let kernelApplicable = KernelExploit.isApplicable(
+            major: os.majorVersion,
+            minor: os.minorVersion,
+            patch: os.patchVersion,
+            build: AppInfo.osBuild
+        )
+        let legacyBackendDesc = hotd0gActive
+            ? (kernelApplicable ? "kernel exploit / hotd0g" : "hotd0g")
+            : (kernelApplicable ? "kernel exploit / MHA-C2" : "MHA-C2")
         var checks: [HealthCheck] = []
 
-        // 1. App Group — chỉ đánh giá trên iOS 26+.
+        // 1. App Group — chỉ đánh giá khi backend là worse_query.
         let groupState: HealthState = !worseQueryExpected ? .skipped
             : group == nil ? .failed : .ok
         let groupDetail: String = !worseQueryExpected
-            ? "worse_query chỉ dùng iOS 26+; iOS \(osText) dùng kernel exploit/MHA-C2"
+            ? "worse_query chỉ dùng 26.0.2–27.3 beta 1; iOS \(osText) dùng \(legacyBackendDesc)"
             : group ?? "thiếu: bản ký đã bỏ entitlement/provisioning group"
         checks.append(HealthCheck(key: "App Group", state: groupState, detail: groupDetail))
 
@@ -101,22 +111,27 @@ enum StartupHealthCheck {
             : sample.isEmpty ? .failed
             : .ok
         let foldersDetail = !worseQueryExpected
-            ? "iOS \(osText): danh sách phụ thuộc kernel exploit (\(allPaths.count) container từ MCM)"
+            ? "iOS \(osText): dùng \(legacyBackendDesc) (\(allPaths.count) container từ MCM)"
             : group == nil ? "cần App Group"
             : allPaths.isEmpty ? "không tìm thấy container nào trên thiết bị"
             : "\(allPaths.count) container"
         checks.append(HealthCheck(key: "Other apps' folders",
                                   state: foldersState, detail: foldersDetail))
 
-        // 3. Sandbox access — thử mở thật từng folder mẫu.
+        // 3. Sandbox access — thử mở thật từng folder mẫu (trên iOS < 26 hotd0g cấp
+        //    quyền lười khi quét/truy cập nên tại thời điểm early-init có thể chưa mở).
         var opened = 0
         for path in sample where SandboxGrantRouter.verifyAccess(path: path) == 0 {
             opened += 1
         }
-        let access = Self.accessState(opened: opened, sampled: sample.count)
+        let access: HealthState = !worseQueryExpected && opened == 0
+            ? .skipped
+            : Self.accessState(opened: opened, sampled: sample.count)
         let accessDetail: String
         if access == .skipped {
-            accessDetail = "không có folder để thử"
+            accessDetail = !worseQueryExpected
+                ? "iOS \(osText) cấp quyền khi quét qua \(legacyBackendDesc)"
+                : "không có folder để thử"
         } else if access == .failed && patchHint {
             accessDetail = "\(opened)/\(sample.count) mở được; iOS \(osText) đã vá worse_query từ 27.3 beta 2"
         } else if access == .failed {
@@ -136,21 +151,28 @@ enum StartupHealthCheck {
             : Self.namesState(namesLoaded: namesLoaded, knownName: knownName,
                               labeled: labeled, sampled: sample.count)
         let namesDetail = names == .skipped
-            ? (!worseQueryExpected ? "csstore/WQFiles chỉ dùng iOS 26+" : "cần sandbox access")
+            ? (!worseQueryExpected ? "chờ quét csstore qua \(legacyBackendDesc)" : "cần sandbox access")
             : names == .ok ? "\(labeled)/\(sample.count) folder mẫu có tên"
             : "csstore chưa tải hoặc layout chưa nhận diện (\(labeled)/\(sample.count))"
         checks.append(HealthCheck(key: "App names", state: names, detail: namesDetail))
 
         // 5. Phiên bản iOS.
-        let tested = (os.majorVersion == 26 || os.majorVersion == 27) && !patchHint
-        let versionDetail = patchHint
+        let supportedVersion = ExploitSupportPolicy.isSupported(
+            major: os.majorVersion,
+            minor: os.minorVersion,
+            patch: os.patchVersion,
+            build: AppInfo.osBuild
+        ) && (!patchHint || hotd0gActive)
+        let versionDetail = (patchHint && !hotd0gActive)
             ? "iOS \(osText): Apple đã vá worse_query ở 27.3 beta 2"
-            : tested ? osText
-            : os.majorVersion == 18 && os.minorVersion == 7 && os.patchVersion >= 2
-                ? "iOS \(osText): kernel exploit không hỗ trợ 18.7.2–18.7.10 (danh sách app bị giới hạn)"
+            : (!kernelApplicable && hotd0gActive)
+                ? (patchHint
+                    ? "iOS \(osText): hỗ trợ qua hotd0g (worse_query đã vá từ 27.3 beta 2)"
+                    : "iOS \(osText): hỗ trợ qua hotd0g (kernel exploit không áp dụng)")
+                : supportedVersion ? osText
                 : "iOS \(osText) chưa được xác minh với bản này"
         checks.append(HealthCheck(key: "iOS version",
-                                  state: tested ? .ok : .warning,
+                                  state: supportedVersion ? .ok : .warning,
                                   detail: versionDetail))
 
         let summary = checks.map { "\($0.key)=\($0.state.label)" }.joined(separator: ", ")

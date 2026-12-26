@@ -79,65 +79,139 @@ struct AppContainerInfo: Identifiable, Hashable, Sendable {
 
 // MARK: - App Icon Avatar View (Used for App Selection Sheet)
 
-/// App picker avatar. Every scanned app uses the same flag icon, regardless of
-/// its own icon or bundle ID.
+/// App picker avatar. Displays the real app icon when available, falls back to
+/// bundled game artwork for supported titles, and otherwise renders a calm,
+/// deterministic pastel monogram badge instead of a placeholder flag.
 struct AppIconAvatarView: View {
+    let icon: UIImage?
+    let title: String
+    let bundleID: String
     let size: CGFloat
 
     init(info: AppContainerInfo, size: CGFloat = 48) {
+        self.icon = info.appIcon
+        self.title = info.appName
+        self.bundleID = info.bundleID
         self.size = size
     }
 
     init(icon: UIImage?, title: String, bundleID: String = "", size: CGFloat = 48) {
-        _ = icon
-        _ = title
-        _ = bundleID
+        self.icon = icon
+        self.title = title
+        self.bundleID = bundleID
         self.size = size
     }
 
-    var body: some View {
-        VietnamFlagIcon()
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                    .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
-            )
-            .accessibilityHidden(true)
+    private var knownGameAssetName: String? {
+        let key = "\(bundleID) \(title)".lowercased()
+        if key.contains("kgvn") || key.contains("kgtw") || key.contains("allstar")
+            || key.contains("liên quân") || key.contains("lien quan") || key.contains("aov") {
+            return "GameLogoAOV"
+        }
+        if key.contains("pubg") || key.contains("tencent.ig") {
+            return "GameLogoPUBG"
+        }
+        if key.contains("freefire") || key.contains("free fire") {
+            return "GameLogoFreeFire"
+        }
+        return nil
     }
-}
 
-private struct VietnamFlagIcon: View {
+    private var monogramText: String {
+        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = cleaned.split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" })
+        if words.count >= 2,
+           let first = words[0].first, first.isLetter,
+           let second = words[1].first, second.isLetter {
+            return "\(first)\(second)".uppercased()
+        }
+        if let first = cleaned.first, first.isLetter || first.isNumber {
+            return String(first).uppercased()
+        }
+        let bidPart = bundleID.split(separator: ".").last.map(String.init) ?? bundleID
+        if let first = bidPart.first, first.isLetter || first.isNumber {
+            return String(first).uppercased()
+        }
+        return ""
+    }
+
+    private var isLikelyGame: Bool {
+        let key = "\(bundleID) \(title)".lowercased()
+        return key.contains("game") || key.contains("garena") || key.contains("mihoyo")
+            || key.contains("hoyoverse") || key.contains("tencent") || key.contains("riot")
+            || key.contains("supercell") || key.contains("moonton") || key.contains("vng")
+    }
+
+    private var palettePair: (Color, Color) {
+        let palettes: [(Color, Color)] = [
+            (Color(red: 0.34, green: 0.75, blue: 0.67), Color(red: 0.21, green: 0.59, blue: 0.55)), // Mint
+            (Color(red: 0.38, green: 0.65, blue: 0.94), Color(red: 0.24, green: 0.47, blue: 0.84)), // Sky
+            (Color(red: 0.53, green: 0.51, blue: 0.93), Color(red: 0.39, green: 0.36, blue: 0.82)), // Indigo
+            (Color(red: 0.96, green: 0.54, blue: 0.43), Color(red: 0.85, green: 0.39, blue: 0.31)), // Peach
+            (Color(red: 0.93, green: 0.67, blue: 0.33), Color(red: 0.80, green: 0.51, blue: 0.20)), // Amber
+            (Color(red: 0.36, green: 0.72, blue: 0.53), Color(red: 0.22, green: 0.57, blue: 0.41)), // Sage
+        ]
+        let seedString = bundleID.isEmpty ? title : bundleID
+        var hash: UInt64 = 5381
+        for byte in seedString.utf8 {
+            hash = ((hash &<< 5) &+ hash) &+ UInt64(byte)
+        }
+        return palettes[Int(hash % UInt64(palettes.count))]
+    }
+
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color(red: 0.86, green: 0.13, blue: 0.14)
-                FivePointStar()
-                    .fill(Color(red: 1.0, green: 0.85, blue: 0.12))
-                    .frame(width: geo.size.width * 0.54,
-                           height: geo.size.height * 0.54)
+        let radius = size * 0.22
+        Group {
+            if let icon {
+                Image(uiImage: icon)
+                    .resizable()
+                    .scaledToFill()
+            } else if let assetName = knownGameAssetName, UIImage(named: assetName) != nil {
+                Image(assetName)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                let colors = palettePair
+                ZStack {
+                    LinearGradient(
+                        colors: [colors.0, colors.1],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+
+                    Circle()
+                        .fill(Color.white.opacity(0.18))
+                        .frame(width: size * 0.92, height: size * 0.92)
+                        .offset(x: -size * 0.28, y: -size * 0.34)
+
+                    if !monogramText.isEmpty {
+                        Text(monogramText)
+                            .font(.system(
+                                size: monogramText.count > 1 ? size * 0.34 : size * 0.42,
+                                weight: .bold,
+                                design: .rounded
+                            ))
+                            .foregroundStyle(.white)
+                            .shadow(color: Color.black.opacity(0.14), radius: 1.5, x: 0, y: 1)
+                    } else {
+                        Image(systemName: isLikelyGame ? "gamecontroller.fill" : "app.fill")
+                            .font(.system(size: size * 0.42, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                }
             }
         }
-    }
-}
-
-private struct FivePointStar: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let outer = min(rect.width, rect.height) / 2
-        let inner = outer * 0.382
-        for i in 0..<10 {
-            let angle = -Double.pi / 2 + Double(i) * Double.pi / 5
-            let radius = i.isMultiple(of: 2) ? outer : inner
-            let point = CGPoint(
-                x: center.x + CGFloat(cos(angle)) * radius,
-                y: center.y + CGFloat(sin(angle)) * radius
-            )
-            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
-        }
-        path.closeSubpath()
-        return path
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(Color.white.opacity(0.22), lineWidth: 0.6)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
+        )
+        .accessibilityHidden(true)
     }
 }
 
@@ -284,9 +358,11 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
 
     /// iOS 16–18: UI có thể gọi scan/validation ngay cả khi early-init đã hoãn
     /// prewarm. Chờ kernel exploit hoàn tất trước khi đọc root/csstore.
+    /// Khi `hotd0g` khả dụng (iOS 15–18 và 27.3 beta 2–27.3 RC) không cần chờ kernel exploit.
     private func waitForPrivilegesIfNeeded() async {
         let v = AppInfo.versionTuple
         guard v.major < 26,
+              !Hotd0g.isActiveRoute,
               KernelExploit.isApplicable(major: v.major, minor: v.minor,
                                          patch: v.patch, build: AppInfo.osBuild) else { return }
         let deadline = Date().addingTimeInterval(45)
@@ -848,6 +924,7 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             let canReadRawUUIDContainers = ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26
                 || KernelExploit.hasSandboxAccess()
                 || canOpenRootDirectly
+                || Hotd0g.isActiveRoute
                 // worse_query grants traversal of the app-data root when an App Group
                 // is available, keeping raw UUID containers reachable on iOS 26+.
                 || (WorseQuery.grantGroup != nil)

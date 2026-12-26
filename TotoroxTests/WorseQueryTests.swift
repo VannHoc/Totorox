@@ -2,7 +2,7 @@ import XCTest
 @testable import Totorox
 
 /// Tests for the `worse_query` path helpers, `SandboxGrantRouter` access checks,
-/// and `ExploitSupportPolicy` build-train boundaries on iOS 26–27.3 beta 1.
+/// and `ExploitSupportPolicy` build-train boundaries on iOS 16–27.3 RC.
 ///
 /// These never touch the private ContainerManager API: the C helpers under test
 /// only manipulate a temporary directory, so everything runs on the simulator.
@@ -195,20 +195,75 @@ final class WorseQueryTests: XCTestCase {
         XCTAssertFalse(ExploitSupportPolicy.isPatchedWorseQueryBuild("24B2091"))
         XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 2, patch: 1, build: "24B2091"))
 
-        // 27.3 beta 1 uses 24C5000..<24C5049 (unpatched)
+        // 27.3 beta 1 uses 24C5000..<24C5049 (unpatched worse_query — keep worse_query-only)
         XCTAssertFalse(ExploitSupportPolicy.isPatchedWorseQueryBuild("24C5030a"))
+        XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24C5030a"))
         XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5030a"))
 
-        // Any 24C build outside 5000..<5049 (e.g. 27.3 beta 2 `24C5049d` or 24C release `24C101`) is patched!
+        // 27.3 beta 2 – 27.3 RC (any `24C` build outside 5000..<5049):
+        // worse_query is patched, so `27.3.0` on train `24C` routes through `hotd0g`.
         XCTAssertTrue(ExploitSupportPolicy.isPatchedWorseQueryBuild("24C5049d"))
         XCTAssertTrue(ExploitSupportPolicy.isPatchedWorseQueryBuild("24C101"))
-        XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5049d"))
+        XCTAssertTrue(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24C5049d"))
+        XCTAssertTrue(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24C5065a"))
+        XCTAssertTrue(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24C75"))
+        XCTAssertTrue(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24C101"))
+        XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5049d"))
+        XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5065a"))
+        XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C75"))
+        XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C101"))
+
+        // 26.0–27.2 must stay worse_query-only; 27.3.1 / 24D+ remain unsupported
+        XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 26, minor: 5, patch: 0, build: "23F1"))
+        XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 2, patch: 1, build: "24C101"))
+        XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 1, build: "24C5055a"))
+        XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24D100"))
+        XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 4, patch: 0, build: "24D100"))
         XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 2, patch: 1, build: "24C101"))
         XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 1, build: "24C5055a"))
+        XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24D100"))
 
         // 24D+ and 25A+ are patched
         XCTAssertTrue(ExploitSupportPolicy.isPatchedWorseQueryBuild("24D100"))
         XCTAssertTrue(ExploitSupportPolicy.isPatchedWorseQueryBuild("25A300"))
+        XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 4, patch: 0, build: "24D100"))
+
+        // iOS 18 full support (kernel exploit 18.0–18.7.1, hotd0g 18.0–18.7.x)
+        XCTAssertTrue(ExploitSupportPolicy.supportsKernelExploit(major: 18, minor: 7, patch: 1))
+        XCTAssertFalse(ExploitSupportPolicy.supportsKernelExploit(major: 18, minor: 7, patch: 2))
+        XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 18, minor: 0, patch: 0, build: "22A3354"))
+        XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 18, minor: 7, patch: 1, build: "22H31"))
+        XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 18, minor: 7, patch: 2, build: "22H124"))
+        XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 18, minor: 7, patch: 10, build: "22H200"))
+        XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 18, minor: 8, patch: 0, build: "22I1"))
+        XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 18, minor: -1, patch: 0, build: ""))
+        XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 15, minor: 8, patch: 0, build: "19H386"))
+    }
+
+    func testHotd0gCanonicalPathAndCandidateRoots() {
+        XCTAssertEqual(
+            Hotd0g.canonicalPrivatePath("/var/mobile/Containers/Data/Application/"),
+            "/private/var/mobile/Containers/Data/Application"
+        )
+        XCTAssertEqual(
+            Hotd0g.candidateRoots(for: "/private/var/mobile/Containers/Data/Application/UUID-1/Documents/file.txt"),
+            [
+                "/private/var/mobile/Containers/Data/Application",
+                "/private/var/mobile/Containers/Data/Application/UUID-1",
+                "/private/var/mobile/Containers/Data/Application/UUID-1/Documents/file.txt"
+            ]
+        )
+        XCTAssertEqual(
+            Hotd0g.candidateRoots(for: "/private/var/mobile/Media/DCIM"),
+            [
+                "/private/var/mobile/Media",
+                "/private/var/mobile/Media/DCIM"
+            ]
+        )
+        XCTAssertEqual(
+            Hotd0g.candidateRoots(for: "/private/var/mobile/Library/Caches"),
+            ["/private/var/mobile/Library/Caches"]
+        )
     }
 
     // MARK: - Variant retry policy

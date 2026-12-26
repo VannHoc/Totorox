@@ -208,6 +208,7 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .fullScreenCover(isPresented: $showCommunity) {
             CommunityView()
@@ -217,10 +218,12 @@ struct ContentView: View {
         .sheet(isPresented: $showLogs) {
             LogView()
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .sheet(isPresented: $showRedeemSheet) {
             RedeemCodeSheet()
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .totoroxCenteredOverlay(
             isPresented: showDeviceVerifySheet,

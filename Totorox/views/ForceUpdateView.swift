@@ -7,57 +7,90 @@ struct ForceUpdateView: View {
     let downloadURL: String
 
     @ObservedObject private var themeManager = ThemeManager.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let isDark = colorScheme == .dark
         ZStack {
             TotoroxTheme.pageBackground
                 .ignoresSafeArea()
 
-            VStack(spacing: 28) {
+            VStack(spacing: 0) {
                 Spacer()
 
-                // Icon
-                Image(systemName: "arrow.down.app.fill")
-                    .font(.system(size: 72, weight: .light))
-                    .foregroundStyle(TotoroxTheme.mintAccent)
+                VStack(spacing: 20) {
+                    ZStack(alignment: .bottomTrailing) {
+                        Circle()
+                            .fill(TotoroxTheme.mintAccent.opacity(isDark ? 0.22 : 0.16))
+                            .frame(width: 126, height: 126)
+                            .blur(radius: 26)
+                            .accessibilityHidden(true)
 
-                // Tiêu đề
-                Text("Yêu cầu cập nhật")
-                    .font(.title2.bold())
-                    .foregroundStyle(TotoroxTheme.textPrimary)
+                        AppLogo(size: 88)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 88 * 0.22, style: .continuous)
+                                    .stroke(TotoroxTheme.mintAccent.opacity(0.32), lineWidth: 1.4)
+                            )
+                            .shadow(color: TotoroxTheme.mintAccent.opacity(0.22), radius: 16, x: 0, y: 8)
 
-                // Nội dung thông báo từ server
-                Text(message)
-                    .font(.body)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(TotoroxTheme.textSecondary)
-                    .padding(.horizontal, 36)
-
-                // Popup/bước nhảy: người dùng bấm để mở link cài đặt bản mới.
-                if !downloadURL.isEmpty, let url = URL(string: downloadURL) {
-                    Button {
-                        UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                    } label: {
-                        Text("Tải bản mới ngay")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 52)
-                            .background(TotoroxTheme.mintAccent)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        ZStack {
+                            Circle()
+                                .fill(TotoroxTheme.mintAccent)
+                                .frame(width: 30, height: 30)
+                                .overlay(
+                                    Circle()
+                                        .stroke(TotoroxTheme.cardBackground, lineWidth: 2.5)
+                                )
+                            Image(systemName: "arrow.down")
+                                .font(.system(size: 13, weight: .heavy))
+                                .foregroundStyle(.white)
+                        }
+                        .offset(x: 6, y: 6)
                     }
-                    .padding(.horizontal, 36)
+
+                    VStack(spacing: 8) {
+                        Text("Yêu cầu cập nhật")
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+
+                        Text(message)
+                            .font(.system(size: 14.5))
+                            .lineSpacing(3.5)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if !downloadURL.isEmpty, let url = URL(string: downloadURL) {
+                        TotoroxPrimaryButton(
+                            title: "Tải bản mới ngay",
+                            icon: "arrow.down.circle.fill"
+                        ) {
+                            TotoroxHaptics.lightTap()
+                            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                        }
+                    }
                 }
+                .padding(24)
+                .frame(maxWidth: 360)
+                .background(TotoroxTheme.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(isDark ? 0.36 : 0.08), radius: 22, x: 0, y: 10)
+                .padding(.horizontal, 20)
 
                 Spacer()
 
-                // Ghi chú nhỏ bên dưới
                 Text("Liên hệ hỗ trợ nếu bạn gặp vấn đề khi tải.")
                     .font(.caption)
-                    .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
+                    .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.72))
                     .padding(.bottom, 24)
             }
         }
+        .preferredColorScheme(themeManager.mode.colorScheme)
         .interactiveDismissDisabled(true) // Cấm vuốt xuống để tắt
     }
 }

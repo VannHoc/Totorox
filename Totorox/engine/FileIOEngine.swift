@@ -815,9 +815,12 @@ public final class FileIOEngine: @unchecked Sendable {
         //    Keep the rollback backup in `temporaryDirectory` so it succeeds even when `parentDir` forbids sibling temps.
         let inPlaceBackupURL = fileManager.temporaryDirectory
             .appendingPathComponent(".totorox-backup-\(UUID().uuidString).tmp")
+        var retainInPlaceBackupOnExit = false
         defer {
-            _ = unlink(inPlaceBackupURL.path)
-            try? fileManager.removeItem(at: inPlaceBackupURL)
+            if !retainInPlaceBackupOnExit {
+                _ = unlink(inPlaceBackupURL.path)
+                try? fileManager.removeItem(at: inPlaceBackupURL)
+            }
         }
         var destinationStat = stat()
         let destinationExisted = targetExisted
@@ -825,29 +828,55 @@ public final class FileIOEngine: @unchecked Sendable {
             || lstat(destination.path, &destinationStat) == 0
         let hasInPlaceBackup = destinationExisted
             && ((try? posixCopyStream(from: destination.path, to: inPlaceBackupURL.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)) ?? false)
-        _ = chmod(destination.path, preservedMode | mode_t(S_IWUSR))
-        if try posixCopyStream(
-            from: source.path,
-            to: destination.path,
-            mode: preservedMode,
-            batchContext: batchContext,
-            syncAfterWrite: syncAfterWrite,
-            cancelCheck: cancelCheck,
-            itemName: itemName,
-            byteProgressHandler: byteProgressHandler
-        ) {
-            _ = chmod(destination.path, preservedMode)
-            if let protection {
-                try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
+
+        if !destinationExisted || hasInPlaceBackup {
+            _ = chmod(destination.path, preservedMode | mode_t(S_IWUSR))
+            do {
+                if try posixCopyStream(
+                    from: source.path,
+                    to: destination.path,
+                    mode: preservedMode,
+                    batchContext: batchContext,
+                    syncAfterWrite: syncAfterWrite,
+                    cancelCheck: cancelCheck,
+                    itemName: itemName,
+                    byteProgressHandler: byteProgressHandler
+                ) {
+                    _ = chmod(destination.path, preservedMode)
+                    if let protection {
+                        try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
+                    }
+                    return
+                }
+                if hasInPlaceBackup {
+                    let restored = (try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)) ?? false
+                    if !restored {
+                        retainInPlaceBackupOnExit = true
+                        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: destination.path])
+                    }
+                }
+            } catch {
+                if hasInPlaceBackup {
+                    let restored = (try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)) ?? false
+                    if !restored {
+                        retainInPlaceBackupOnExit = true
+                    }
+                }
+                throw error
             }
-            return
-        }
-        if hasInPlaceBackup {
-            _ = try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)
+        } else {
+            // Never truncate an existing destination without a verified rollback copy.
+            throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: destination.path])
         }
 
-        // 4. Direct Data read + POSIX write fallback (never deletes the destination first)
-        if let data = ContainerStore.readDataDirectly(atPath: source.path) ?? (try? Data(contentsOf: source)) {
+        // 4. Direct bounded Data read + POSIX write fallback (never unbounded in RAM, never destroys destination unbacked)
+        var sourceStat = stat()
+        let sourceWithinCap = lstat(source.path, &sourceStat) == 0
+            && (sourceStat.st_mode & S_IFMT) == S_IFREG
+            && sourceStat.st_size >= 0
+            && sourceStat.st_size <= 10_000_000
+        if sourceWithinCap,
+           let data = ContainerStore.readDataDirectly(atPath: source.path, maxBytes: 10_000_000) {
             if posixWriteData(data, to: stagingURL.path, mode: preservedMode),
                rename(stagingURL.path, destination.path) == 0 {
                 stagingCommitted = true
@@ -859,15 +888,21 @@ public final class FileIOEngine: @unchecked Sendable {
                 || lstat(destination.path, &fallbackStat) == 0
             let hasFallbackBackup = fallbackExisted
                 && ((try? posixCopyStream(from: destination.path, to: inPlaceBackupURL.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)) ?? false)
-            if posixWriteData(data, to: destination.path, mode: preservedMode) {
-                _ = chmod(destination.path, preservedMode)
-                if let protection {
-                    try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
+            if !fallbackExisted || hasFallbackBackup {
+                if posixWriteData(data, to: destination.path, mode: preservedMode) {
+                    _ = chmod(destination.path, preservedMode)
+                    if let protection {
+                        try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
+                    }
+                    return
                 }
-                return
-            }
-            if hasFallbackBackup {
-                _ = try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)
+                if hasFallbackBackup {
+                    let restored = (try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)) ?? false
+                    if !restored {
+                        retainInPlaceBackupOnExit = true
+                        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: destination.path])
+                    }
+                }
             }
         }
 
@@ -980,7 +1015,12 @@ public final class FileIOEngine: @unchecked Sendable {
         }
         _ = fchmod(dstFD, mode)
         if batchContext?.syncEachFile ?? syncAfterWrite {
-            _ = fsync(dstFD)
+            if fsync(dstFD) != 0 {
+                let syncErr = errno
+                if syncErr != EINVAL && syncErr != ENOTSUP {
+                    return false
+                }
+            }
         }
         return true
     }
@@ -1060,24 +1100,38 @@ public final class FileIOEngine: @unchecked Sendable {
             return true
         }
         if ok {
-            _ = fsync(fd)
+            if fsync(fd) != 0 {
+                let syncErr = errno
+                if syncErr != EINVAL && syncErr != ENOTSUP {
+                    return false
+                }
+            }
         }
         return ok
     }
 
     private func removeExistingItem(at url: URL) throws {
         _ = ContainerStore.ensureContainerAccess(for: url.path, requireWrite: true)
-        var isDir: ObjCBool = false
         var st = stat()
-        let exists = fileManager.fileExists(atPath: url.path, isDirectory: &isDir) || (lstat(url.path, &st) == 0)
-        if !fileManager.fileExists(atPath: url.path, isDirectory: &isDir) && exists {
+        let lstatOK = (lstat(url.path, &st) == 0)
+        if lstatOK, (st.st_mode & S_IFMT) == S_IFLNK {
+            // Never follow a directory symlink into `removeItem` recursion or `opendir`.
+            if unlink(url.path) != 0 {
+                try fileManager.removeItem(at: url)
+            }
+            return
+        }
+
+        var isDir: ObjCBool = false
+        let exists = lstatOK || fileManager.fileExists(atPath: url.path, isDirectory: &isDir)
+        if lstatOK {
             isDir = ObjCBool((st.st_mode & S_IFMT) == S_IFDIR)
         }
         guard exists else { return }
 
         if isDir.boolValue {
             try? fileManager.removeItem(at: url)
-            if fileManager.fileExists(atPath: url.path) || lstat(url.path, &st) == 0 {
+            if lstat(url.path, &st) == 0 {
                 posixRemoveDirectoryTree(at: url.path)
             }
         } else {
@@ -1211,16 +1265,20 @@ public final class FileIOEngine: @unchecked Sendable {
             try Self.validateNoSymbolicLinks(at: source, includeParent: true)
             try Self.validateNoSymbolicLinks(at: destination, includeParent: true)
 
-            // `rename(2)` silently replaces an existing file on POSIX. Refuse that here so a
-            // rename can never destroy an unrelated item; callers must pick a different name.
+            // `rename(2)` silently replaces an existing file on POSIX. Use atomic `RENAME_EXCL`
+            // so a race between existence check and rename cannot clobber another file.
             var destinationStat = stat()
             if self.fileManager.fileExists(atPath: destination.path)
                 || lstat(destination.path, &destinationStat) == 0 {
                 throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: destination.path])
             }
 
-            if Darwin.rename(source.path, destination.path) == 0 {
+            if Darwin.renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 {
                 return
+            }
+            let renameErr = errno
+            if renameErr == EEXIST {
+                throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: destination.path])
             }
             try self.fileManager.moveItem(at: source, to: destination)
         }.value

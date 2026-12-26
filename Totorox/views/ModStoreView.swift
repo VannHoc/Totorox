@@ -192,8 +192,10 @@ struct ModStoreView: View {
     var isEmbedded: Bool = false
     var config: ModStoreSectionConfig = .aovModSkin
     @Environment(\.appLanguage) private var language
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
+    @ObservedObject private var mergeStore = MergeWorkspaceStore.shared
 
     private var isDarkMode: Bool { themeManager.mode == .dark }
 
@@ -486,6 +488,7 @@ struct ModStoreView: View {
                 isInCart: cartIDs.contains(latestItem.id),
                 isCached: cachedIDs.contains(latestItem.id),
                 isBusy: isDownloading || isPurchasing,
+                queuedMergeCount: mergeStore.queuedModCount,
                 onToggleCart: {
                     toggleCartItem(latestItem)
                 },
@@ -512,13 +515,19 @@ struct ModStoreView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
                         executeBatch(items: [latestItem], destination: .share)
                     }
+                },
+                onDeleteCached: {
+                    ModStoreCache.shared.removeCachedFile(for: latestItem.id)
+                    refreshCachedState()
                 }
             )
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .sheet(item: $activeShareItem, onDismiss: cleanupActiveShareFile) { item in
             ActivityViewControllerWrapper(activityItems: item.urls)
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .sheet(isPresented: $showCartSheet) {
             AOVModCartSheet(
@@ -534,6 +543,7 @@ struct ModStoreView: View {
                 isBusy: isPurchasing || isDownloading,
                 cartBuildProgressText: cartBuildProgressText,
                 initialTab: cartSheetInitialTab,
+                queuedMergeCount: mergeStore.queuedModCount,
                 pendingPurchase: $pendingPurchase,
                 noticePrompt: $noticePrompt,
                 errorMessage: $alertMessage,
@@ -619,6 +629,7 @@ struct ModStoreView: View {
                 }
             )
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .sheet(item: $activeCustomOverrideSkin) { skin in
             CustomSkinOverrideSheet(
@@ -669,6 +680,7 @@ struct ModStoreView: View {
                 }
             )
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .totoroxCenteredOverlay(
             isPresented: !showCartSheet && pendingPurchase != nil,
@@ -721,6 +733,20 @@ struct ModStoreView: View {
                     onOverwrite: {
                         dismissDownloadResult(overwrite: true)
                     },
+                    onMerge: resultItem.isSuccess ? {
+                        if let fileURL = resultItem.url {
+                            let isProt = resultItem.isProtectedNoExport
+                            pendingDownloadedFileURL = nil
+                            pendingDownloadedIsProtected = false
+                            overwriteDownloadedFile = false
+                            downloadedMod = nil
+                            AppNavigationCoordinator.shared.navigateToMerge(
+                                modURLs: [fileURL],
+                                protectedURLs: isProt ? [fileURL] : [],
+                                deleteSourceAfterCopy: isAOVCatalog
+                            )
+                        }
+                    } : nil,
                     onShare: {
                         if let fileURL = resultItem.url {
                             activeShareItem = ModShareItem(urls: [fileURL])
@@ -769,6 +795,7 @@ struct ModStoreView: View {
                         .frame(width: width > 0 ? width : nil)
                         .clipped()
                     }
+                    .scrollDismissesKeyboard(.interactively)
                     .refreshable {
                         await Task {
                             await fetchCatalogAsync()
@@ -789,6 +816,7 @@ struct ModStoreView: View {
                             .frame(width: width > 0 ? width : nil)
                             .clipped()
                         }
+                        .scrollDismissesKeyboard(.interactively)
                         .id(hero.heroID)
                         .refreshable {
                             await Task {
@@ -812,6 +840,7 @@ struct ModStoreView: View {
                 .frame(width: width > 0 ? width : nil)
                 .clipped()
             }
+            .scrollDismissesKeyboard(.interactively)
             .refreshable {
                 await Task {
                     await fetchCatalogAsync()
@@ -834,48 +863,19 @@ struct ModStoreView: View {
 
     private func filterAndCatalogCard(forceHeroGrid: Bool) -> some View {
         let showHeroDetail = isAOVCatalog && !forceHeroGrid && selectedHero != nil
+        // Reuse one filtered snapshot per render while the hero grid stays mounted.
+        let showHeroGrid = isAOVCatalog && !showHeroDetail
+        let visibleHeroes = showHeroGrid ? filteredHeroes : []
+        let visibleMods = showHeroGrid ? [] : filteredMods
+        let visibleSkins = showHeroDetail ? filteredCustomSkins : []
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14.5, weight: .medium))
-                        .foregroundStyle(cardTextSecondary)
-
-                    TextField(
-                        "",
-                        text: $searchText,
-                        prompt: Text(language.text("modstore.search.placeholder"))
-                            .foregroundColor(cardTextSecondary)
-                    )
-                    .font(.system(size: 14))
-                    .foregroundStyle(cardTextPrimary)
-                    .tint(accentColor)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 15))
-                                .foregroundStyle(cardTextSecondary)
-                                .frame(width: 36, height: 36)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(language.text("modstore.search.clear"))
-                    }
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(config.palette.glassCardFill(isDark: isDarkMode))
+                TotoroxSearchBar(
+                    text: $searchText,
+                    placeholder: language.text("modstore.search.placeholder"),
+                    horizontalInset: 0
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.9)
-                )
+                .textInputAutocapitalization(.never)
 
                 Menu {
                     Picker(language.text("folders.sort_by"), selection: $sortOption) {
@@ -897,6 +897,9 @@ struct ModStoreView: View {
                                 .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.9)
                         )
                 }
+                .buttonStyle(TotoroxPressScaleStyle())
+                .accessibilityLabel(language.text("folders.sort_by"))
+                .accessibilityValue(sortOption.title(for: language))
                 .disabled(isDownloading)
 
                 Button {
@@ -915,7 +918,7 @@ struct ModStoreView: View {
                                 .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.9)
                         )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
                 .disabled(isLoading || isDownloading)
                 .accessibilityLabel(language.text("folders.refresh"))
             }
@@ -925,7 +928,8 @@ struct ModStoreView: View {
                     ForEach(AOVHeroFilter.allCases) { filter in
                         let isSelected = aovHeroFilter == filter
                         Button {
-                            withAnimation(.easeInOut(duration: 0.18)) {
+                            TotoroxHaptics.lightTap()
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                                 aovHeroFilter = filter
                             }
                         } label: {
@@ -934,8 +938,8 @@ struct ModStoreView: View {
                                 : language.text("modstore.filter.with_mods"))
                                 .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
                                 .foregroundStyle(isSelected ? .white : cardTextPrimary)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 10)
                                 .background {
                                     if isSelected {
                                         config.palette.primaryButtonGradient
@@ -951,8 +955,10 @@ struct ModStoreView: View {
                                         )
                                 )
                                 .clipShape(Capsule())
+                                .frame(minHeight: 44)
+                                .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                     Spacer(minLength: 0)
@@ -963,6 +969,7 @@ struct ModStoreView: View {
                     let totalOwnedCount = purchasedMods.count + customPurchases.count
                     let badgeCount = hasCartItems ? totalCartCount : totalOwnedCount
                     Button {
+                        TotoroxHaptics.lightTap()
                         cartSheetInitialTab = (!hasCartItems && totalOwnedCount > 0) ? 1 : 0
                         showCartSheet = true
                     } label: {
@@ -1006,80 +1013,82 @@ struct ModStoreView: View {
                                 )
                         )
                         .clipShape(Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
 
                 if let tier = license.membershipTier {
                     aovMembershipTierBanner(tier)
                 }
-            } else if supportsCartOrPurchasesInSection {
+
+                if mergeStore.queuedModCount > 0 {
+                    mergeQueueShortcutBar
+                }
+            } else if supportsCartOrPurchasesInSection || mergeStore.queuedModCount > 0 {
                 HStack(spacing: 8) {
-                    if mods.contains(where: \.isProtectedNoExport) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "shield.lefthalf.filled")
-                                .font(.system(size: 11, weight: .bold))
-                            Text(language.text("modstore.badge.protected"))
-                                .font(.system(size: 11.5, weight: .bold))
-                        }
-                        .foregroundStyle(Color.orange)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color.orange.opacity(0.14), in: Capsule())
+                    if mergeStore.queuedModCount > 0 {
+                        mergeQueuePillButton
                     }
 
                     Spacer(minLength: 0)
 
-                    let totalCartCount = cartMods.count
-                    let hasCartItems = totalCartCount > 0
-                    let totalOwnedCount = purchasedMods.count
-                    let badgeCount = hasCartItems ? totalCartCount : totalOwnedCount
-                    Button {
-                        cartSheetInitialTab = (!hasCartItems && totalOwnedCount > 0) ? 1 : 0
-                        showCartSheet = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "cart.fill")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
-                            Text(language.text("modstore.cart.button"))
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                            if badgeCount > 0 {
-                                Text(verbatim: "\(badgeCount)")
-                                    .font(.system(size: 11, weight: .heavy, design: .rounded))
-                                    .foregroundColor(hasCartItems ? accentColor : .white)
+                    if supportsCartOrPurchasesInSection {
+                        let totalCartCount = cartMods.count
+                        let hasCartItems = totalCartCount > 0
+                        let totalOwnedCount = purchasedMods.count
+                        let badgeCount = hasCartItems ? totalCartCount : totalOwnedCount
+                        Button {
+                            TotoroxHaptics.lightTap()
+                            cartSheetInitialTab = (!hasCartItems && totalOwnedCount > 0) ? 1 : 0
+                            showCartSheet = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "cart.fill")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
+                                Text(language.text("modstore.cart.button"))
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
                                     .lineLimit(1)
-                                    .fixedSize()
-                                    .padding(.horizontal, 6)
-                                    .frame(minWidth: 19, minHeight: 19)
-                                    .background(
-                                        Capsule()
-                                            .fill(hasCartItems ? Color.white : accentColor)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                if badgeCount > 0 {
+                                    Text(verbatim: "\(badgeCount)")
+                                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                        .foregroundColor(hasCartItems ? accentColor : .white)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                        .padding(.horizontal, 6)
+                                        .frame(minWidth: 19, minHeight: 19)
+                                        .background(
+                                            Capsule()
+                                                .fill(hasCartItems ? Color.white : accentColor)
+                                        )
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background {
+                                if hasCartItems {
+                                    config.palette.primaryButtonGradient
+                                } else {
+                                    config.palette.glassCardFill(isDark: isDarkMode)
+                                }
+                            }
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(
+                                        hasCartItems ? Color.white.opacity(0.26) : config.palette.glassCardBorder(isDark: isDarkMode),
+                                        lineWidth: 0.85
                                     )
-                            }
+                            )
+                            .clipShape(Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background {
-                            if hasCartItems {
-                                config.palette.primaryButtonGradient
-                            } else {
-                                config.palette.glassCardFill(isDark: isDarkMode)
-                            }
-                        }
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(
-                                    hasCartItems ? Color.white.opacity(0.26) : config.palette.glassCardBorder(isDark: isDarkMode),
-                                    lineWidth: 0.85
-                                )
-                        )
-                        .clipShape(Capsule())
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
@@ -1091,7 +1100,8 @@ struct ModStoreView: View {
                                 let isSelected = (categoryFilter == filter)
                                 let count = countForFilter(filter)
                                 Button {
-                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                    TotoroxHaptics.lightTap()
+                                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                                         categoryFilter = filter
                                     }
                                 } label: {
@@ -1114,7 +1124,7 @@ struct ModStoreView: View {
                                     }
                                     .foregroundStyle(isSelected ? .white : cardTextPrimary)
                                     .padding(.horizontal, 11)
-                                    .padding(.vertical, 7)
+                                    .padding(.vertical, 10)
                                     .background {
                                         if isSelected {
                                             config.palette.primaryButtonGradient
@@ -1123,8 +1133,11 @@ struct ModStoreView: View {
                                         }
                                     }
                                     .clipShape(Capsule())
+                                    .frame(minHeight: 44)
+                                    .contentShape(Capsule())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
                             }
                         }
                     }
@@ -1154,7 +1167,7 @@ struct ModStoreView: View {
                         )
                         .foregroundStyle(accentColor)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
 
                     Text(hero.name)
                         .font(.system(size: 15, weight: .bold))
@@ -1168,8 +1181,8 @@ struct ModStoreView: View {
                 loadingSkeletonState
             } else if let errorMessage, mods.isEmpty && customSkins.isEmpty && aovHeroes.isEmpty {
                 errorStateView(message: errorMessage)
-            } else if isAOVCatalog && !showHeroDetail {
-                if filteredHeroes.isEmpty {
+            } else if showHeroGrid {
+                if visibleHeroes.isEmpty {
                     emptyStateView
                 } else {
                     LazyVGrid(
@@ -1179,8 +1192,9 @@ struct ModStoreView: View {
                         ],
                         spacing: 10
                     ) {
-                        ForEach(filteredHeroes) { hero in
+                        ForEach(visibleHeroes) { hero in
                             Button {
+                                TotoroxHaptics.lightTap()
                                 selectedHero = hero
                             } label: {
                                 AOVHeroCatalogCard(
@@ -1190,15 +1204,15 @@ struct ModStoreView: View {
                                     language: language
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
                         }
                     }
                 }
-            } else if filteredMods.isEmpty && (!isAOVCatalog || filteredCustomSkins.isEmpty) {
+            } else if visibleMods.isEmpty && (!isAOVCatalog || visibleSkins.isEmpty) {
                 emptyStateView
             } else {
-                LazyVStack(spacing: 10) {
-                    if isAOVCatalog && !filteredMods.isEmpty && !filteredCustomSkins.isEmpty {
+                LazyVStack(spacing: 14) {
+                    if isAOVCatalog && !visibleMods.isEmpty && !visibleSkins.isEmpty {
                         Text(language.text("modstore.custom.section_kho"))
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundStyle(isDarkMode ? Color.white.opacity(0.88) : cardTextSecondary)
@@ -1206,11 +1220,12 @@ struct ModStoreView: View {
                             .padding(.top, 2)
                     }
 
-                    ForEach(filteredMods) { item in
+                    ForEach(visibleMods) { item in
                         let cardEffect = isAOVCatalog ? SkinFrameEffect.resolve(for: item) : .standard
                         ModStoreItemRow(
                             item: item,
                             isAOVCatalog: isAOVCatalog,
+                            showCategoryBadge: config.showCategoryFilterPills,
                             palette: config.palette,
                             isDark: isDarkMode,
                             isSelected: selectedIDs.contains(item.id),
@@ -1260,8 +1275,8 @@ struct ModStoreView: View {
                         .padding(.horizontal, cardEffect == .tierEVO ? 3 : 0)
                     }
 
-                    if isAOVCatalog && !filteredCustomSkins.isEmpty {
-                        if !filteredMods.isEmpty {
+                    if isAOVCatalog && !visibleSkins.isEmpty {
+                        if !visibleMods.isEmpty {
                             Text(language.text("modstore.custom.section_auto"))
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundStyle(isDarkMode ? Color.white.opacity(0.88) : cardTextSecondary)
@@ -1273,7 +1288,7 @@ struct ModStoreView: View {
                             grouping: customPurchases.filter(\.isPurchasedActive),
                             by: { "\($0.heroID)_\($0.sourceSkinID)" }
                         )
-                        ForEach(filteredCustomSkins) { cSkin in
+                        ForEach(visibleSkins) { cSkin in
                             let cardEffect = SkinFrameEffect.resolve(forRaw: cSkin.frameEffect)
                             let customInCartCount = customCartItems.filter {
                                 $0.skin.heroID == cSkin.heroID && $0.skin.skinID == cSkin.skinID
@@ -1381,7 +1396,7 @@ struct ModStoreView: View {
                 .background(config.palette.primaryButtonGradient)
                 .clipShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle())
         }
         .frame(maxWidth: .infinity)
         .padding(20)
@@ -1390,7 +1405,7 @@ struct ModStoreView: View {
 
     private var emptyStateView: some View {
         VStack(spacing: 8) {
-            Image(systemName: "shippingbox")
+            Image(systemName: searchText.isEmpty ? "shippingbox" : "magnifyingglass")
                 .font(.system(size: 30))
                 .foregroundStyle(cardTextSecondary.opacity(0.6))
             Text(language.text("modstore.empty"))
@@ -1399,14 +1414,11 @@ struct ModStoreView: View {
                 .multilineTextAlignment(.center)
 
             if !searchText.isEmpty || categoryFilter != .all || aovHeroFilter != .all {
-                Button(language.text("modstore.reset_filter")) {
+                TotoroxSearchReset(title: language.text("modstore.reset_filter")) {
                     searchText = ""
                     categoryFilter = .all
                     aovHeroFilter = .all
                 }
-                .font(.system(size: 12.5, weight: .bold))
-                .foregroundStyle(accentColor)
-                .padding(.top, 2)
             }
         }
         .frame(maxWidth: .infinity)
@@ -1493,7 +1505,7 @@ struct ModStoreView: View {
                     }
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(cardTextSecondary)
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
 
                 if !unpaidItems.isEmpty {
@@ -1513,7 +1525,7 @@ struct ModStoreView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .shadow(color: accentColor.opacity(0.28), radius: 6, y: 3)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                 } else if count == 1, let single = selectedItems.first {
                     let isAlreadyCached = cachedIDs.contains(single.id)
                     if single.isProtectedNoExport {
@@ -1539,7 +1551,7 @@ struct ModStoreView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .shadow(color: accentColor.opacity(0.28), radius: 6, y: 3)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
 
                         Button {
                             executeBatch(items: [single], destination: .merge)
@@ -1553,11 +1565,11 @@ struct ModStoreView: View {
                             }
                             .foregroundStyle(cardTextPrimary)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 38)
+                            .frame(height: 44)
                             .background(cardInnerSurface)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     } else {
                         Button {
                             executeBatch(items: [single], destination: .share)
@@ -1581,7 +1593,7 @@ struct ModStoreView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .shadow(color: accentColor.opacity(0.28), radius: 6, y: 3)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
 
                         HStack(spacing: 8) {
                             Button {
@@ -1602,11 +1614,11 @@ struct ModStoreView: View {
                                 }
                                 .foregroundStyle(accentColor)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 38)
+                                .frame(height: 44)
                                 .background(accentColor.opacity(0.13))
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
 
                             Button {
                                 executeBatch(items: [single], destination: .merge)
@@ -1620,11 +1632,11 @@ struct ModStoreView: View {
                                 }
                                 .foregroundStyle(cardTextPrimary)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 38)
+                                .frame(height: 44)
                                 .background(cardInnerSurface)
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                         }
                     }
                 } else if count >= 2 {
@@ -1647,7 +1659,7 @@ struct ModStoreView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .shadow(color: accentColor.opacity(0.28), radius: 6, y: 3)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
 
                     if !(hasToto && hasZip) {
@@ -1673,7 +1685,7 @@ struct ModStoreView: View {
                             }
                             .clipShape(RoundedRectangle(cornerRadius: hasProtected ? 12 : 10, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
                 }
             }
@@ -1893,6 +1905,80 @@ struct ModStoreView: View {
         downloadFraction = 0.0
     }
 
+    private var mergeQueuePillButton: some View {
+        let count = mergeStore.queuedModCount
+        let goldAccent = CatalogScreenPalette.blazingGold.accent(isDark: isDarkMode)
+        return Button {
+            TotoroxHaptics.lightTap()
+            AppNavigationCoordinator.shared.openMergeWorkspace()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "square.stack.3d.up.fill")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(goldAccent)
+                Text(language.text("modstore.merge_queue.pill"))
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(cardTextPrimary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Text(verbatim: "\(count)")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 19, minHeight: 19)
+                    .background(CatalogScreenPalette.blazingGold.primaryButtonGradient, in: Capsule())
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(config.palette.glassCardFill(isDark: isDarkMode), in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(goldAccent.opacity(0.45), lineWidth: 0.9)
+            )
+        }
+        .buttonStyle(TotoroxPressScaleStyle())
+    }
+
+    private var mergeQueueShortcutBar: some View {
+        let count = mergeStore.queuedModCount
+        let goldAccent = CatalogScreenPalette.blazingGold.accent(isDark: isDarkMode)
+        return Button {
+            TotoroxHaptics.lightTap()
+            AppNavigationCoordinator.shared.openMergeWorkspace()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "square.stack.3d.up.fill")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(goldAccent)
+                Text(language.text("modstore.merge_queue.banner_fmt", Int64(count)))
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(cardTextPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 4)
+                Text(language.text("modstore.merge_queue.open"))
+                    .font(.system(size: 11.5, weight: .bold))
+                    .foregroundStyle(goldAccent)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(goldAccent)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(config.palette.glassCardFill(isDark: isDarkMode), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(goldAccent.opacity(0.42), lineWidth: 0.9)
+            )
+        }
+        .buttonStyle(TotoroxPressScaleStyle())
+    }
+
     private func aovMembershipTierBanner(_ tier: MembershipTierSummary) -> some View {
         let tierTint = Color(hexString: tier.badgeColor, fallback: accentColor)
         var r: CGFloat = 0.96
@@ -2001,7 +2087,11 @@ struct ModStoreView: View {
             return
         }
         if item.isPurchasedActive || item.resolvedPriceVnd <= 0 {
-            executeBatch(items: [item], destination: item.isProtectedNoExport ? .overwrite : .download)
+            if item.isProtectedNoExport {
+                selectedDetailMod = item
+            } else {
+                executeBatch(items: [item], destination: .download)
+            }
         } else {
             let need = item.resolvedPriceVnd
             if license.balanceVnd < need {
@@ -2016,7 +2106,10 @@ struct ModStoreView: View {
                 )
                 return
             }
-            pendingPurchase = PendingModPurchase(items: [item], autoDownloadAfterPurchase: true)
+            pendingPurchase = PendingModPurchase(
+                items: [item],
+                autoDownloadAfterPurchase: !item.isProtectedNoExport
+            )
         }
     }
 
@@ -2113,6 +2206,29 @@ struct ModStoreView: View {
                 self.cartBuildProgressText = nil
                 if case .success(let catalogItems) = updatedCatalog {
                     self.mods = catalogItems
+                } else {
+                    let purchasedIDs = Set(items.map(\.id))
+                    let nowTs = Int(Date().timeIntervalSince1970)
+                    for idx in self.mods.indices where purchasedIDs.contains(self.mods[idx].id) {
+                        self.mods[idx].isPurchased = true
+                        if self.mods[idx].purchasedAt == nil {
+                            self.mods[idx].purchasedAt = nowTs
+                        }
+                    }
+                }
+                let resolvedSingle: (ModCatalogItem) -> ModCatalogItem = { single in
+                    if let updated = self.mods.first(where: { $0.id == single.id }), updated.isPurchased == true {
+                        return updated
+                    }
+                    if let owned = self.purchasedMods.first(where: { $0.id == single.id }) {
+                        return owned
+                    }
+                    var fallback = self.mods.first(where: { $0.id == single.id }) ?? single
+                    fallback.isPurchased = true
+                    if fallback.purchasedAt == nil {
+                        fallback.purchasedAt = Int(Date().timeIntervalSince1970)
+                    }
+                    return fallback
                 }
                 if let customFailureMsg {
                     self.noticePrompt = ModStoreNoticePrompt(
@@ -2122,11 +2238,17 @@ struct ModStoreView: View {
                         message: customFailureMsg
                     )
                 } else if autoDownload, customItems.isEmpty, let single = items.first {
-                    let latest = self.mods.first(where: { $0.id == single.id }) ?? single
-                    self.executeBatch(
-                        items: [latest],
-                        destination: latest.isProtectedNoExport ? .overwrite : .download
-                    )
+                    let latest = resolvedSingle(single)
+                    if latest.isProtectedNoExport {
+                        TotoroxHaptics.success()
+                        self.selectedDetailMod = latest
+                    } else {
+                        self.executeBatch(items: [latest], destination: .download)
+                    }
+                } else if !self.showCartSheet, customItems.isEmpty, items.count == 1, let single = items.first {
+                    let latest = resolvedSingle(single)
+                    TotoroxHaptics.success()
+                    self.selectedDetailMod = latest
                 } else {
                     self.cartSheetInitialTab = 1
                     self.showCartSheet = true
@@ -2534,7 +2656,8 @@ struct ModStoreView: View {
                 case .merge:
                     AppNavigationCoordinator.shared.navigateToMerge(
                         modURLs: resolvedURLs,
-                        protectedURLs: protectedURLs
+                        protectedURLs: protectedURLs,
+                        deleteSourceAfterCopy: self.isAOVCatalog
                     )
                 case .share:
                     if !anyProtected, !resolvedURLs.isEmpty {
@@ -2650,6 +2773,7 @@ private struct ModPurchaseConfirmDialogCard: View {
 private struct CatalogDownloadResultCard: View {
     let item: DownloadedCatalogMod
     let onOverwrite: () -> Void
+    var onMerge: (() -> Void)? = nil
     let onShare: () -> Void
     let onRetry: () -> Void
     let onClose: () -> Void
@@ -2702,7 +2826,7 @@ private struct CatalogDownloadResultCard: View {
                         .frame(width: 30, height: 30)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
                 .accessibilityLabel(language.text("common.close"))
             }
 
@@ -2766,12 +2890,21 @@ private struct CatalogDownloadResultCard: View {
         if item.isSuccess {
             if item.isProtectedNoExport {
                 HStack(spacing: 10) {
-                    secondaryPill(
-                        title: language.text("common.close"),
-                        icon: nil,
-                        fixedLabel: true,
-                        action: onClose
-                    )
+                    if let onMerge {
+                        secondaryPill(
+                            title: language.text("modstore.action.send_to_merge_short"),
+                            icon: "square.stack.3d.up.fill",
+                            fixedLabel: true,
+                            action: onMerge
+                        )
+                    } else {
+                        secondaryPill(
+                            title: language.text("common.close"),
+                            icon: nil,
+                            fixedLabel: true,
+                            action: onClose
+                        )
+                    }
                     primaryPill(
                         title: language.text("modstore.action.overwrite_short"),
                         icon: "bolt.fill",
@@ -2875,7 +3008,7 @@ private struct CatalogDownloadResultCard: View {
             .background(TotoroxTheme.mintAccent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .shadow(color: TotoroxTheme.mintAccent.opacity(0.24), radius: 6, x: 0, y: 3)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle())
     }
 
     private func secondaryPill(
@@ -2909,7 +3042,7 @@ private struct CatalogDownloadResultCard: View {
                     .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle())
     }
 }
 
@@ -2923,35 +3056,21 @@ private struct ModStoreHeaderCard: View {
     let totalCount: Int
     let cachedCount: Int
 
-    var body: some View {
-        VibrantHeroHeaderCard(title: title, iconName: iconName, palette: palette) {
-            HStack(spacing: 6) {
-                HStack(spacing: 4) {
-                    Image(systemName: "doc.zipper")
-                        .font(.system(size: 10.5, weight: .bold))
-                    Text(language.text("modstore.badge.total_mods", totalCount))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                }
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.white.opacity(0.22), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.32), lineWidth: 0.8))
+    private var summarySubtitle: String {
+        let totalText = language.text("modstore.badge.total_mods", totalCount)
+        guard cachedCount > 0 else { return totalText }
+        let cachedText = language.text("modstore.badge.cached_count", cachedCount)
+        return "\(totalText) · \(cachedText)"
+    }
 
-                if cachedCount > 0 {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text(language.text("modstore.badge.cached_count", cachedCount))
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.22), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.32), lineWidth: 0.8))
-                }
-            }
+    var body: some View {
+        VibrantHeroHeaderCard(
+            title: title,
+            subtitle: summarySubtitle,
+            iconName: iconName,
+            palette: palette
+        ) {
+            EmptyView()
         }
     }
 }
@@ -2963,6 +3082,7 @@ private struct ModStoreItemRow: View {
 
     let item: ModCatalogItem
     let isAOVCatalog: Bool
+    var showCategoryBadge: Bool = false
     let palette: CatalogScreenPalette
     let isDark: Bool
     let isSelected: Bool
@@ -3047,182 +3167,162 @@ private struct ModStoreItemRow: View {
     }()
 
     @ViewBuilder
-    private var rowMetadataLine: some View {
-        let verText = "v\(isAOVCatalog ? item.displayVersion : item.resourceVersion)"
-        let sizeText = Self.sharedByteFormatter.string(fromByteCount: item.fileSize)
-
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                if !isAOVCatalog {
-                    Text(categoryBadgeTitle)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(accentColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(accentColor.opacity(0.14))
-                        .clipShape(Capsule())
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-
-                Text(verText)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(secondaryTextColor)
-                    .fixedSize(horizontal: true, vertical: false)
-
-                Text("• \(sizeText)")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(secondaryTextColor)
-                    .fixedSize(horizontal: true, vertical: false)
-
-                if !isAOVCatalog {
-                    HStack(spacing: 2) {
-                        Image(systemName: "arrow.down.circle")
-                            .font(.system(size: 10))
-                        Text("\(item.downloadCount)")
-                            .font(.system(size: 11, design: .monospaced))
-                    }
-                    .foregroundStyle(secondaryTextColor)
-                    .fixedSize(horizontal: true, vertical: false)
-                }
+    private var compactStatusPill: some View {
+        if item.isPurchasedActive {
+            HStack(spacing: 3.5) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 10, weight: .bold))
+                Text(language.text("modstore.purchased_badge"))
+                    .font(.system(size: 11, weight: .bold))
+                    .lineLimit(1)
             }
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    if !isAOVCatalog {
-                        Text(categoryBadgeTitle)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(accentColor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(accentColor.opacity(0.14))
-                            .clipShape(Capsule())
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-
-                    Text(verText)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(secondaryTextColor)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-
-                HStack(spacing: 8) {
-                    Text(sizeText)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(secondaryTextColor)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    if !isAOVCatalog {
-                        HStack(spacing: 2) {
-                            Image(systemName: "arrow.down.circle")
-                                .font(.system(size: 10))
-                            Text("\(item.downloadCount)")
-                                .font(.system(size: 11, design: .monospaced))
-                        }
-                        .foregroundStyle(secondaryTextColor)
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
-                }
-            }
+            .foregroundStyle(TotoroxTheme.mintAccent)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(TotoroxTheme.mintAccent.opacity(0.14), in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
+        } else if item.resolvedPriceVnd > 0 {
+            Text(TotoroxCurrency.formatVND(item.resolvedPriceVnd))
+                .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                .lineLimit(1)
+                .foregroundStyle(accentColor)
+                .padding(.horizontal, 8.5)
+                .padding(.vertical, 4)
+                .background(accentColor.opacity(0.14), in: Capsule())
+                .fixedSize(horizontal: true, vertical: false)
+        } else {
+            Text(language.text("feature.unlock.free"))
+                .font(.system(size: 11, weight: .bold))
+                .lineLimit(1)
+                .foregroundStyle(TotoroxTheme.mintAccent)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(TotoroxTheme.mintAccent.opacity(0.14), in: Capsule())
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 
     @ViewBuilder
-    private var rowInformation: some View {
-        HStack(spacing: 12) {
-            if isAOVCatalog || item.resolvedSkinIconURL != nil {
-                avatarBadge()
+    private var cleanModRowContent: some View {
+        let verText = "v\(item.displayVersion)"
+        let sizeText = Self.sharedByteFormatter.string(fromByteCount: item.fileSize)
+
+        HStack(alignment: .center, spacing: 11) {
+            if item.resolvedSkinIconURL != nil {
+                avatarBadge(size: 54, cornerRadius: 12)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.name)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(primaryTextColor)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-
-                if isAOVCatalog {
-                    if !item.heroName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(item.heroName)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(accentColor)
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    TotoroxHaptics.lightTap()
+                    onOpenDetail()
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.name)
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(primaryTextColor)
                             .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
-                    }
-                } else if let sub = heroSkinSubtitle {
-                    Text(sub)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(accentColor)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
 
-                rowMetadataLine
-
-                if !isAOVCatalog {
-                    HStack(spacing: 6) {
-                        if item.isPurchasedActive {
-                            HStack(spacing: 3) {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                Text(language.text("modstore.purchased_badge"))
+                        HStack(spacing: 6) {
+                            if showCategoryBadge {
+                                Text(categoryBadgeTitle)
                                     .font(.system(size: 10, weight: .bold))
+                                    .lineLimit(1)
+                                    .foregroundStyle(accentColor)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(accentColor.opacity(0.14), in: Capsule())
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
-                            .foregroundStyle(TotoroxTheme.mintAccent)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2.5)
-                            .background(TotoroxTheme.mintAccent.opacity(0.14), in: Capsule())
-                        } else if item.resolvedPriceVnd > 0 {
-                            Text(TotoroxCurrency.formatVND(item.resolvedPriceVnd))
-                                .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
-                                .foregroundStyle(accentColor)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2.5)
-                                .background(accentColor.opacity(0.14), in: Capsule())
-                        }
 
-                        if item.isProtectedNoExport {
-                            HStack(spacing: 3) {
-                                Image(systemName: "shield.lefthalf.filled")
-                                    .font(.system(size: 9, weight: .bold))
-                                Text(language.text("modstore.badge.protected"))
-                                    .font(.system(size: 9.5, weight: .bold))
-                            }
-                            .foregroundStyle(Color.orange)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2.5)
-                            .background(Color.orange.opacity(0.14), in: Capsule())
-                        }
-
-                        if item.resolvedPreviewVideoURL != nil {
-                            HStack(spacing: 3) {
-                                Image(systemName: "play.circle.fill")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                Text(language.text("modstore.badge.video"))
-                                    .font(.system(size: 9.5, weight: .bold))
-                            }
-                            .foregroundStyle(Color.red)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2.5)
-                            .background(Color.red.opacity(0.13), in: Capsule())
+                            Text("\(verText) · \(sizeText)")
+                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(secondaryTextColor)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
+                .disabled(isDisabled)
 
-                    if isCached {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(language.text("modstore.cached_badge"))
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    compactStatusPill
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        onOpenDetail()
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(language.text("modstore.action.detail_short"))
+                                .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
                         }
                         .foregroundStyle(accentColor)
+                        .padding(.horizontal, 8.5)
+                        .frame(height: 36)
+                        .background(accentColor.opacity(0.12), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(accentColor.opacity(0.28), lineWidth: 0.8)
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .disabled(isDisabled)
+                    .accessibilityLabel(language.text("modstore.detail.title"))
+
+                    Button {
+                        onToggleSelect()
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 12.5, weight: .bold))
+                            Text(language.text(isSelected ? "modstore.action.selected_short" : "modstore.action.quick_select_short"))
+                                .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(isSelected ? .white : primaryTextColor)
+                        .padding(.horizontal, 8.5)
+                        .frame(height: 36)
+                        .background {
+                            if isSelected {
+                                palette.primaryButtonGradient
+                            } else {
+                                Color.primary.opacity(isDark ? 0.10 : 0.06)
+                            }
+                        }
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    isSelected ? Color.white.opacity(0.22) : secondaryTextColor.opacity(0.24),
+                                    lineWidth: 0.8
+                                )
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .disabled(isDisabled)
+                    .accessibilityLabel(language.text("modstore.action.quick_select_a11y"))
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
         }
     }
 
@@ -3287,8 +3387,6 @@ private struct ModStoreItemRow: View {
                     .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
-
-                    aovActionButtons
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -3344,7 +3442,7 @@ private struct ModStoreItemRow: View {
                     Image(systemName: isInCart ? "checkmark.circle.fill" : "cart.badge.plus")
                         .font(.system(size: 12.5, weight: .bold))
                         .foregroundStyle(isInCart ? .white : accentColor)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 36, height: 36)
                         .background(
                             isInCart
                                 ? AnyShapeStyle(palette.primaryButtonGradient)
@@ -3355,8 +3453,10 @@ private struct ModStoreItemRow: View {
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .stroke(accentColor.opacity(0.35), lineWidth: 0.9)
                         )
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(AOVActionPressStyle())
+                .buttonStyle(TotoroxPressScaleStyle())
                 .disabled(isDisabled)
                 .accessibilityLabel(language.text("modstore.cart.button"))
 
@@ -3378,29 +3478,25 @@ private struct ModStoreItemRow: View {
     var body: some View {
         Group {
             if isAOVCatalog {
-                aovSkinInformation
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if !isDisabled && (item.resolvedPreviewVideoURL != nil || !item.resolvedDescription.isEmpty || item.isProtectedNoExport) {
-                            TotoroxHaptics.lightTap()
-                            onOpenDetail()
-                        }
-                    }
-            } else {
-                HStack(spacing: 12) {
+                VStack(alignment: .trailing, spacing: 6) {
                     Button {
                         TotoroxHaptics.lightTap()
                         onOpenDetail()
                     } label: {
-                        rowInformation
+                        aovSkinInformation
+                            .multilineTextAlignment(.leading)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
                     .disabled(isDisabled)
-                    legacyActions
+
+                    aovActionButtons
                 }
+            } else {
+                cleanModRowContent
             }
         }
-        .padding(isAOVCatalog ? 14 : 12)
+        .padding(14)
         .modifier(
             AnimatedSkinCardFrame(
                 effect: isAOVCatalog ? SkinFrameEffect.resolve(for: item) : .standard,
@@ -3411,74 +3507,10 @@ private struct ModStoreItemRow: View {
                     ? accentColor.opacity(0.55)
                     : (isAOVCatalog ? accentColor.opacity(0.28) : (isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))),
                 baseStrokeWidth: isSelected && !isAOVCatalog ? 1.3 : (isAOVCatalog ? 1.0 : 0.7),
-                cornerRadius: 16,
+                cornerRadius: 18,
                 isDark: isDark
             )
         )
-    }
-
-    private var legacyActions: some View {
-        let needsPurchase = !item.isPurchasedActive && item.resolvedPriceVnd > 0
-        return HStack(spacing: 6) {
-            Menu {
-                Button(action: onOpenDetail) {
-                    Label(language.text("modstore.detail.title"), systemImage: "info.circle")
-                }
-                if needsPurchase {
-                    Button(action: onDownload) {
-                        Label(
-                            language.text("modstore.detail.buy_now_fmt", TotoroxCurrency.formatVND(item.resolvedPriceVnd)),
-                            systemImage: "bag.fill"
-                        )
-                    }
-                    Button(action: onToggleCart) {
-                        Label(
-                            language.text(isInCart ? "modstore.detail.in_cart" : "modstore.detail.add_to_cart"),
-                            systemImage: isInCart ? "checkmark.circle.fill" : "cart.badge.plus"
-                        )
-                    }
-                } else {
-                    if !item.isProtectedNoExport {
-                        Button(action: onQuickShare) {
-                            Label(
-                                language.text(item.isTotoPackage ? "modstore.action.save_share" : "modstore.action.share_zip"),
-                                systemImage: "square.and.arrow.up"
-                            )
-                        }
-                    }
-                    Button(action: onQuickOverwrite) {
-                        Label(
-                            language.text(isCached ? "modstore.action.cached_overwrite" : "modstore.action.download_overwrite"),
-                            systemImage: "bolt.fill"
-                        )
-                    }
-                    Button(action: onQuickMerge) {
-                        Label(language.text("modstore.action.send_to_merge_one"), systemImage: "square.stack.3d.up.fill")
-                    }
-                }
-                if isCached {
-                    Divider()
-                    Button(role: .destructive, action: onDeleteCached) {
-                        Label(language.text("modstore.action.delete_cached"), systemImage: "trash")
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(secondaryTextColor)
-                    .frame(width: 28, height: 34)
-            }
-            .disabled(isDisabled)
-
-            Button(action: onToggleSelect) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(isSelected ? accentColor : secondaryTextColor.opacity(0.45))
-                    .frame(width: 28, height: 34)
-            }
-            .buttonStyle(.plain)
-            .disabled(isDisabled)
-        }
     }
 
     private func aovPrimaryButton(
@@ -3496,7 +3528,7 @@ private struct ModStoreItemRow: View {
             }
             .foregroundStyle(Color.white)
             .padding(.horizontal, 8.5)
-            .frame(height: 28)
+            .frame(height: 36)
             .background(palette.primaryButtonGradient)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
@@ -3504,9 +3536,11 @@ private struct ModStoreItemRow: View {
                     .stroke(Color.white.opacity(0.24), lineWidth: 0.8)
             )
             .shadow(color: accentColor.opacity(0.24), radius: 4, y: 2)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .fixedSize(horizontal: true, vertical: false)
-        .buttonStyle(AOVActionPressStyle())
+        .buttonStyle(TotoroxPressScaleStyle())
         .disabled(isDisabled)
     }
 
@@ -3530,7 +3564,7 @@ private struct ModStoreItemRow: View {
                         .stroke(accentColor.opacity(0.35), lineWidth: 1)
                 )
         }
-        .buttonStyle(AOVActionPressStyle())
+        .buttonStyle(TotoroxPressScaleStyle())
         .disabled(isDisabled)
     }
 
@@ -3571,15 +3605,6 @@ private struct ModStoreItemRow: View {
                     .foregroundStyle(accentColor)
             }
         }
-    }
-}
-
-private struct AOVActionPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.78 : 1.0)
-            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -4273,6 +4298,7 @@ private struct AOVModCartSheet: View {
     let isBusy: Bool
     let cartBuildProgressText: String?
     let initialTab: Int
+    var queuedMergeCount: Int = 0
     @Binding var pendingPurchase: PendingModPurchase?
     @Binding var noticePrompt: ModStoreNoticePrompt?
     @Binding var errorMessage: String?
@@ -4379,7 +4405,7 @@ private struct AOVModCartSheet: View {
             .navigationTitle(language.text("modstore.cart.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigationBarLeading) {
                     if selectedTab == 0 && totalCartCount > 0 {
                         Button(language.text("merge.button.clear_all")) {
                             onClearCart()
@@ -4394,7 +4420,7 @@ private struct AOVModCartSheet: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button(language.text("common.done")) {
                         dismiss()
                     }
@@ -4551,7 +4577,7 @@ private struct AOVModCartSheet: View {
                                         .background(Color.red.opacity(0.10))
                                         .clipShape(Circle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
                                 .disabled(isBusy)
                             }
                             .padding(12)
@@ -4599,7 +4625,7 @@ private struct AOVModCartSheet: View {
                                         .background(Color.red.opacity(0.10))
                                         .clipShape(Circle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
                                 .disabled(isBusy)
                             }
                             .padding(12)
@@ -4611,6 +4637,7 @@ private struct AOVModCartSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 4)
             }
+            .scrollDismissesKeyboard(.interactively)
 
             VStack(spacing: 10) {
                 if let progressMsg = cartBuildProgressText, !progressMsg.isEmpty {
@@ -4663,7 +4690,7 @@ private struct AOVModCartSheet: View {
                     .opacity(isBusy ? 0.65 : 1.0)
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
                 .disabled(isBusy)
             }
             .padding(16)
@@ -4708,6 +4735,7 @@ private struct AOVModCartSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .center, spacing: 10) {
                                 Button {
+                                    TotoroxHaptics.lightTap()
                                     if checked {
                                         selectedPurchasedForMerge.remove(entry.id)
                                     } else {
@@ -4717,8 +4745,11 @@ private struct AOVModCartSheet: View {
                                     Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                                         .font(.system(size: 19, weight: .semibold))
                                         .foregroundStyle(checked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle(scale: 0.94))
+                                .padding(.leading, -8)
 
                                 VStack(alignment: .leading, spacing: 2.5) {
                                     Text(entry.displayName)
@@ -4735,15 +4766,19 @@ private struct AOVModCartSheet: View {
                                 Spacer(minLength: 4)
 
                                 Button {
+                                    TotoroxHaptics.lightTap()
                                     pendingDeleteEntry = entry
                                 } label: {
                                     Image(systemName: "trash")
                                         .font(.system(size: 13.5, weight: .semibold))
                                         .foregroundStyle(Color.red.opacity(0.8))
-                                        .frame(width: 30, height: 30)
+                                        .frame(width: 32, height: 32)
                                         .background(Color.red.opacity(0.10), in: Circle())
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle(scale: 0.92))
+                                .padding(.trailing, -6)
                                 .accessibilityLabel(language.text("common.delete"))
                             }
 
@@ -4758,6 +4793,7 @@ private struct AOVModCartSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 4)
             }
+            .scrollDismissesKeyboard(.interactively)
 
             if !selectedPurchasedForMerge.isEmpty {
                 let selectedEntries = sortedEntries.filter { selectedPurchasedForMerge.contains($0.id) }
@@ -4775,26 +4811,17 @@ private struct AOVModCartSheet: View {
                                 .font(.system(size: 13.5, weight: .bold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.82)
-                                .foregroundStyle(selectedEntries.count >= 2 ? accentColor : .white)
+                                .foregroundStyle(accentColor)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 44)
-                                .background {
-                                    if selectedEntries.count >= 2 {
-                                        accentColor.opacity(0.13)
-                                    } else {
-                                        palette.primaryButtonGradient
-                                    }
-                                }
+                                .background(accentColor.opacity(0.13))
                                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                        .strokeBorder(
-                                            selectedEntries.count >= 2 ? accentColor.opacity(0.32) : Color.clear,
-                                            lineWidth: 1
-                                        )
+                                        .strokeBorder(accentColor.opacity(0.32), lineWidth: 1)
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                         } else if selectedEntries.count == 1, let onlyOne = selectedEntries.first {
                             Button {
                                 onOverwriteEntry(onlyOne)
@@ -4805,34 +4832,36 @@ private struct AOVModCartSheet: View {
                                 )
                                 .font(.system(size: 13.5, weight: .bold))
                                 .lineLimit(1)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(accentColor)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 44)
-                                .background(palette.primaryButtonGradient)
+                                .background(accentColor.opacity(0.13))
                                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .strokeBorder(accentColor.opacity(0.32), lineWidth: 1)
+                                )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                         }
 
-                        if selectedEntries.count >= 2 {
-                            Button {
-                                onMergeEntries(selectedEntries)
-                            } label: {
-                                Label(
-                                    language.text("modstore.purchased.merge_selected_fmt", Int64(selectedEntries.count)),
-                                    systemImage: "square.stack.3d.up.fill"
-                                )
-                                .font(.system(size: 13.5, weight: .bold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .background(palette.primaryButtonGradient)
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
+                        Button {
+                            onMergeEntries(selectedEntries)
+                        } label: {
+                            Label(
+                                language.text("modstore.purchased.merge_selected_fmt", Int64(selectedEntries.count)),
+                                systemImage: "square.stack.3d.up.fill"
+                            )
+                            .font(.system(size: 13.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(palette.primaryButtonGradient)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                         }
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
                     .padding(16)
                     .background(TotoroxTheme.cardBackground)
@@ -4871,11 +4900,11 @@ private struct AOVModCartSheet: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 34)
+                        .frame(height: 44)
                         .background(palette.primaryButtonGradient)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
 
                 Button {
                     onMergeEntries([entry])
@@ -4884,37 +4913,56 @@ private struct AOVModCartSheet: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(accentColor)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 34)
+                        .frame(height: 44)
                         .background(accentColor.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
             } else {
                 Button {
                     onDownloadEntry(entry)
                 } label: {
                     Label(language.text("modstore.action.download_short"), systemImage: "arrow.down.to.line")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 11.5, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 34)
+                        .frame(height: 44)
                         .background(palette.primaryButtonGradient)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
 
                 Button {
                     onOverwriteEntry(entry)
                 } label: {
                     Label(language.text("modstore.action.overwrite_short"), systemImage: "bolt.fill")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.system(size: 11.5, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .foregroundStyle(accentColor)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 34)
+                        .frame(height: 44)
                         .background(accentColor.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
+
+                Button {
+                    onMergeEntries([entry])
+                } label: {
+                    Label(language.text("modstore.action.merge_tiny"), systemImage: "square.stack.3d.up.fill")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(TotoroxTheme.searchBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(TotoroxPressScaleStyle())
             }
         }
     }
@@ -4948,11 +4996,13 @@ private struct ModDetailSheet: View {
     let isInCart: Bool
     let isCached: Bool
     let isBusy: Bool
+    var queuedMergeCount: Int = 0
     let onToggleCart: () -> Void
     let onBuyNow: () -> Void
     let onOverwrite: () -> Void
     let onMerge: () -> Void
     let onShare: () -> Void
+    var onDeleteCached: (() -> Void)? = nil
 
     @Environment(\.appLanguage) private var language
     @Environment(\.dismiss) private var dismiss
@@ -4960,6 +5010,17 @@ private struct ModDetailSheet: View {
 
     private var accentColor: Color { palette.accent(isDark: isDark) }
     private var needsPurchase: Bool { !item.isPurchasedActive && item.resolvedPriceVnd > 0 }
+
+    private var heroSkinSubtitle: String? {
+        let hero = item.heroName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let skin = item.skinName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let combined = [hero, skin].filter { !$0.isEmpty }.joined(separator: " • ")
+        guard !combined.isEmpty else { return nil }
+        if combined.caseInsensitiveCompare(item.name) == .orderedSame {
+            return nil
+        }
+        return combined
+    }
 
     private var storageDurationText: String {
         let days = item.resolvedStorageDays
@@ -5004,20 +5065,44 @@ private struct ModDetailSheet: View {
                                 .foregroundStyle(TotoroxTheme.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
 
+                            if let sub = heroSkinSubtitle {
+                                Text(sub)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(accentColor)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
                             HStack(spacing: 6) {
                                 Text("v\(item.displayVersion)")
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .lineLimit(1)
                                     .foregroundStyle(TotoroxTheme.textSecondary)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
                                     .background(TotoroxTheme.searchBackground, in: Capsule())
+                                    .fixedSize(horizontal: true, vertical: false)
 
                                 Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .lineLimit(1)
                                     .foregroundStyle(TotoroxTheme.textSecondary)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
                                     .background(TotoroxTheme.searchBackground, in: Capsule())
+                                    .fixedSize(horizontal: true, vertical: false)
+
+                                HStack(spacing: 3) {
+                                    Image(systemName: "arrow.down.circle")
+                                        .font(.system(size: 10, weight: .bold))
+                                    Text("\(item.downloadCount)")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                }
+                                .lineLimit(1)
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(TotoroxTheme.searchBackground, in: Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
                             }
 
                             HStack(spacing: 6) {
@@ -5027,19 +5112,23 @@ private struct ModDetailSheet: View {
                                             .font(.system(size: 10, weight: .bold))
                                         Text(language.text("modstore.purchased_badge"))
                                             .font(.system(size: 11, weight: .bold))
+                                            .lineLimit(1)
                                     }
                                     .foregroundStyle(TotoroxTheme.mintAccent)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3.5)
                                     .background(TotoroxTheme.mintAccent.opacity(0.15), in: Capsule())
+                                    .fixedSize(horizontal: true, vertical: false)
                                 } else {
                                     let price = item.resolvedPriceVnd
                                     Text(price == 0 ? language.text("feature.unlock.free") : TotoroxCurrency.formatVND(price))
                                         .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                                        .lineLimit(1)
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 3.5)
                                         .background(palette.primaryButtonGradient, in: Capsule())
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
 
                                 if item.isProtectedNoExport {
@@ -5048,11 +5137,13 @@ private struct ModDetailSheet: View {
                                             .font(.system(size: 10, weight: .bold))
                                         Text(language.text("modstore.badge.protected"))
                                             .font(.system(size: 11, weight: .bold))
+                                            .lineLimit(1)
                                     }
                                     .foregroundStyle(Color.orange)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3.5)
                                     .background(Color.orange.opacity(0.15), in: Capsule())
+                                    .fixedSize(horizontal: true, vertical: false)
                                 }
                             }
                         }
@@ -5109,7 +5200,7 @@ private struct ModDetailSheet: View {
                             )
                             .shadow(color: Color.red.opacity(0.25), radius: 8, y: 3)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
 
                     // Description
@@ -5130,38 +5221,67 @@ private struct ModDetailSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
 
-                    // Storage duration + Anti-leak policy notices
-                    VStack(alignment: .leading, spacing: 8) {
-                        if item.resolvedPriceVnd > 0 || item.isPurchasedActive {
-                            HStack(spacing: 8) {
-                                Image(systemName: "clock.arrow.circlepath")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(accentColor)
-                                Text(storageDurationText)
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(TotoroxTheme.textPrimary)
-                                    .fixedSize(horizontal: false, vertical: true)
+                    // Storage duration + Cached status + Anti-leak policy notices
+                    if item.resolvedPriceVnd > 0 || item.isPurchasedActive || isCached || item.isProtectedNoExport {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if isCached {
+                                HStack(alignment: .center, spacing: 8) {
+                                    Image(systemName: "checkmark.seal.fill")
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundStyle(accentColor)
+                                    Text(language.text("modstore.cached_badge"))
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(TotoroxTheme.textPrimary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 6)
+                                    if let onDeleteCached {
+                                        Button {
+                                            TotoroxHaptics.lightTap()
+                                            onDeleteCached()
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 12.5, weight: .semibold))
+                                                .foregroundStyle(Color.red)
+                                                .frame(width: 28, height: 28)
+                                                .background(Color.red.opacity(0.10), in: Circle())
+                                        }
+                                        .buttonStyle(TotoroxPressScaleStyle())
+                                        .accessibilityLabel(language.text("modstore.action.delete_cached"))
+                                    }
+                                }
                             }
-                        }
 
-                        if item.isProtectedNoExport {
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: "shield.lefthalf.filled")
-                                    .font(.system(size: 13.5, weight: .bold))
-                                    .foregroundStyle(Color.orange)
-                                    .padding(.top, 1)
-                                Text(language.text("modstore.detail.protected_notice"))
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(TotoroxTheme.textSecondary)
-                                    .lineSpacing(2.5)
-                                    .fixedSize(horizontal: false, vertical: true)
+                            if item.resolvedPriceVnd > 0 || item.isPurchasedActive {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "clock.arrow.circlepath")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(accentColor)
+                                    Text(storageDurationText)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(TotoroxTheme.textPrimary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+
+                            if item.isProtectedNoExport {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "shield.lefthalf.filled")
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundStyle(Color.orange)
+                                        .padding(.top, 1)
+                                    Text(language.text("modstore.detail.protected_notice"))
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                        .lineSpacing(2.5)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(TotoroxTheme.cardBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(TotoroxTheme.cardBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     // Action Buttons (Mua / Đè / Gộp — Lưu/Chia sẻ chỉ hiện khi KHÔNG chống leak)
                     VStack(spacing: 10) {
@@ -5183,7 +5303,7 @@ private struct ModDetailSheet: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 .shadow(color: accentColor.opacity(0.26), radius: 8, y: 3)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                             .disabled(isBusy)
 
                             Button {
@@ -5202,7 +5322,7 @@ private struct ModDetailSheet: View {
                                 .background((isInCart ? TotoroxTheme.mintAccent : accentColor).opacity(0.13))
                                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                             .disabled(isBusy)
                         } else {
                             Button {
@@ -5222,7 +5342,7 @@ private struct ModDetailSheet: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 .shadow(color: accentColor.opacity(0.26), radius: 8, y: 3)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                             .disabled(isBusy)
 
                             Button {
@@ -5232,8 +5352,14 @@ private struct ModDetailSheet: View {
                                 HStack(spacing: 8) {
                                     Image(systemName: "square.stack.3d.up.fill")
                                         .font(.system(size: 14, weight: .bold))
-                                    Text(language.text("modstore.detail.send_merge"))
-                                        .font(.system(size: 14, weight: .bold))
+                                    Text(
+                                        queuedMergeCount > 0
+                                            ? language.text("modstore.detail.send_merge_with_count_fmt", Int64(queuedMergeCount))
+                                            : language.text("modstore.detail.send_merge")
+                                    )
+                                    .font(.system(size: 14, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
                                 }
                                 .foregroundStyle(accentColor)
                                 .frame(maxWidth: .infinity)
@@ -5241,7 +5367,7 @@ private struct ModDetailSheet: View {
                                 .background(accentColor.opacity(0.13))
                                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                             .disabled(isBusy)
 
                             if !item.isProtectedNoExport {
@@ -5265,7 +5391,7 @@ private struct ModDetailSheet: View {
                                             .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.9)
                                     )
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
                                 .disabled(isBusy)
                             }
                         }
@@ -5274,11 +5400,12 @@ private struct ModDetailSheet: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(TotoroxTheme.pageBackground.ignoresSafeArea())
             .navigationTitle(language.text("modstore.detail.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button(language.text("common.done")) {
                         dismiss()
                     }
@@ -5447,12 +5574,14 @@ private struct CustomSkinCatalogRow: View {
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
-                        .frame(height: 28)
+                        .frame(height: 36)
                         .background(palette.primaryButtonGradient)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .fixedSize(horizontal: true, vertical: false)
-                    .buttonStyle(AOVActionPressStyle())
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(isDisabled)
                 }
             }
@@ -5465,7 +5594,7 @@ private struct CustomSkinCatalogRow: View {
                 baseFill: palette.opaqueCardFill(isDark: isDark),
                 baseStroke: accentColor.opacity(0.28),
                 baseStrokeWidth: 1.0,
-                cornerRadius: 16,
+                cornerRadius: 18,
                 isDark: isDark
             )
         )
@@ -5768,7 +5897,7 @@ private struct CustomSkinOverrideSheet: View {
                                             .background(isChecked ? accentColor.opacity(0.08) : TotoroxTheme.pageBackground)
                                             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(TotoroxPressScaleStyle())
                                         .disabled(isSubmitting)
                                     }
                                 }
@@ -5801,6 +5930,7 @@ private struct CustomSkinOverrideSheet: View {
                     .padding(.top, 2)
                     .padding(.bottom, 8)
                 }
+                .scrollDismissesKeyboard(.interactively)
 
                 if let err = errorMessage {
                     HStack(alignment: .top, spacing: 8) {
@@ -5840,7 +5970,7 @@ private struct CustomSkinOverrideSheet: View {
                             .background(palette.primaryButtonGradient)
                             .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     } else {
                         let pickInvalid = selectedMode == "pick" && selectedTargetIDs.isEmpty
                         let shortAmount = max(0, estimatedPriceVnd - balanceVnd)
@@ -5888,7 +6018,7 @@ private struct CustomSkinOverrideSheet: View {
                                         .strokeBorder((isAlreadyInCart ? TotoroxTheme.mintAccent : accentColor).opacity(0.35), lineWidth: 1)
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                             .disabled(isSubmitting || pickInvalid)
 
                             Button {
@@ -5917,7 +6047,7 @@ private struct CustomSkinOverrideSheet: View {
                                 .opacity((isSubmitting || pickInvalid || shortAmount > 0) ? 0.55 : 1.0)
                                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                             .disabled(isSubmitting || pickInvalid || shortAmount > 0)
                         }
                     }
@@ -5930,7 +6060,7 @@ private struct CustomSkinOverrideSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(isSubmitting)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button(language.text("common.cancel")) {
                         buildTask?.cancel()
                         dismiss()
