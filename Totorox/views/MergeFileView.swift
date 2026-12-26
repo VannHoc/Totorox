@@ -267,11 +267,17 @@ final class MergeWorkspaceStore: ObservableObject {
                 let localCopy = importDir.appendingPathComponent(url.lastPathComponent)
                 try? fm.removeItem(at: localCopy)
 
-                let copyOK = Self.copyPickedFile(from: url, to: localCopy, fileManager: fm) { copied, totalBytes, _ in
-                    let copiedStr = ByteCountFormatter.string(fromByteCount: copied, countStyle: .file)
-                    let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
-                    Task { @MainActor in
-                        self.importProgressText = "\(entryIndex + 1)/\(totalPicked) · \(copiedStr) / \(totalStr)"
+                let copyOK: Bool
+                if deleteSourceAfterCopy, (try? fm.moveItem(at: url, to: localCopy)) != nil {
+                    // O(1) instant move from app-internal staging avoids duplicating 30+ MB files.
+                    copyOK = true
+                } else {
+                    copyOK = Self.copyPickedFile(from: url, to: localCopy, fileManager: fm) { copied, totalBytes, _ in
+                        let copiedStr = ByteCountFormatter.string(fromByteCount: copied, countStyle: .file)
+                        let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+                        Task { @MainActor in
+                            self.importProgressText = "\(entryIndex + 1)/\(totalPicked) · \(copiedStr) / \(totalStr)"
+                        }
                     }
                 }
                 if copyOK {
@@ -843,54 +849,64 @@ struct MergeFileView: View {
                                     .background(mergePalette.primaryButtonGradient)
                                     .clipShape(Circle())
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(mod.fileName)
-                                            .font(.system(size: 13.5, weight: .bold))
-                                            .foregroundStyle(cardTextPrimary)
-                                            .lineLimit(2)
-                                            .truncationMode(.middle)
-                                            .fixedSize(horizontal: false, vertical: true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(mod.fileName)
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundStyle(cardTextPrimary)
+                                        .lineLimit(2)
+                                        .truncationMode(.middle)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                                        if mod.requiresPassword {
-                                            Image(systemName: "lock.fill")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                                .foregroundStyle(Color.orange)
-                                        }
-
-                                        if store.protectedModURLs.contains(mod.url) || ModStoreCache.shared.isProtectedURL(mod.url) {
-                                            HStack(spacing: 3) {
-                                                Image(systemName: "shield.lefthalf.filled")
-                                                    .font(.system(size: 9, weight: .bold))
-                                                Text(language.text("merge.badge.protected"))
-                                                    .font(.system(size: 9.5, weight: .bold))
-                                            }
-                                            .foregroundStyle(Color.orange)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.orange.opacity(0.14), in: Capsule())
-                                            .fixedSize()
-                                        }
-                                    }
-
-                                    HStack(spacing: 6) {
+                                    HStack(spacing: 5) {
                                         Text(mod.heroBadgeText)
                                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                             .foregroundStyle(mergeAccent)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.82)
 
                                         if let ver = mod.resourceVersion {
                                             Text("• v\(ver)")
                                                 .font(.system(size: 11, design: .monospaced))
                                                 .foregroundStyle(cardTextSecondary)
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
                                         }
 
                                         Text("• \(ByteCountFormatter.string(fromByteCount: mod.fileSize, countStyle: .file))")
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(cardTextSecondary)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+
+                                    let isProtectedItem = store.protectedModURLs.contains(mod.url)
+                                        || ModStoreCache.shared.isProtectedURL(mod.url)
+                                    if mod.requiresPassword || isProtectedItem {
+                                        HStack(spacing: 6) {
+                                            if isProtectedItem {
+                                                HStack(spacing: 3) {
+                                                    Image(systemName: "shield.lefthalf.filled")
+                                                        .font(.system(size: 9, weight: .bold))
+                                                    Text(language.text("merge.badge.protected"))
+                                                        .font(.system(size: 9.5, weight: .bold))
+                                                }
+                                                .foregroundStyle(Color.orange)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2.5)
+                                                .background(Color.orange.opacity(0.14), in: Capsule())
+                                                .fixedSize()
+                                            }
+
+                                            if mod.requiresPassword {
+                                                Image(systemName: "lock.fill")
+                                                    .font(.system(size: 10.5, weight: .bold))
+                                                    .foregroundStyle(Color.orange)
+                                            }
+                                        }
                                     }
                                 }
-
-                                Spacer()
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
                                 Button {
                                     TotoroxHaptics.lightTap()

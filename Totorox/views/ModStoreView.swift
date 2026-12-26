@@ -494,25 +494,25 @@ struct ModStoreView: View {
                 },
                 onBuyNow: {
                     selectedDetailMod = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         handlePrimaryModAction(latestItem)
                     }
                 },
                 onOverwrite: {
                     selectedDetailMod = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         executeBatch(items: [latestItem], destination: .overwrite)
                     }
                 },
                 onMerge: {
                     selectedDetailMod = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         executeBatch(items: [latestItem], destination: .merge)
                     }
                 },
                 onShare: {
                     selectedDetailMod = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         executeBatch(items: [latestItem], destination: .share)
                     }
                 },
@@ -535,6 +535,13 @@ struct ModStoreView: View {
                 customCartItems: customCartItems,
                 purchasedMods: purchasedMods,
                 customPurchases: customPurchases,
+                heroIconLookup: cachedHeroIconLookup,
+                customSkinIconLookup: Dictionary(
+                    customSkins.compactMap { skin in
+                        skin.resolvedIconURL.map { (skin.skinID, $0) }
+                    },
+                    uniquingKeysWith: { first, _ in first }
+                ),
                 balanceVnd: license.balanceVnd,
                 realBalanceVnd: license.realBalanceVnd,
                 bonusBalanceVnd: license.bonusBalanceVnd,
@@ -569,25 +576,25 @@ struct ModStoreView: View {
                 },
                 onDownloadEntry: { entry in
                     showCartSheet = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         executeBatch(entries: [entry], destination: .download)
                     }
                 },
                 onOverwriteEntry: { entry in
                     showCartSheet = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         executeBatch(entries: [entry], destination: .overwrite)
                     }
                 },
                 onMergeEntries: { entries in
                     showCartSheet = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         executeBatch(entries: entries, destination: .merge)
                     }
                 },
                 onShareEntries: { entries in
                     showCartSheet = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                         executeBatch(entries: entries, destination: .share)
                     }
                 },
@@ -2519,7 +2526,9 @@ struct ModStoreView: View {
                         if isAOVCatalog {
                             didConsumeRemoteQuota = true
                             do {
-                                try ModStoreCache.shared.validateDownloadedFile(at: stagedURL, for: item)
+                                try await Task.detached(priority: .userInitiated) {
+                                    try ModStoreCache.shared.validateDownloadedFile(at: stagedURL, for: item)
+                                }.value
                                 if item.isProtectedNoExport {
                                     ModStoreCache.shared.registerProtectedSHA256(item.sha256)
                                     protectedURLs.insert(stagedURL)
@@ -2527,7 +2536,7 @@ struct ModStoreView: View {
                                 resolvedURLs.append(stagedURL)
                             } catch {
                                 try? FileManager.default.removeItem(at: stagedURL)
-                                await LicenseManager.shared.refresh()
+                                Task { await LicenseManager.shared.refresh() }
                                 await MainActor.run {
                                     self.finishDownloadFlow()
                                     self.presentDownloadFailure(
@@ -2546,7 +2555,9 @@ struct ModStoreView: View {
                             }
                         } else {
                             do {
-                                let cachedURL = try ModStoreCache.shared.storeDownloadedFile(from: stagedURL, for: item)
+                                let cachedURL = try await Task.detached(priority: .userInitiated) {
+                                    try ModStoreCache.shared.storeDownloadedFile(from: stagedURL, for: item)
+                                }.value
                                 resolvedURLs.append(cachedURL)
                                 if item.isProtectedNoExport {
                                     protectedURLs.insert(cachedURL)
@@ -2560,7 +2571,7 @@ struct ModStoreView: View {
                                 }
                             } catch {
                                 if didConsumeRemoteQuota {
-                                    await LicenseManager.shared.refresh()
+                                    Task { await LicenseManager.shared.refresh() }
                                 }
                                 await MainActor.run {
                                     self.finishDownloadFlow()
@@ -2576,16 +2587,62 @@ struct ModStoreView: View {
                         }
                     case .custom(let customItem):
                         didConsumeRemoteQuota = true
+                        var verifiedURL = stagedURL
                         do {
-                            try ModStoreCache.shared.validateDownloadedArchive(
-                                at: stagedURL,
-                                isToto: customItem.isTotoPackage,
-                                expectedSHA256: customItem.sha256
-                            )
-                            resolvedURLs.append(stagedURL)
+                            do {
+                                let urlToCheck = verifiedURL
+                                let isToto = customItem.isTotoPackage
+                                let expectedSHA = customItem.sha256
+                                try await Task.detached(priority: .userInitiated) {
+                                    try ModStoreCache.shared.validateDownloadedArchive(
+                                        at: urlToCheck,
+                                        isToto: isToto,
+                                        expectedSHA256: expectedSHA
+                                    )
+                                }.value
+                            } catch let firstError as ModStoreCacheError {
+                                // Server may have auto-rebuilt this owned custom skin after an engine/Resources update.
+                                // Re-fetch the authoritative purchase metadata once and re-verify the downloaded file.
+                                let freshResult = await APIService.shared.fetchCustomSkinPurchases(
+                                    token: license.authToken,
+                                    hwid: license.deviceIdentifier
+                                )
+                                guard case .success(let freshPurchases) = freshResult else {
+                                    throw firstError
+                                }
+                                await MainActor.run {
+                                    self.customPurchases = freshPurchases
+                                }
+                                guard let refreshedItem = freshPurchases.first(where: { $0.id == customItem.id }) else {
+                                    throw firstError
+                                }
+                                // Keep staged filename extension aligned if rebuild switched format (.zip <-> .toto).
+                                let expectedExt = refreshedItem.isTotoPackage ? "toto" : "zip"
+                                if verifiedURL.pathExtension.lowercased() != expectedExt {
+                                    let renamedURL = verifiedURL
+                                        .deletingPathExtension()
+                                        .appendingPathExtension(expectedExt)
+                                    try? FileManager.default.removeItem(at: renamedURL)
+                                    if (try? FileManager.default.moveItem(at: verifiedURL, to: renamedURL)) != nil {
+                                        verifiedURL = renamedURL
+                                    }
+                                }
+                                let urlToRecheck = verifiedURL
+                                let refreshedIsToto = refreshedItem.isTotoPackage
+                                let refreshedSHA = refreshedItem.sha256
+                                try await Task.detached(priority: .userInitiated) {
+                                    try ModStoreCache.shared.validateDownloadedArchive(
+                                        at: urlToRecheck,
+                                        isToto: refreshedIsToto,
+                                        expectedSHA256: refreshedSHA
+                                    )
+                                }.value
+                            }
+                            resolvedURLs.append(verifiedURL)
                         } catch {
+                            try? FileManager.default.removeItem(at: verifiedURL)
                             try? FileManager.default.removeItem(at: stagedURL)
-                            await LicenseManager.shared.refresh()
+                            Task { await LicenseManager.shared.refresh() }
                             await MainActor.run {
                                 self.finishDownloadFlow()
                                 self.presentDownloadFailure(
@@ -2600,7 +2657,7 @@ struct ModStoreView: View {
                     }
 
                 case .failure(let error):
-                    await LicenseManager.shared.refresh()
+                    Task { await LicenseManager.shared.refresh() }
                     await MainActor.run {
                         let wasCancelled = Task.isCancelled
                         self.finishDownloadFlow()
@@ -2618,7 +2675,8 @@ struct ModStoreView: View {
             }
 
             if didConsumeRemoteQuota {
-                await LicenseManager.shared.refresh()
+                // Refresh user profile/quota asynchronously so navigation to Merge/Overwrite never stalls.
+                Task { await LicenseManager.shared.refresh() }
             }
             guard !Task.isCancelled else { return }
 
@@ -3387,6 +3445,8 @@ private struct ModStoreItemRow: View {
                     .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 4)
+
+                    aovActionButtons
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -3442,7 +3502,7 @@ private struct ModStoreItemRow: View {
                     Image(systemName: isInCart ? "checkmark.circle.fill" : "cart.badge.plus")
                         .font(.system(size: 12.5, weight: .bold))
                         .foregroundStyle(isInCart ? .white : accentColor)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 32, height: 32)
                         .background(
                             isInCart
                                 ? AnyShapeStyle(palette.primaryButtonGradient)
@@ -3450,10 +3510,10 @@ private struct ModStoreItemRow: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .stroke(accentColor.opacity(0.35), lineWidth: 0.9)
                         )
-                        .frame(width: 44, height: 44)
+                        .frame(minWidth: 34, minHeight: 36)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(TotoroxPressScaleStyle())
@@ -3478,20 +3538,13 @@ private struct ModStoreItemRow: View {
     var body: some View {
         Group {
             if isAOVCatalog {
-                VStack(alignment: .trailing, spacing: 6) {
-                    Button {
+                aovSkinInformation
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard !isDisabled else { return }
                         TotoroxHaptics.lightTap()
                         onOpenDetail()
-                    } label: {
-                        aovSkinInformation
-                            .multilineTextAlignment(.leading)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
-                    .disabled(isDisabled)
-
-                    aovActionButtons
-                }
             } else {
                 cleanModRowContent
             }
@@ -3527,16 +3580,16 @@ private struct ModStoreItemRow: View {
                     .lineLimit(1)
             }
             .foregroundStyle(Color.white)
-            .padding(.horizontal, 8.5)
-            .frame(height: 36)
+            .padding(.horizontal, 9)
+            .frame(height: 32)
             .background(palette.primaryButtonGradient)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(Color.white.opacity(0.24), lineWidth: 0.8)
             )
             .shadow(color: accentColor.opacity(0.24), radius: 4, y: 2)
-            .frame(minHeight: 44)
+            .frame(minHeight: 36)
             .contentShape(Rectangle())
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -4290,6 +4343,8 @@ private struct AOVModCartSheet: View {
     let customCartItems: [CustomSkinCartItem]
     let purchasedMods: [ModCatalogItem]
     let customPurchases: [APIService.CustomSkinPurchaseItem]
+    var heroIconLookup: [Int: URL] = [:]
+    var customSkinIconLookup: [Int: URL] = [:]
     let balanceVnd: Int
     var realBalanceVnd: Int = 0
     var bonusBalanceVnd: Int = 0
@@ -4524,7 +4579,13 @@ private struct AOVModCartSheet: View {
                             .padding(.top, 2)
 
                         ForEach(customCartItems) { cItem in
-                            HStack(spacing: 12) {
+                            HStack(spacing: 10) {
+                                sheetItemAvatar(
+                                    iconURL: cItem.skin.resolvedIconURL ?? heroIconLookup[cItem.skin.heroID],
+                                    fallbackTitle: cItem.skin.skinName,
+                                    isProtected: false
+                                )
+
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(cItem.skin.skinName)
                                         .font(.system(size: 14, weight: .bold))
@@ -4596,7 +4657,15 @@ private struct AOVModCartSheet: View {
                         }
 
                         ForEach(cartMods) { item in
-                            HStack(spacing: 12) {
+                            HStack(spacing: 10) {
+                                sheetItemAvatar(
+                                    iconURL: item.resolvedSkinIconURL
+                                        ?? APIService.resolveMediaURL(item.heroIconURL)
+                                        ?? item.heroID.flatMap { heroIconLookup[$0] },
+                                    fallbackTitle: item.name,
+                                    isProtected: item.isProtectedNoExport
+                                )
+
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.name)
                                         .font(.system(size: 14, weight: .bold))
@@ -4635,8 +4704,10 @@ private struct AOVModCartSheet: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 4)
+                .padding(.top, 4)
+                .padding(.bottom, 20)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scrollDismissesKeyboard(.interactively)
 
             VStack(spacing: 10) {
@@ -4745,23 +4816,34 @@ private struct AOVModCartSheet: View {
                                     Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                                         .font(.system(size: 19, weight: .semibold))
                                         .foregroundStyle(checked ? accentColor : TotoroxTheme.textSecondary.opacity(0.45))
-                                        .frame(width: 44, height: 44)
+                                        .frame(width: 34, height: 44)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(TotoroxPressScaleStyle(scale: 0.94))
-                                .padding(.leading, -8)
+                                .padding(.leading, -6)
 
-                                VStack(alignment: .leading, spacing: 2.5) {
+                                sheetItemAvatar(
+                                    iconURL: resolvedAvatarURL(for: entry),
+                                    fallbackTitle: entry.displayName,
+                                    isProtected: entry.isProtectedNoExport
+                                )
+
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text(entry.displayName)
                                         .font(.system(size: 13.5, weight: .bold))
                                         .foregroundStyle(TotoroxTheme.textPrimary)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
 
                                     Text(purchasedSubtitle(for: entry))
                                         .font(.system(size: 11.5, weight: .medium))
                                         .foregroundStyle(TotoroxTheme.textSecondary)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
                                 Spacer(minLength: 4)
 
@@ -4791,8 +4873,10 @@ private struct AOVModCartSheet: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 4)
+                .padding(.top, 4)
+                .padding(.bottom, 20)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scrollDismissesKeyboard(.interactively)
 
             if !selectedPurchasedForMerge.isEmpty {
@@ -4868,6 +4952,64 @@ private struct AOVModCartSheet: View {
                 }
             }
         }
+    }
+
+    private func resolvedAvatarURL(for entry: ModStoreDownloadEntry) -> URL? {
+        switch entry {
+        case .catalog(let item):
+            return item.resolvedSkinIconURL
+                ?? APIService.resolveMediaURL(item.heroIconURL)
+                ?? item.heroID.flatMap { heroIconLookup[$0] }
+        case .custom(let cItem):
+            return customSkinIconLookup[cItem.sourceSkinID] ?? heroIconLookup[cItem.heroID]
+        }
+    }
+
+    private func sheetItemAvatar(iconURL: URL?, fallbackTitle: String, isProtected: Bool) -> some View {
+        let initial = fallbackTitle
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .first
+            .map { String($0).uppercased() } ?? "M"
+
+        return ZStack(alignment: .bottomTrailing) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(accentColor.opacity(0.14))
+                    .frame(width: 44, height: 44)
+
+                if let iconURL {
+                    CachedRemoteImage(url: iconURL) {
+                        Text(initial)
+                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                            .foregroundStyle(accentColor)
+                    }
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                } else {
+                    Text(initial)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundStyle(accentColor)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(Color.white.opacity(isDark ? 0.18 : 0.72), lineWidth: 0.8)
+            )
+
+            if isProtected {
+                Image(systemName: "shield.lefthalf.filled")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(3)
+                    .background(Color.orange, in: Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(TotoroxTheme.cardBackground, lineWidth: 1.2)
+                    )
+                    .offset(x: 3, y: 3)
+            }
+        }
+        .frame(width: 44, height: 44)
     }
 
     private func purchasedSubtitle(for entry: ModStoreDownloadEntry) -> String {

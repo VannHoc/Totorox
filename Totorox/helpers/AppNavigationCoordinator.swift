@@ -55,13 +55,17 @@ final class AppNavigationCoordinator: ObservableObject {
         self.pendingMergeModURLs = modURLs
         self.pendingMergeProtectedURLs = protectedURLs
         self.pendingMergeDeleteSourceAfterCopy = deleteSourceAfterCopy
+        if self.selectedTab != .catalog {
+            self.selectedTab = .catalog
+        }
         self.catalogRoute = .aovMerge
-        self.selectedTab = .catalog
     }
 
     func openMergeWorkspace() {
+        if self.selectedTab != .catalog {
+            self.selectedTab = .catalog
+        }
         self.catalogRoute = .aovMerge
-        self.selectedTab = .catalog
     }
 
     /// Chỉ tự động đánh dấu xóa bản sao tạm trong `InboxImports` cho gói `.toto` vừa được sao chép.
