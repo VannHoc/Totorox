@@ -652,7 +652,6 @@ enum FileManagerService {
                     try fileManager.removeItem(at: sourceURL)
                     return
                 } catch {
-                    try? fileManager.removeItem(at: destinationURL)
                     throw FileManagerOperationError.cannotMove
                 }
             }

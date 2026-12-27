@@ -437,6 +437,7 @@ public enum TotoInstaller {
         let base = URL(fileURLWithPath: basePath)
         let backup = resolvedWork.appendingPathComponent("backup")
         let mustRestoreDirs = Set(journal.replacedExistingDirs ?? [])
+        let unknownOriginalDirState = (journal.replacedExistingDirs == nil)
 
         // Validate all required backup entries BEFORE removing any live targets.
         var replacePlan: [(rel: String, tgt: URL, src: URL, backupExists: Bool)] = []
@@ -444,7 +445,7 @@ public enum TotoInstaller {
             let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
             let src = try TotoValidator.safeJoin(base: backup.appendingPathComponent("replace"), relativePath: rel)
             let backupExists = lexists(src)
-            if mustRestoreDirs.contains(rel) && !backupExists {
+            if (mustRestoreDirs.contains(rel) || (unknownOriginalDirState && lexists(tgt))) && !backupExists {
                 throw TotoError(.badJournal, "missing replace directory backup for '\(rel)'")
             }
             replacePlan.append((rel, tgt, src, backupExists))
@@ -638,11 +639,6 @@ public enum TotoInstaller {
                 try moveFile(src, dst)
             }
 
-            try writeJournal(
-                InstallJournal(state: "committed", destRoot: nil, base: nil, replaceDirs: nil, replacedExistingDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
-                in: resolvedWork
-            )
-
             if let onCommittedBackup {
                 let record = collectBackupRecord(
                     base: base,
@@ -655,6 +651,11 @@ public enum TotoInstaller {
                 )
                 onCommittedBackup(record)
             }
+
+            try writeJournal(
+                InstallJournal(state: "committed", destRoot: nil, base: nil, replaceDirs: nil, replacedExistingDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
+                in: resolvedWork
+            )
         } catch {
             if let j = try? readJournal(in: resolvedWork), j.state == "applying" {
                 _ = try? recover(workDir: resolvedWork, grantAccess: grantAccess)

@@ -437,15 +437,14 @@ final class AppListViewModel: ObservableObject {
     func applyUpdatedCacheIfNeeded() {
         // Không đổ snapshot tạm vào UI — chỉ áp dụng sau khi quét full xong.
         guard AppContainerScanner.shared.hasCompletedFullScan else { return }
-        let canonRoot = "/var/mobile/Containers/Data/Application"
         let updated = ContainerMetadataCache.shared.rebuildApplicationDirectoryListCache()
         if !updated.isEmpty {
-            if updated.count != entries.count || entries.isEmpty {
+            if updated != entries {
                 entries = updated
             }
         } else if !AppContainerScanner.shared.apps.isEmpty {
             let mapped = Self.fileEntries(from: AppContainerScanner.shared.apps)
-            if mapped.count != entries.count || entries.isEmpty {
+            if mapped != entries {
                 entries = mapped
             }
         }
@@ -1692,9 +1691,8 @@ struct FolderExplorerView: View {
         )
 
         let worker = Task.detached(priority: .userInitiated) {
-            let needsLocalScope = SecurityScopedFolderManager.shared.matchingFolder(forPath: baseDir.path) == nil
-            let localScope = needsLocalScope ? baseDir.startAccessingSecurityScopedResource() : false
-            defer { if localScope { baseDir.stopAccessingSecurityScopedResource() } }
+            let accessToken = SecurityScopedFolderManager.shared.beginAsyncAccess(for: baseDir)
+            defer { SecurityScopedFolderManager.shared.endAsyncAccess(accessToken) }
             do {
                 try await FileIOEngine.shared.deleteItem(at: src)
             } catch {
@@ -1731,9 +1729,8 @@ struct FolderExplorerView: View {
         )
 
         let worker = Task.detached(priority: .userInitiated) {
-            let needsLocalScope = SecurityScopedFolderManager.shared.matchingFolder(forPath: baseDir.path) == nil
-            let localScope = needsLocalScope ? baseDir.startAccessingSecurityScopedResource() : false
-            defer { if localScope { baseDir.stopAccessingSecurityScopedResource() } }
+            let accessToken = SecurityScopedFolderManager.shared.beginAsyncAccess(for: baseDir)
+            defer { SecurityScopedFolderManager.shared.endAsyncAccess(accessToken) }
 
             var failures = 0
             for (idx, item) in targets.enumerated() {

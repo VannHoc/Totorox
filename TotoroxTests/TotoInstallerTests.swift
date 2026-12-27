@@ -787,5 +787,24 @@ final class TotoInstallerTests: XCTestCase {
             _ = try TotoInstaller.recover(workDir: wDirMissing, grantAccess: alwaysGrant)
         }
         XCTAssertEqual(try Data(contentsOf: liveReplaceFile), Data("LIVE_REPLACE".utf8))
+
+        // Case 3: legacy journal without replacedExistingDirs must NOT delete existing liveReplaceDir when backup is absent
+        let wLegacyDirMissing = tempDir.appendingPathComponent("work_legacy_dir_missing")
+        try fm.createDirectory(at: wLegacyDirMissing.appendingPathComponent("backup"), withIntermediateDirectories: true)
+        let j3: [String: Any] = [
+            "state": "applying",
+            "destRoot": rootApp.standardizedFileURL.path,
+            "base": baseDocs.standardizedFileURL.path,
+            "replaceDirs": ["Mods/ReplacePack"],
+            "backups": [] as [String],
+            "createdFiles": [] as [String],
+            "createdDirs": [] as [String],
+        ]
+        try JSONSerialization.data(withJSONObject: j3)
+            .write(to: wLegacyDirMissing.appendingPathComponent("install_journal.json"))
+        assertThrowsTotoError(.badJournal) {
+            _ = try TotoInstaller.recover(workDir: wLegacyDirMissing, grantAccess: alwaysGrant)
+        }
+        XCTAssertEqual(try Data(contentsOf: liveReplaceFile), Data("LIVE_REPLACE".utf8))
     }
 }

@@ -1060,4 +1060,91 @@ final class FileIOEngineTests: XCTestCase {
         XCTAssertNil(ContainerStore.readDataDirectly(atPath: capFile.path, maxBytes: 32))
         XCTAssertEqual(ContainerStore.readDataDirectly(atPath: capFile.path, maxBytes: 64)?.count, 64)
     }
+
+    func testCancelledCopyDoesNotTruncateExistingDestination() async throws {
+        let srcDir = tempDirectory.appendingPathComponent("CancelSrc", isDirectory: true)
+        let dstDir = tempDirectory.appendingPathComponent("CancelDst", isDirectory: true)
+        try fileManager.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: dstDir, withIntermediateDirectories: true)
+
+        let srcFile = srcDir.appendingPathComponent("mod.bin")
+        let dstFile = dstDir.appendingPathComponent("mod.bin")
+        let original = Data("STOCK_ORIGINAL_CONTENT".utf8)
+        try Data("NEW_MOD_PAYLOAD".utf8).write(to: srcFile)
+        try original.write(to: dstFile)
+
+        let opTask = Task { () -> Bool in
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                try FileIOEngine.shared.copySingleFile(from: srcFile, to: dstFile)
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                return false
+            }
+        }
+        let cancelled = await opTask.value
+        XCTAssertTrue(cancelled)
+        XCTAssertEqual(try Data(contentsOf: dstFile), original)
+    }
+
+    func testTypeConflictPreservesExistingItemsOnFailureAndCommitsValidReplacement() async throws {
+        let srcDir = tempDirectory.appendingPathComponent("ConflictSrc", isDirectory: true)
+        let dstDir = tempDirectory.appendingPathComponent("ConflictDst", isDirectory: true)
+        let existingFolder = dstDir.appendingPathComponent("Item")
+        let existingChild = existingFolder.appendingPathComponent("keep.txt")
+        try fileManager.createDirectory(at: srcDir, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: existingFolder, withIntermediateDirectories: true)
+        try Data("KEEP_FOLDER_FILE".utf8).write(to: existingChild)
+
+        // Regular file source replacing folder destination cleanly removes displaced folder once staged file commits.
+        let srcFile = srcDir.appendingPathComponent("Item")
+        let newData = Data("FILE_REPLACEMENT".utf8)
+        try newData.write(to: srcFile)
+
+        let result = await engine.applyMappedFiles(
+            [(source: "Item", destination: "Item")],
+            from: srcDir,
+            to: dstDir,
+            conflictResolver: { _, _, kind in
+                XCTAssertEqual(kind, .fileOverwritingFolder)
+                return .replace
+            }
+        )
+        XCTAssertTrue(result.failed.isEmpty)
+        XCTAssertEqual(result.succeeded.count, 1)
+        XCTAssertEqual(try Data(contentsOf: existingFolder), newData)
+
+        // Folder containing a disallowed symlink child overwriting an existing regular file
+        // must fail safely WITHOUT deleting or corrupting the existing regular file.
+        let targetFile = dstDir.appendingPathComponent("ProtectedTarget")
+        let originalFileData = Data("ORIGINAL_TARGET_FILE".utf8)
+        try originalFileData.write(to: targetFile)
+
+        let folderSrc = srcDir.appendingPathComponent("FolderWithSymlink", isDirectory: true)
+        let symlinkTarget = tempDirectory.appendingPathComponent("sym_target.txt")
+        try fileManager.createDirectory(at: folderSrc, withIntermediateDirectories: true)
+        try Data("OK".utf8).write(to: folderSrc.appendingPathComponent("good.txt"))
+        try Data("EXTERNAL".utf8).write(to: symlinkTarget)
+        try fileManager.createSymbolicLink(at: folderSrc.appendingPathComponent("bad_link.txt"), withDestinationURL: symlinkTarget)
+
+        let renamedSrc = srcDir.appendingPathComponent("ProtectedTarget", isDirectory: true)
+        try fileManager.moveItem(at: folderSrc, to: renamedSrc)
+
+        let conflictsSrcRoot = tempDirectory.appendingPathComponent("ConflictsSrcRoot", isDirectory: true)
+        try fileManager.createDirectory(at: conflictsSrcRoot, withIntermediateDirectories: true)
+        try fileManager.moveItem(at: renamedSrc, to: conflictsSrcRoot.appendingPathComponent("ProtectedTarget", isDirectory: true))
+
+        let dirConflictResult = await engine.copyAndMerge(
+            from: conflictsSrcRoot,
+            to: dstDir,
+            conflictResolver: { _, _, kind in
+                XCTAssertEqual(kind, .folderOverwritingFile)
+                return .replace
+            }
+        )
+        XCTAssertFalse(dirConflictResult.failed.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: targetFile), originalFileData)
+    }
 }

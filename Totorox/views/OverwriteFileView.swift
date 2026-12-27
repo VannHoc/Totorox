@@ -1877,6 +1877,7 @@ struct OverwriteFileView: View {
                 isProtected = PatchZipConverter.shared.isZipPasswordProtected(url: url)
             }
             await MainActor.run {
+                guard self.selectedPatchURL == url else { return }
                 self.patchFileSizeText = sizeText
                 self.isPatchPasswordProtected = isProtected
                 self.totoPreview = inspectedToto
@@ -1884,9 +1885,10 @@ struct OverwriteFileView: View {
                 log("overwrite: selected patch \(url.lastPathComponent) (\(sizeText)) isProtected=\(isProtected)")
             }
             if let bid = autoBundleID {
-                let hasTarget = await MainActor.run { self.selectedApp != nil }
-                if !hasTarget, let resolved = await self.scanner.resolveContainer(bundleID: bid) {
+                let isStillSelected = await MainActor.run { self.selectedPatchURL == url && self.selectedApp == nil }
+                if isStillSelected, let resolved = await self.scanner.resolveContainer(bundleID: bid) {
                     await MainActor.run {
+                        guard self.selectedPatchURL == url && self.selectedApp == nil else { return }
                         self.selectApp(resolved)
                     }
                 }
@@ -1919,10 +1921,13 @@ struct OverwriteFileView: View {
                 return
             }
             guard !Task.isCancelled else { return }
-            let hasTarget = await MainActor.run { self.selectedApp != nil }
-            if !hasTarget, let resolved = await self.scanner.resolveContainer(bundleID: bid) {
+            let isStillValid = await MainActor.run {
+                self.selectedPatchURL == url && self.selectedApp == nil
+            }
+            if isStillValid, let resolved = await self.scanner.resolveContainer(bundleID: bid) {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
+                    guard self.selectedPatchURL == url && self.selectedApp == nil else { return }
                     self.selectApp(resolved)
                     log("overwrite: auto-detected app \(bid) after unlocking with password")
                 }
@@ -2126,6 +2131,11 @@ struct OverwriteFileView: View {
                     allReasons.append(versionWarning)
                 }
                 await MainActor.run {
+                    guard self.selectedPatchURL == patchURL,
+                          self.selectedApp?.bundleID == targetApp.bundleID,
+                          !self.isExecuting else {
+                        return
+                    }
                     if !allReasons.isEmpty {
                         self.totoConfirmHasElevatedPolicy = !policyReasons.isEmpty
                         self.totoPendingRiskReasons = allReasons
@@ -2582,7 +2592,8 @@ struct OverwriteFileView: View {
 
             let recordedSession = recorder.finalize(
                 succeededURLs: result.succeeded,
-                failedURLs: result.failed.map(\.url)
+                failedURLs: result.failed.map(\.url),
+                wasCancelled: result.isCancelled
             )
 
             await MainActor.run {

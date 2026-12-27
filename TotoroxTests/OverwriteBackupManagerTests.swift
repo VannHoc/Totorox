@@ -268,6 +268,21 @@ final class OverwriteBackupManagerTests: XCTestCase {
         let finalized = recorder.finalize(succeededURLs: [], failedURLs: [existingFile])
         XCTAssertEqual(finalized?.overwrittenCount, 1)
         XCTAssertTrue(fm.fileExists(atPath: activeDir.appendingPathComponent("files/00000_hero.bytes").path))
+
+        // Cancelled overwrites on attempted existing files also retain their backup snapshot on finalize.
+        let cancelledRecorder = manager.createRecorder(
+            patchName: "Cancelled.zip",
+            bundleID: "",
+            appName: "Game",
+            targetSubfolder: "Documents",
+            destinationRoot: destRoot
+        )
+        cancelledRecorder.recordBeforeWrite(destinationURL: existingFile, existedBefore: true)
+        let cancelledFinalized = cancelledRecorder.finalize(succeededURLs: [], failedURLs: [], wasCancelled: true)
+        XCTAssertEqual(cancelledFinalized?.overwrittenCount, 1)
+        let cancelledDir = backupRoot.appendingPathComponent(cancelledRecorder.sessionID.uuidString, isDirectory: true)
+        XCTAssertTrue(fm.fileExists(atPath: cancelledDir.appendingPathComponent("files/00000_hero.bytes").path))
+        manager.finishRecorder(id: cancelledRecorder.sessionID)
         manager.finishRecorder(id: recorder.sessionID)
     }
 }

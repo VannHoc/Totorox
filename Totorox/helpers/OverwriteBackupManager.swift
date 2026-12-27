@@ -233,7 +233,8 @@ public final class OverwriteSessionRecorder: @unchecked Sendable {
     /// Chỉ dọn bản sao lưu của các tệp bị người dùng bỏ qua.
     public func finalize(
         succeededURLs: [URL],
-        failedURLs: [URL] = []
+        failedURLs: [URL] = [],
+        wasCancelled: Bool = false
     ) -> OverwriteBackupSession? {
         let succeededPaths = Set(succeededURLs.map { $0.standardizedFileURL.path })
         let failedPaths = Set(failedURLs.map { $0.standardizedFileURL.path })
@@ -249,8 +250,8 @@ public final class OverwriteSessionRecorder: @unchecked Sendable {
         for path in snapshotOrder {
             guard let rec = snapshotRecords[path] else { continue }
             let didSucceed = succeededPaths.contains(path)
-            let retainFailedSnapshot = failedPaths.contains(path) && !rec.wasNewFile && rec.backupRelativePath != nil
-            if !didSucceed && !retainFailedSnapshot {
+            let retainInterruptedSnapshot = (failedPaths.contains(path) || wasCancelled) && !rec.wasNewFile && rec.backupRelativePath != nil
+            if !didSucceed && !retainInterruptedSnapshot {
                 if let rel = rec.backupRelativePath {
                     let unusedBackup = sessionDirectory.appendingPathComponent(rel)
                     try? fileManager.removeItem(at: unusedBackup)
@@ -387,16 +388,18 @@ public final class OverwriteBackupManager: ObservableObject {
             var storedRelPath: String? = nil
 
             do {
-                if Darwin.rename(item.backupURL.path, dstBackupURL.path) != 0 {
-                    do {
-                        try fileManager.moveItem(at: item.backupURL, to: dstBackupURL)
-                    } catch {
-                        try fileManager.copyItem(at: item.backupURL, to: dstBackupURL)
-                    }
+                // Copy instead of moving so `workDir/backup` stays intact until
+                // `TotoInstaller` commits `install_journal.json` state = "committed".
+                do {
+                    try FileIOEngine.shared.copySingleFile(from: item.backupURL, to: dstBackupURL, syncAfterWrite: false)
+                } catch {
+                    try fileManager.copyItem(at: item.backupURL, to: dstBackupURL)
                 }
                 storedRelPath = "files/\(backupFileName)"
             } catch {
                 log("overwrite-backup: failed to store .toto snapshot for \(item.relativePath): \(error.localizedDescription)")
+                try? fileManager.removeItem(at: sessionDir)
+                return nil
             }
 
             var origSz = item.originalSize
@@ -506,13 +509,14 @@ public final class OverwriteBackupManager: ObservableObject {
 
     public func saveSession(_ session: OverwriteBackupSession) {
         activeRecorderIDs.remove(session.id.uuidString)
+        let previousSessions = sessions
         sessions.removeAll { $0.id == session.id }
         sessions.insert(session, at: 0)
+        var dirsToRemove: [URL] = []
         if sessions.count > maxRetainedSessions {
             let overflow = sessions.suffix(from: maxRetainedSessions)
             for old in overflow {
-                let oldDir = backupsRoot.appendingPathComponent(old.id.uuidString, isDirectory: true)
-                try? fileManager.removeItem(at: oldDir)
+                dirsToRemove.append(backupsRoot.appendingPathComponent(old.id.uuidString, isDirectory: true))
             }
             sessions.removeLast(sessions.count - maxRetainedSessions)
         }
@@ -520,13 +524,17 @@ public final class OverwriteBackupManager: ObservableObject {
         // (always keeping at least the newly saved session at index 0).
         while sessions.count > 1 && totalStoredBackupBytes > maxTotalBackupBytes {
             if let oldest = sessions.popLast() {
-                let oldDir = backupsRoot.appendingPathComponent(oldest.id.uuidString, isDirectory: true)
-                try? fileManager.removeItem(at: oldDir)
+                dirsToRemove.append(backupsRoot.appendingPathComponent(oldest.id.uuidString, isDirectory: true))
                 log("overwrite-backup: evicted oldest session \(oldest.id.uuidString) to stay under \(maxTotalBackupBytes)B cap")
             }
         }
         if persistSessions() {
+            for oldDir in dirsToRemove {
+                try? fileManager.removeItem(at: oldDir)
+            }
             pruneOrphanedBackupDirectories()
+        } else {
+            sessions = previousSessions
         }
     }
 
