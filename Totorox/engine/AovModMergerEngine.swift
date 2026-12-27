@@ -1521,6 +1521,10 @@ public final class AovModMergerEngine: @unchecked Sendable {
         if modsWithGlobalHud.count >= 2 {
             return true
         }
+        let heroModsWithGlobalHud = modsWithGlobalHud.filter {
+            $0 < summaries.count && !summaries[$0].heroIDs.isEmpty
+        }
+        guard !heroModsWithGlobalHud.isEmpty else { return false }
         let heroModsCount = summaries.filter { !$0.heroIDs.isEmpty }.count
         if heroModsCount >= 2 {
             return true
