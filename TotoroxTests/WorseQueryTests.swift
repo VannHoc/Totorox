@@ -492,9 +492,11 @@ final class WorseQueryTests: XCTestCase {
             return sid << 2
         }
 
-        // Pre-heap stale path string sharing sid=10 (must be superseded by heap non-path entry).
-        let staleUuid = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
-        _ = appendCSString(sid: 10, "/private/var/mobile/Containers/Data/Application/\(staleUuid)")
+        // Pre-heap container path string at sid=10 MUST survive even when the `<string>` heap
+        // reuses the same numeric sid=10 for an unrelated localized string (separate CSStore ID spaces).
+        let preHeapUuid = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+        let preHeapPath = "/private/var/mobile/Containers/Data/Application/\(preHeapUuid)"
+        let sid10Ref = appendCSString(sid: 10, preHeapPath)
 
         // Heap marker "<string>"
         let marker = Array("<string>".utf8)
@@ -506,8 +508,8 @@ final class WorseQueryTests: XCTestCase {
         let path1 = "/private/var/mobile/Containers/Data/Application/\(uuid1)"
         let path2 = "/private/var/mobile/Containers/Data/Application/\(uuid2)"
 
-        // sid=10 in heap becomes unrelated non-path string -> pre-heap path must NOT survive
-        let sid10Ref = appendCSString(sid: 10, "NotAContainerPath")
+        // sid=10 in `<string>` heap is an unrelated localized string -> must NOT wipe pre-heap pathStrings[10]
+        _ = appendCSString(sid: 10, "MIDI hang")
         let bidParentRef = appendCSString(sid: 11, "com.garena.game.kgvn")
         let bidChildRef = appendCSString(sid: 12, "com.garena.game.kgvn.push")
         let bidAlphaRef = appendCSString(sid: 13, "com.alpha.app")
@@ -534,7 +536,7 @@ final class WorseQueryTests: XCTestCase {
         // Two unrelated third-party bundle IDs claiming path2 -> must reject conflicting assignment
         writeBundleRecord(bid: bidAlphaRef, container: path2Ref, display: nameRef)
         writeBundleRecord(bid: bidBetaRef, container: path2Ref, display: nameRef)
-        // Stale pre-heap sid=10 reference -> must not map staleUuid
+        // Pre-heap path at sid=10 must remain mapped despite `<string>` heap reusing sid=10
         writeBundleRecord(bid: bidAlphaRef, container: sid10Ref, display: nameRef)
         // Add >= 20 path refs so `knownFails` triggers `autoLayout(...)` against the corrupted defaults cache.
         for i in 0..<22 {
@@ -573,7 +575,7 @@ final class WorseQueryTests: XCTestCase {
         XCTAssertNotNil(snap)
         XCTAssertEqual(snap?.bundleIDByContainerPath[path1], "com.garena.game.kgvn")
         XCTAssertNil(snap?.bundleIDByContainerPath[path2])
-        XCTAssertNil(snap?.bundleIDByContainerPath["/private/var/mobile/Containers/Data/Application/\(staleUuid)"])
+        XCTAssertEqual(snap?.bundleIDByContainerPath[preHeapPath], "com.alpha.app")
     }
 
     func testLaunchServicesStoreParserAutoLayoutSurvivesOverFivePercentConflicts() {

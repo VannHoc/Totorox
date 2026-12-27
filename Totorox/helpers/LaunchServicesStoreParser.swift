@@ -461,17 +461,7 @@ enum LaunchServicesStoreParser {
                     decodedBytes += string.utf8.count
                 }
                 strings[key] = string
-                if here {
-                    bitSet(&inHeap, id)
-                    let isDataPath = string.contains("/mobile/Containers/Data/")
-                    let isAppPath = string.hasSuffix(".app") || string.hasSuffix(".app/")
-                    if !isDataPath && !bitGet(pathInHeap, id) {
-                        pathStrings.removeValue(forKey: key)
-                    }
-                    if !isAppPath && !bitGet(appPathInHeap, id) {
-                        appPathStrings.removeValue(forKey: key)
-                    }
-                }
+                if here { bitSet(&inHeap, id) }
             }
             offset += 4
         }
