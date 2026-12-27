@@ -195,9 +195,10 @@ final class WorseQueryTests: XCTestCase {
         XCTAssertFalse(ExploitSupportPolicy.isPatchedWorseQueryBuild("24B2091"))
         XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 2, patch: 1, build: "24B2091"))
 
-        // 27.3 beta 1 uses 24C5000..<24C5049 (unpatched worse_query — keep worse_query-only)
+        // 27.3 beta 1 uses 24C5000..<24C5049 (unpatched worse_query — worse_query primary, hotd0g fallback)
         XCTAssertFalse(ExploitSupportPolicy.isPatchedWorseQueryBuild("24C5030a"))
         XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24C5030a"))
+        XCTAssertTrue(ExploitSupportPolicy.supportsHotd0gFallback(major: 27, minor: 3, patch: 0, build: "24C5030a"))
         XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5030a"))
 
         // 27.3 beta 2 – 27.3 RC (any `24C` build outside 5000..<5049):
@@ -208,20 +209,30 @@ final class WorseQueryTests: XCTestCase {
         XCTAssertTrue(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24C5065a"))
         XCTAssertTrue(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24C75"))
         XCTAssertTrue(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24C101"))
+        XCTAssertTrue(ExploitSupportPolicy.supportsHotd0gFallback(major: 27, minor: 3, patch: 0, build: "24C101"))
         XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5049d"))
         XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5065a"))
         XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C75"))
         XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C101"))
 
-        // 26.0–27.2 must stay worse_query-only; 27.3.1 / 24D+ remain unsupported
+        // 26.0–27.2 keep worse_query as primary and allow hotd0g as fallback; 27.3.1 / 24D+ remain unsupported
         XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 26, minor: 5, patch: 0, build: "23F1"))
+        XCTAssertTrue(ExploitSupportPolicy.supportsHotd0gFallback(major: 26, minor: 5, patch: 0, build: "23F1"))
+        XCTAssertTrue(ExploitSupportPolicy.supportsHotd0gFallback(major: 27, minor: 0, patch: 0, build: "24A5390f"))
         XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 2, patch: 1, build: "24C101"))
         XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 1, build: "24C5055a"))
+        XCTAssertFalse(ExploitSupportPolicy.supportsHotd0gFallback(major: 27, minor: 3, patch: 1, build: "24C5055a"))
         XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 3, patch: 0, build: "24D100"))
+        XCTAssertFalse(ExploitSupportPolicy.supportsHotd0gFallback(major: 27, minor: 3, patch: 0, build: "24D100"))
         XCTAssertFalse(ExploitSupportPolicy.supportsHotd0g(major: 27, minor: 4, patch: 0, build: "24D100"))
+        XCTAssertFalse(ExploitSupportPolicy.supportsHotd0gFallback(major: 27, minor: 4, patch: 0, build: "24D100"))
         XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 2, patch: 1, build: "24C101"))
         XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 1, build: "24C5055a"))
         XCTAssertFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24D100"))
+
+        // iOS 27.0 beta builds do not have offsets in kexploit/offsets.m (17.0–26.0.1 only)
+        XCTAssertFalse(ExploitSupportPolicy.supportsKernelExploit(major: 27, minor: 0, patch: 0, build: "24A5390f"))
+        XCTAssertTrue(ExploitSupportPolicy.isSupported(major: 27, minor: 0, patch: 0, build: "24A5390f"))
 
         // 24D+ and 25A+ are patched
         XCTAssertTrue(ExploitSupportPolicy.isPatchedWorseQueryBuild("24D100"))

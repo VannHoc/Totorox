@@ -649,8 +649,7 @@ enum LaunchServicesStoreParser {
         results.sort { $0.map.count > $1.map.count }
 
         var containers = results[0].map
-        var used: [Candidate] = [results[0]]
-        for candidate in results.dropFirst() where used.count < 2 {
+        for candidate in results.dropFirst() {
             guard candidate.size != results[0].size else { continue }
             var added = 0
             var conflicts = 0
@@ -661,9 +660,8 @@ enum LaunchServicesStoreParser {
                     added += 1
                 }
             }
-            if conflicts * 20 > candidate.map.count || added < minVotes { continue }
+            if conflicts * 20 > candidate.map.count || added == 0 { continue }
             for (path, bid) in candidate.map where containers[path] == nil { containers[path] = bid }
-            used.append(candidate)
         }
         guard containers.count * 2 >= pathCount else { return nil }
 

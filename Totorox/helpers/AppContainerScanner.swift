@@ -395,7 +395,7 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
                 let current = ContainerStore.launchServicesStoreIdentifiers()
                 if !current.isEmpty {
                     let savedSet = Set(snapshot.bundleIDs)
-                    let currentSet = Set(current)
+                    let currentSet = Set(ContainerMetadataCache.shared.rawLaunchServicesIDs ?? current)
                     if savedSet != currentSet {
                         log("browser: installed app set changed (csstore) \(savedSet.count) -> \(currentSet.count), rescanning")
                         AppScanCache.invalidate()
@@ -799,11 +799,15 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             return restored
         }
         if forceRefresh {
+            cacheByBundleID.removeAll()
+            cacheByUDID.removeAll()
+            hasCompletedFastPass = false
             // Retry the containers a previous pass could not name, so a
             // transient token failure does not hide an app for the session.
             ContainerMetadataCache.shared.retryUnresolvedContainers()
             // Xóa cache csstore trong RAM để refresh thủ công luôn đọc lại app mới cài.
             ContainerMetadataCache.shared.cachedLaunchServicesIDs = nil
+            ContainerMetadataCache.shared.rawLaunchServicesIDs = nil
             ContainerMetadataCache.shared.cachedLSStore = nil
             // Bỏ checkpoint + slot scan của lần trước (port WQFiles enumerate_invalidate).
             ContainerScanCoordinator.invalidate()
@@ -925,6 +929,7 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
                 || KernelExploit.hasSandboxAccess()
                 || canOpenRootDirectly
                 || Hotd0g.isActiveRoute
+                || Hotd0g.isFallbackSupported
                 // worse_query grants traversal of the app-data root when an App Group
                 // is available, keeping raw UUID containers reachable on iOS 26+.
                 || (WorseQuery.grantGroup != nil)
@@ -1085,8 +1090,11 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
                 return UUID(uuidString: uuid) != nil ? uuid : nil
             }
             self.cacheLock.unlock()
+            let lsSnapshotIDs = ContainerMetadataCache.shared.rawLaunchServicesIDs
+                ?? ContainerMetadataCache.shared.cachedLaunchServicesIDs
+                ?? []
             AppScanCache.store(finalSorted,
-                               bundleIDs: ContainerMetadataCache.shared.cachedLaunchServicesIDs ?? [],
+                               bundleIDs: lsSnapshotIDs,
                                containerUUIDs: mcmUUIDs)
 
             await MainActor.run {

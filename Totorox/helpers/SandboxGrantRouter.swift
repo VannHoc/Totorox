@@ -5,17 +5,12 @@ import Darwin
 ///
 /// Architecture notes for maintainers / AI agents:
 /// - Legacy `bad_query` has been completely removed from Totorox. Do NOT re-introduce it.
-/// - There is NO fallback grant backend on iOS 26.0–27.3 beta 1: if
-///   `WorseQuery.grantGroup == nil` (missing App Group entitlement/profile,
-///   or missing API), `grant()` returns `-1` immediately.
 /// - iOS 15–18 (`majorVersion < 26`) and iOS 27.3 beta 2 – 27.3 RC (where Apple
 ///   patched `worse_query`, train `24C` outside `5000..<5049`) use the vendored
-///   `hotd0g` sandbox escape (`Hotd0g.swift`, `exploit/hotd0g/`) for
-///   `/private/var/mobile/Containers`, `/private/var/mobile/Media` and
-///   `/private/var/mobile/Library`. hotd0g never runs on iOS 26.0–27.3 beta 1.
-/// - iOS 26.0–27.3 beta 1 use `worse_query` exclusively, confirmed via a real
-///   `open(2)` probe (`verifyAccess`) before any handle is cached in
-///   `ContainerStore.activeGrantHandles`.
+///   `hotd0g` sandbox escape (`Hotd0g.swift`, `exploit/hotd0g/`) as primary backend.
+/// - iOS 26.0–27.3 beta 1 try `worse_query` first (confirmed via a real
+///   `open(2)` probe before any handle is cached in `ContainerStore.activeGrantHandles`),
+///   and silently fall back to `hotd0g` if `worse_query` fails or has no App Group.
 enum SandboxGrantRouter {
 
     private static let stateLock = NSLock()
@@ -23,6 +18,7 @@ enum SandboxGrantRouter {
     private static var hasVerifiedGrantThisSession: Bool = false
     private static var consecutiveNoTokenFailures: Int = 0
     private static var noTokenExhaustedForSession: Bool = false
+    private static var hotd0gIssuedHandles: Set<Int64> = []
 
     private struct NegativeEntry {
         let code: Int64
@@ -62,6 +58,7 @@ enum SandboxGrantRouter {
         consecutiveNoTokenFailures = 0
         noTokenExhaustedForSession = false
         stateLock.unlock()
+        Hotd0g.resetFallbackState()
     }
 
     // MARK: - Negative cache
@@ -146,14 +143,9 @@ enum SandboxGrantRouter {
                                   didRepairCache: Bool) -> Int64 {
         guard path.count > 1, path.hasPrefix("/") else { return -1 }
 
-        // iOS 15–18 and iOS 27.3 beta 2 – 27.3 RC: hotd0g sandbox escape backend (see Hotd0g.swift).
-        // iOS 26.0 – 27.3 beta 1: worse_query only — never fall back to hotd0g there.
+        // iOS 15–18 and iOS 27.3 beta 2 – 27.3 RC: hotd0g is primary.
         if Hotd0g.isActiveRoute {
             return grantViaHotd0g(path: path, requireWrite: requireWrite)
-        }
-
-        if isNoTokenExhaustedForSession {
-            return Int64(WQ_ERR_NO_TOKEN)
         }
 
         let exists = targetExists(path)
@@ -176,7 +168,22 @@ enum SandboxGrantRouter {
             grantPath = ancestor
         }
 
-        guard let group = WorseQuery.grantGroup else { return -1 }
+        if isNoTokenExhaustedForSession {
+            if let fallback = tryHotd0gFallback(path: grantPath, requireWrite: requireWrite) {
+                return fallback
+            }
+            let code = Int64(WQ_ERR_NO_TOKEN)
+            rememberFailure(code, path: path, requireWrite: requireWrite)
+            return code
+        }
+
+        guard let group = WorseQuery.grantGroup else {
+            if let fallback = tryHotd0gFallback(path: grantPath, requireWrite: requireWrite) {
+                return fallback
+            }
+            rememberFailure(-1, path: path, requireWrite: requireWrite)
+            return -1
+        }
 
         let result: Int64
         switch attemptWorseQuery(path: grantPath,
@@ -214,6 +221,11 @@ enum SandboxGrantRouter {
                              didRepairCache: didRepairCache)
         }
 
+        // Fall back to hotd0g once all worse_query repair/rotation retries fail.
+        if let fallback = tryHotd0gFallback(path: grantPath, requireWrite: requireWrite) {
+            return fallback
+        }
+
         if countAgainstSession, result == Int64(WQ_ERR_NO_TOKEN) {
             let groupBudget = max(WorseQuery.usableGroups().count, 3)
             var becameExhausted = false
@@ -235,38 +247,59 @@ enum SandboxGrantRouter {
         return result
     }
 
+    private static func tryHotd0gFallback(path: String, requireWrite: Bool) -> Int64? {
+        guard Hotd0g.isFallbackSupported else { return nil }
+        let handle = grantViaHotd0g(path: path, requireWrite: requireWrite, rememberOnFailure: false)
+        return handle >= 0 ? handle : nil
+    }
+
     static func release(_ handle: Int64) {
         // hotd0g extensions are consumed for the process lifetime and are not
-        // tracked by worse_query (including on iOS 27.3 beta 2 – 27.3 RC).
-        guard !Hotd0g.isActiveRoute,
+        // tracked by worse_query (whether used as primary or fallback).
+        stateLock.lock()
+        let isHotd0gHandle = hotd0gIssuedHandles.contains(handle)
+        stateLock.unlock()
+        guard !isHotd0gHandle,
+              !Hotd0g.isActiveRoute,
               ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26 else { return }
         WorseQuery.release(handle)
     }
 
-    // MARK: - hotd0g backend (iOS 15–18 & iOS 27.3 beta 2–27.3 RC)
+    // MARK: - hotd0g backend (primary on iOS 15–18 & 27.3b2–RC; fallback on 26–27.3b1)
 
-    private static func grantViaHotd0g(path: String, requireWrite: Bool) -> Int64 {
-        guard Hotd0g.isActiveRoute else { return -1 }
+    private static func grantViaHotd0g(path: String,
+                                       requireWrite: Bool,
+                                       rememberOnFailure: Bool = true) -> Int64 {
+        guard Hotd0g.isActiveRoute || Hotd0g.isFallbackSupported else { return -1 }
         if verifyAccess(path: path, requireWrite: requireWrite) == 0 {
             return 1
         }
-        if let cached = cachedFailure(path: path, requireWrite: requireWrite) { return cached }
+        if rememberOnFailure, let cached = cachedFailure(path: path, requireWrite: requireWrite) { return cached }
 
         let result = Hotd0g.grant(path: path, requireWrite: requireWrite)
         guard result.granted else {
             log("grant: hotd0g failed path=\(path) requireWrite=\(requireWrite) detail=\(result.detail)")
-            rememberFailure(-1, path: path, requireWrite: requireWrite)
+            if rememberOnFailure {
+                rememberFailure(-1, path: path, requireWrite: requireWrite)
+            }
             return -1
         }
 
         let check = verifyAccess(path: path, requireWrite: requireWrite)
         guard check == 0 else {
             log("grant: hotd0g route=\(result.route) did not cover path=\(path) errno=\(-check)")
-            rememberFailure(check, path: path, requireWrite: requireWrite)
+            if rememberOnFailure {
+                rememberFailure(check, path: path, requireWrite: requireWrite)
+            }
             return -1
         }
-        record(backend: "hotd0g-" + result.route, handle: result.handle)
-        return result.handle
+        let handle = result.handle >= 0 ? result.handle : 1
+        stateLock.lock()
+        hotd0gIssuedHandles.insert(handle)
+        stateLock.unlock()
+        let backendLabel = Hotd0g.isActiveRoute ? "hotd0g-" + result.route : "hotd0g-fallback-" + result.route
+        record(backend: backendLabel, handle: handle)
+        return handle
     }
 
     // MARK: - Internals

@@ -24,8 +24,8 @@ enum ExploitSupportPolicy {
     }
 
     /// Returns true for iOS versions that support the direct kernel path:
-    /// iOS 17.0–17.7, 18.0–18.7.1, 26.0–26.0.1, and iOS 27.0 beta builds
-    /// (public beta 1-2, dev beta 1-4).
+    /// iOS 17.0–17.7, 18.0–18.7.1, and 26.0–26.0.1 (`kexploit/offsets.m`
+    /// only carries offsets up to 26.0.1; iOS 27 uses worse_query / hotd0g).
     static func supportsKernelExploit(major: Int, minor: Int, patch: Int, build: String = "") -> Bool {
         guard minor >= 0, patch >= 0 else { return false }
 
@@ -42,18 +42,12 @@ enum ExploitSupportPolicy {
             return minor == 0 && patch <= 1
         }
 
-        if major == 27 {
-            // Only specific beta builds support kernel exploit:
-            // iOS 27.0 public beta 1-2, dev beta 1-4
-            return iOS27BetaNumber(for: build) != nil
-        }
-
         return false
     }
 
     /// Returns true for all supported iOS versions (MHA-C2 on iOS 16 via TrollStore,
-    /// direct kernel path on 17/18.0–18.7.1/26.0–26.0.1/27.0b1–4, hotd0g sandbox escape on
-    /// 18.x and 27.3 beta 2–27.3 RC, worse_query on 26.0.2–27.3 beta 1).
+    /// direct kernel path on 17/18.0–18.7.1/26.0–26.0.1, hotd0g sandbox escape on
+    /// 18.x and 27.3 beta 2–27.3 RC, worse_query with hotd0g fallback on 26.0.2–27.3 beta 1).
     static func isSupported(major: Int, minor: Int, patch: Int, build: String) -> Bool {
         guard minor >= 0, patch >= 0 else { return false }
 
@@ -162,6 +156,25 @@ enum ExploitSupportPolicy {
         }
         if major == 27 && minor == 3 && patch == 0 {
             return build.hasPrefix("24C") && isPatchedWorseQueryBuild(build)
+        }
+        return false
+    }
+
+    /// True when `hotd0g` may act as a fallback if `worse_query` fails
+    /// (or as primary via `supportsHotd0g`): covers iOS 15.0–27.3 RC,
+    /// excluding iOS 27.3.1+ and 24D+ builds.
+    static func supportsHotd0gFallback(major: Int, minor: Int, patch: Int, build: String = "") -> Bool {
+        guard minor >= 0, patch >= 0 else { return false }
+        if major >= 15 && major <= 26 {
+            return true
+        }
+        if major == 27 {
+            if !build.isEmpty,
+               isPatchedWorseQueryBuild(build),
+               !(minor == 3 && patch == 0 && build.hasPrefix("24C")) {
+                return false
+            }
+            return minor <= 2 || (minor == 3 && patch == 0)
         }
         return false
     }

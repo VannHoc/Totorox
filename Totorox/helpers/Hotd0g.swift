@@ -4,26 +4,27 @@ import Darwin
 /// Swift wrapper for the vendored `hotd0g` sandbox escape (GPL-3.0, see
 /// `exploit/hotd0g/`, upstream https://github.com/lostfnm/hotd0g).
 ///
-/// Totorox uses hotd0g as its sandbox-grant backend on iOS 15–18 (`majorVersion < 26`)
-/// and as the replacement backend on iOS 27.3 beta 2 – 27.3 RC (where Apple patched
-/// `worse_query`): it resolves a forged bookmark through `siriactionsd`
+/// Totorox uses hotd0g as its primary sandbox-grant backend on iOS 15–18
+/// (`majorVersion < 26`) and iOS 27.3 beta 2 – 27.3 RC (where Apple patched
+/// `worse_query`), and as a silent fallback on iOS 26.0 – 27.3 beta 1 whenever
+/// `worse_query` fails (`-6 WQ_ERR_NO_TOKEN`, missing App Group, etc.):
+/// it resolves a forged bookmark through `siriactionsd`
 /// (`com.apple.siri.VoiceShortcuts.xpc`) and consumes the returned sandbox
 /// extension process-wide. That unlocks `/private/var/mobile/Containers`,
 /// `/private/var/mobile/Media` and `/private/var/mobile/Library` read/write
 /// without the kernel exploit.
-///
-/// Scope rule: iOS 26.0 – 27.3 beta 1 keeps `worse_query` only (see `SandboxGrantRouter`).
-/// hotd0g never runs on iOS 26.0 – 27.3 beta 1 from this app.
 enum Hotd0g {
 
     /// Upstream supports iOS 15.0 – 27.3 (RC).
     static let minimumMajorVersion = 15
     static let maximumMajorVersion = 27
+    private static let connectRetryCooldown: TimeInterval = 60
 
     private static let queue = DispatchQueue(label: "com.vannhoc.totorox.hotd0g")
     private static let stateLock = NSLock()
     private static var configured = false
     private static var connectionOK = false
+    private static var lastConnectFailureAt: Date?
     private static var grantedReadRoots: Set<String> = []
     private static var grantedWriteRoots: Set<String> = []
     /// Synthetic handle used for grants that consume the extension internally
@@ -82,12 +83,34 @@ enum Hotd0g {
         #endif
     }
 
+    /// True whenever `hotd0g` is allowed as a fallback when `worse_query` fails
+    /// (covers iOS 15.0–27.3 RC, excluding 27.3.1+ and 24D+).
+    static var isFallbackSupported: Bool {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return ExploitSupportPolicy.supportsHotd0gFallback(
+            major: v.majorVersion,
+            minor: v.minorVersion,
+            patch: v.patchVersion,
+            build: AppInfo.osBuild
+        )
+        #endif
+    }
+
+    static func resetFallbackState() {
+        stateLock.lock()
+        lastConnectFailureAt = nil
+        stateLock.unlock()
+    }
+
     /// Connects to `com.apple.siri.VoiceShortcuts.xpc` (cached for the process).
     static func connect() -> Bool {
         #if targetEnvironment(simulator)
         return false
         #else
-        return queue.sync { connectLocked() }
+        return queue.sync { connectLocked(respectCooldown: false) }
         #endif
     }
 
@@ -156,9 +179,9 @@ enum Hotd0g {
                                detail: covered ? "covered by a previous hotd0g grant" : "already accessible")
         }
 
-        if !connectionOK, !connectLocked() {
+        if !connectionOK, !connectLocked(respectCooldown: true) {
             return GrantResult(granted: false, route: "none", handle: -1,
-                               detail: "siriactionsd connect failed")
+                               detail: "siriactionsd connect unavailable")
         }
 
         var details: [String] = []
@@ -255,10 +278,21 @@ enum Hotd0g {
                            detail: failures.joined(separator: "; "))
     }
 
-    private static func connectLocked() -> Bool {
+    private static func connectLocked(respectCooldown: Bool) -> Bool {
         configureLocked()
+        if respectCooldown {
+            stateLock.lock()
+            let inCooldown = lastConnectFailureAt.map { Date().timeIntervalSince($0) < connectRetryCooldown } ?? false
+            stateLock.unlock()
+            if inCooldown {
+                return false
+            }
+        }
         let response = dict(hd_connect())
         connectionOK = flag(response, "ok")
+        stateLock.lock()
+        lastConnectFailureAt = connectionOK ? nil : Date()
+        stateLock.unlock()
         let errText = text(response, "error")
         let errSuffix = errText.isEmpty ? "" : " err=\(errText)"
         log("hotd0g: connect ok=\(connectionOK) control=\(text(response, "control"))\(errSuffix)")

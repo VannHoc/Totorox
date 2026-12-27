@@ -814,6 +814,7 @@ enum ContainerStore {
         }
 
         if !identifiers.isEmpty {
+            ContainerMetadataCache.shared.rawLaunchServicesIDs = identifiers
             ContainerMetadataCache.shared.cachedLaunchServicesIDs = identifiers
         }
         if !lsPaths.isEmpty || !lsNames.isEmpty || !lsGroups.isEmpty {
