@@ -684,8 +684,9 @@ public final class AovModMergerEngine: @unchecked Sendable {
             let isDatabinWithRPack = hasRPackRedirectFile
                 && normalizedKey.contains("/databin/")
                 && normalizedKey.hasSuffix(".bytes")
+            let isEvoProfile = Self.isEvoProfilePath(normalizedKey)
 
-            if isBuildMetadata || isLanguageMap || isCorePkg || isSingleSmallActionPkg || isThanosConfig || isPkgWithThanos || isSingleSmallDatabin || isRPackRedirectBundle || isDatabinWithRPack {
+            if isBuildMetadata || isLanguageMap || isCorePkg || isSingleSmallActionPkg || isThanosConfig || isPkgWithThanos || isSingleSmallDatabin || isRPackRedirectBundle || isDatabinWithRPack || isEvoProfile {
                 if distinctMods.count >= 2 && uniqueVariants.count >= 2 {
                     detectedConflicts += 1
                 } else if isThanosConfig || isCorePkg || isRPackRedirectBundle {
@@ -706,6 +707,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
         var configBundleEntries: [(path: String, data: Data)] = []
         var blobAliases: [[String: Any]] = []
         var firstBlobSourceBySignature: [String: (modIndex: Int, path: String)] = [:]
+        var uploadedRelKeysByMod: [Int: Set<String>] = [:]
         if !collidingRefs.isEmpty {
             let totalConfigRefs = collidingRefs.count
             let totalConfigBytes = collidingRefs.reduce(Int64(0)) { $0 + Int64($1.header.uncompressedSize) }
@@ -721,6 +723,8 @@ public final class AovModMergerEngine: @unchecked Sendable {
                     from: sourceVer,
                     to: targetVersion
                 )
+                let uploadedRelKey = Self.stripResourcesVersionPrefix(normalizedForServer).lowercased()
+                uploadedRelKeysByMod[ref.modIndex, default: []].insert(uploadedRelKey)
                 let signature = "\(ref.header.crc32):\(ref.header.uncompressedSize)"
                 if ref.header.uncompressedSize > 0, let existing = firstBlobSourceBySignature[signature] {
                     if !(existing.modIndex == ref.modIndex && existing.path == normalizedForServer) {
@@ -768,7 +772,33 @@ public final class AovModMergerEngine: @unchecked Sendable {
         let configBundleURL = workDir.appendingPathComponent("config_bundle.zip")
         try configBundleData.write(to: configBundleURL, options: .atomic)
 
-        let modPayloads: [[String: Any]] = summaries.map { s in
+        // Với các mod có Databin/__totorox_evo_profile.json, gửi kèm SHA-256 của các tệp nhẹ
+        // thuộc phạm vi inventory EVO nhưng không upload trong config_bundle.zip để server
+        // xác thực đủ 100% inventory mà không phải upload lại các tệp không xung đột.
+        var modsWithEvoProfile: Set<Int> = []
+        for (normalizedKey, refs) in pathGroups where Self.isEvoProfilePath(normalizedKey) {
+            for ref in refs {
+                modsWithEvoProfile.insert(ref.modIndex)
+            }
+        }
+        var evoInventoryHashesByMod: [Int: [String: String]] = [:]
+        if !modsWithEvoProfile.isEmpty {
+            for refs in pathGroups.values {
+                for ref in refs where modsWithEvoProfile.contains(ref.modIndex) {
+                    let relPath = Self.stripResourcesVersionPrefix(ref.remappedPath)
+                    guard Self.isEvoProfileInventoryPath(relPath) else { continue }
+                    let relKey = relPath.lowercased()
+                    if uploadedRelKeysByMod[ref.modIndex]?.contains(relKey) == true { continue }
+                    let fileData = try PatchZipConverter.shared.extractZipEntry(
+                        header: ref.header,
+                        from: effectiveInputURLs[ref.modIndex]
+                    )
+                    evoInventoryHashesByMod[ref.modIndex, default: [:]][relPath] = Self.sha256Hex(fileData)
+                }
+            }
+        }
+
+        let modPayloads: [[String: Any]] = summaries.enumerated().map { idx, s in
             var dict: [String: Any] = [
                 "name": s.fileName,
                 "heroIDs": s.heroIDs,
@@ -776,6 +806,9 @@ public final class AovModMergerEngine: @unchecked Sendable {
             ]
             if let explicitVersion = s.resourceVersion, !explicitVersion.isEmpty {
                 dict["explicitVersion"] = explicitVersion
+            }
+            if let extraHashes = evoInventoryHashesByMod[idx], !extraHashes.isEmpty {
+                dict["evo_inventory_hashes"] = extraHashes
             }
             return dict
         }
@@ -1056,6 +1089,33 @@ public final class AovModMergerEngine: @unchecked Sendable {
                     continue
                 }
                 winningLocalEntries.append((normalizedKey: normalizedKey, winner: winner))
+            }
+
+            // Nếu gói đầu ra có Databin/__totorox_evo_profile.json từ server và có thêm tệp nhẹ local
+            // thuộc phạm vi inventory EVO, hợp nhất SHA-256 của các tệp local đó vào manifest để gói
+            // thành phẩm khớp 100% inventory khi gộp tiếp hoặc chạy Auto-Updater.
+            if let evoProfileServerKey = serverMergedEntries.keys.first(where: { Self.isEvoProfilePath($0) }),
+               let evoProfileData = serverMergedEntries[evoProfileServerKey] {
+                var localEvoHashes: [String: String] = [:]
+                for item in winningLocalEntries {
+                    let relPath = Self.stripResourcesVersionPrefix(item.winner.remappedPath)
+                    guard Self.isEvoProfileInventoryPath(relPath) else { continue }
+                    let rawLocal = try PatchZipConverter.shared.extractZipEntry(
+                        header: item.winner.header,
+                        from: effectiveInputURLs[item.winner.modIndex]
+                    )
+                    let finalLocalBytes = item.normalizedKey.hasSuffix(".pkg.bytes")
+                        ? Self.ensurePkgArchiveStored(rawLocal)
+                        : rawLocal
+                    localEvoHashes[relPath] = Self.sha256Hex(finalLocalBytes)
+                }
+                if !localEvoHashes.isEmpty,
+                   let updatedProfile = Self.mergeLocalHashesIntoEvoProfile(
+                       profileData: evoProfileData,
+                       extraHashes: localEvoHashes
+                   ) {
+                    serverMergedEntries[evoProfileServerKey] = updatedProfile
+                }
             }
 
             let sortedServerKeys = serverMergedEntries.keys.sorted()
@@ -1554,6 +1614,80 @@ public final class AovModMergerEngine: @unchecked Sendable {
             || unified.hasPrefix("totorox_mod/totorox_mod_")
             || unified.contains("/vannhoc_mod/vannhoc_mod_")
             || unified.hasPrefix("vannhoc_mod/vannhoc_mod_")
+    }
+
+    public static func isEvoProfilePath(_ path: String) -> Bool {
+        let unified = path.replacingOccurrences(of: "\\", with: "/").lowercased()
+        return unified == "databin/__totorox_evo_profile.json"
+            || unified.hasSuffix("/databin/__totorox_evo_profile.json")
+    }
+
+    public static func stripResourcesVersionPrefix(_ path: String) -> String {
+        let unified = path.replacingOccurrences(of: "\\", with: "/")
+        let parts = unified.split(separator: "/", omittingEmptySubsequences: false)
+        if parts.count >= 3,
+           parts[0].caseInsensitiveCompare("Resources") == .orderedSame {
+            return parts.dropFirst(2).joined(separator: "/")
+        }
+        return unified
+    }
+
+    public static func isEvoProfileInventoryPath(_ relativePath: String) -> Bool {
+        let normalized = stripResourcesVersionPrefix(relativePath)
+        let parts = normalized.split(separator: "/", omittingEmptySubsequences: false)
+        if normalized.isEmpty || normalized.hasPrefix("/") || normalized.contains(":")
+            || parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) {
+            return false
+        }
+        let key = normalized.lowercased()
+        let heavy = key.hasSuffix(".bnk")
+            || (key.hasSuffix(".assetbundle")
+                && !key.hasSuffix("resourcepackerinfosetall.assetbundle")
+                && !key.hasSuffix("resourceverificationinfosetall.assetbundle")
+                && !key.contains("loadingnotice")
+                && !key.contains("allshared")
+                && !isRPackRedirectPath("/" + key))
+        let clientOnly = key.hasPrefix("languages/") && !key.hasSuffix("languagemap.txt")
+        return key != "databin/__totorox_evo_profile.json"
+            && !heavy
+            && !clientOnly
+            && key != "__totorox_old_mod_bundles.json"
+    }
+
+    public static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func mergeLocalHashesIntoEvoProfile(
+        profileData: Data,
+        extraHashes: [String: String]
+    ) -> Data? {
+        guard !extraHashes.isEmpty,
+              let root = try? JSONSerialization.jsonObject(with: profileData) as? [String: Any],
+              let schema = root["schema"] as? String,
+              schema == "totorox.evo-profile/1",
+              let items = root["items"] as? [[String: Any]],
+              var files = root["files"] as? [String: String] else {
+            return nil
+        }
+        var existingLower = Set(files.keys.map { $0.lowercased() })
+        for (path, digest) in extraHashes {
+            let relPath = stripResourcesVersionPrefix(path)
+            guard isEvoProfileInventoryPath(relPath) else { continue }
+            let lower = relPath.lowercased()
+            if existingLower.contains(lower) { continue }
+            existingLower.insert(lower)
+            files[relPath] = digest.lowercased()
+        }
+        let updated: [String: Any] = [
+            "schema": schema,
+            "items": items,
+            "files": files,
+        ]
+        return try? JSONSerialization.data(
+            withJSONObject: updated,
+            options: [.sortedKeys, .withoutEscapingSlashes]
+        )
     }
 
     /// Apply before both server selection and the final local streaming copy.
