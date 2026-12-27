@@ -281,6 +281,12 @@ enum ContainerStore {
         uuidMapLock.unlock()
     }
 
+    static func clearUUIDMap() {
+        uuidMapLock.lock()
+        _uuidMap = nil
+        uuidMapLock.unlock()
+    }
+
     static func isValidAppBundleID(_ bundleID: String?, uuid: String? = nil) -> Bool {
         guard let raw = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines),
               !raw.isEmpty,
@@ -386,12 +392,13 @@ enum ContainerStore {
 
     static func resolveAppContainerPathByMetadataScan(bundleID: String) -> String? {
         // iOS < 26: kernel R/W or hotd0g is enough.
-        // iOS 26+: kernel exploit, worse_query, or hotd0g (27.3 beta 2–27.3 RC)
+        // iOS 26+: kernel exploit, worse_query, or hotd0g (primary on 27.3b2+ or fallback on 26–27.3b1)
         // can make the raw UUID containers readable.
         if KernelExploit.requiresSandboxEscape,
            !KernelExploit.hasSandboxAccess(),
            (WorseQuery.grantGroup == nil),
-           !Hotd0g.isActiveRoute {
+           !Hotd0g.isActiveRoute,
+           !Hotd0g.isFallbackSupported {
             log("patch: metadata scan skipped — sandbox access not active")
             return nil
         }
@@ -714,6 +721,7 @@ enum ContainerStore {
         var lsBundlePaths: [String: String] = [:]
         var lsGroups: [String: String] = [:]
         var lsLayouts: [String] = []
+        var kgvnMissingDiag: [String] = []
         let maximumCandidateCount = 65_536
 
         func inspectCachePaths(_ candidatePaths: [String]) {
@@ -777,6 +785,11 @@ enum ContainerStore {
                     }
                     log("browser: LaunchServices store \(name) bytes=\(data.count) candidates=\(identifiers.count) " +
                         "layout=\(snapshot?.layout ?? "unknown") mapped=\(snapshot?.bundleIDByContainerPath.count ?? 0)")
+                    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26,
+                       kgvnMissingDiag.isEmpty,
+                       snapshot?.pathByBundleID["com.garena.game.kgvn"] == nil {
+                        kgvnMissingDiag = LaunchServicesStoreParser.diagnosticLines(for: "com.garena.game.kgvn", in: data)
+                    }
                 }
             }
         }
@@ -841,6 +854,11 @@ enum ContainerStore {
             let display = lsNames[bid] ?? lsBundleNames[bid] ?? "-"
             let path = lsPaths.first { $0.value == bid }?.key ?? "-"
             log("browser: name probe \(bid) display=\(display) path=\(path)")
+        }
+        if lsPaths.first(where: { $0.value == "com.garena.game.kgvn" }) == nil {
+            for diagLine in kgvnMissingDiag {
+                log(diagLine)
+            }
         }
         log("browser: LaunchServices store total candidates=\(identifiers.count)")
         return identifiers

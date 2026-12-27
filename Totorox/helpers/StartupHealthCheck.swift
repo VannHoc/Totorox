@@ -93,26 +93,32 @@ enum StartupHealthCheck {
             : (kernelApplicable ? "kernel exploit / MHA-C2" : "MHA-C2")
         var checks: [HealthCheck] = []
 
-        // 1. App Group — chỉ đánh giá khi backend là worse_query.
+        // 1. App Group — chỉ đánh giá bắt buộc khi worse_query dùng mà không có hotd0g fallback.
+        let canFallbackHotd0g = Hotd0g.isFallbackSupported
         let groupState: HealthState = !worseQueryExpected ? .skipped
-            : group == nil ? .failed : .ok
+            : group != nil ? .ok
+            : canFallbackHotd0g ? .warning
+            : .failed
         let groupDetail: String = !worseQueryExpected
             ? "worse_query chỉ dùng 26.0.2–27.3 beta 1; iOS \(osText) dùng \(legacyBackendDesc)"
-            : group ?? "thiếu: bản ký đã bỏ entitlement/provisioning group"
+            : group ?? (canFallbackHotd0g
+                ? "thiếu App Group — fallback qua hotd0g"
+                : "thiếu: bản ký đã bỏ entitlement/provisioning group")
         checks.append(HealthCheck(key: "App Group", state: groupState, detail: groupDetail))
 
         // 2. Folder của app khác — lấy từ CM class 1…14 (không cần token).
         let allPaths = Array(ContainerStore.containerManagerPairs().values)
         let home = (NSHomeDirectory() as NSString).resolvingSymlinksInPath
         let sample = Self.sample(allPaths, home: home, count: 8)
+        let needsAppGroupOnly = group == nil && !canFallbackHotd0g
         let foldersState: HealthState = !worseQueryExpected ? .skipped
-            : group == nil ? .skipped
+            : needsAppGroupOnly ? .skipped
             : allPaths.isEmpty ? .failed
             : sample.isEmpty ? .failed
             : .ok
         let foldersDetail = !worseQueryExpected
             ? "iOS \(osText): dùng \(legacyBackendDesc) (\(allPaths.count) container từ MCM)"
-            : group == nil ? "cần App Group"
+            : needsAppGroupOnly ? "cần App Group"
             : allPaths.isEmpty ? "không tìm thấy container nào trên thiết bị"
             : "\(allPaths.count) container"
         checks.append(HealthCheck(key: "Other apps' folders",
@@ -146,14 +152,15 @@ enum StartupHealthCheck {
         let namesLoaded = store != nil
         let knownName = store?.displayNameByBundleID["com.apple.mobilesafari"] != nil
         let labeled = sample.filter { store?.bundleIDByContainerPath[$0] != nil }.count
-        let names: HealthState = !worseQueryExpected ? .skipped
-            : access == .failed || group == nil ? .skipped
+        let names: HealthState = (!worseQueryExpected || access == .failed || needsAppGroupOnly || !namesLoaded) ? .skipped
             : Self.namesState(namesLoaded: namesLoaded, knownName: knownName,
                               labeled: labeled, sampled: sample.count)
-        let namesDetail = names == .skipped
-            ? (!worseQueryExpected ? "chờ quét csstore qua \(legacyBackendDesc)" : "cần sandbox access")
-            : names == .ok ? "\(labeled)/\(sample.count) folder mẫu có tên"
-            : "csstore chưa tải hoặc layout chưa nhận diện (\(labeled)/\(sample.count))"
+        let namesDetail = !namesLoaded && worseQueryExpected && access != .failed && !needsAppGroupOnly
+            ? "chưa nạp cache csstore — chờ quét"
+            : names == .skipped
+                ? (!worseQueryExpected ? "chờ quét csstore qua \(legacyBackendDesc)" : "cần sandbox access")
+                : names == .ok ? "\(labeled)/\(sample.count) folder mẫu có tên"
+                : "csstore layout chưa nhận diện (\(labeled)/\(sample.count))"
         checks.append(HealthCheck(key: "App names", state: names, detail: namesDetail))
 
         // 5. Phiên bản iOS.

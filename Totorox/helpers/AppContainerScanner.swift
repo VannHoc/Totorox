@@ -444,6 +444,14 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
     private(set) var hasCompletedFullScan: Bool = false
     private var hasCompletedFastPass: Bool = false
     private var activeScanTask: Task<[AppContainerInfo], Never>? = nil
+    private var scanGeneration: UInt64 = 0
+    private var pendingForceRefresh: Bool = false
+
+    private func withCacheLock<T>(_ body: () -> T) -> T {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return body()
+    }
 
     private init() {}
 
@@ -746,87 +754,165 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
 
     /// Scans all application containers on a background thread using a deduplicated two-stage pipeline.
     func scanAllContainers(forceRefresh: Bool = false) async -> [AppContainerInfo] {
-        cacheLock.lock()
-        // A scan already in flight answers both a plain and a forced request:
-        // it re-resolves every container it finds anyway. The iOS 27.0.1 log
-        // shows four overlapping scans (refresh button + app-list load + prewarm)
-        // paying 549 Tier-4 grants for 276 containers, with one scan stalled at
-        // 44.9s waiting on the same serialized grant session while the others
-        // were still resolving — the browser then looked like it was missing apps.
-        if let inFlight = activeScanTask {
-            cacheLock.unlock()
-            return await inFlight.value
+        enum PrecheckDecision {
+            case awaitTask(Task<[AppContainerInfo], Never>)
+            case returnCached([AppContainerInfo])
+            case tryDiskSnapshot(UInt64)
+            case startLiveScan
         }
-        if !forceRefresh && hasCompletedFullScan && !_cachedAppsSnapshot.isEmpty {
-            let existing = _cachedAppsSnapshot
-            cacheLock.unlock()
-            await MainActor.run {
-                if self.apps.isEmpty {
-                    self.apps = existing
+
+        var shouldForce = forceRefresh
+        while true {
+            let decision: PrecheckDecision = withCacheLock {
+                if let inFlight = activeScanTask {
+                    if shouldForce {
+                        pendingForceRefresh = true
+                    }
+                    return .awaitTask(inFlight)
                 }
-            }
-            return existing
-        }
-        // Snapshot từ lần chạy trước (WQ Files AppScanCache): dùng lại trong TTL
-        // để danh sách app hiện ngay, không đợi exploit/quét lại 300 container.
-        if !forceRefresh, let snapshot = AppScanCache.load() {
-            cacheLock.unlock()
-            for entry in snapshot.apps {
-                let info = AppContainerInfo(
-                    appName: entry.appName,
-                    bundleID: entry.bundleID,
-                    udid: entry.udid,
-                    dataPath: entry.dataPath,
-                    bundlePath: entry.bundlePath
-                )
-                storeInCache(info)
-            }
-            let restored = buildSortedSnapshotFromCache()
-            cacheLock.lock()
-            hasCompletedFullScan = true
-            activeScanTask = nil
-            cacheLock.unlock()
-            log("browser: restored \(restored.count) apps from persistent scan snapshot")
-            await MainActor.run {
-                self.apps = restored
-                self.scanCompleted = self.scanTotal
-                self.isScanning = false
-                self.isLoading = false
-                self.statusMessage = AppLanguage.current.text("scanner.found_apps", restored.count)
-                NotificationCenter.default.post(name: .totoroxContainersDidUpdate, object: nil)
-            }
-            validateSnapshotAndRescanIfNeeded(snapshot)
-            return restored
-        }
-        if forceRefresh {
-            cacheByBundleID.removeAll()
-            cacheByUDID.removeAll()
-            hasCompletedFastPass = false
-            // Retry the containers a previous pass could not name, so a
-            // transient token failure does not hide an app for the session.
-            ContainerMetadataCache.shared.retryUnresolvedContainers()
-            // Xóa cache csstore trong RAM để refresh thủ công luôn đọc lại app mới cài.
-            ContainerMetadataCache.shared.cachedLaunchServicesIDs = nil
-            ContainerMetadataCache.shared.rawLaunchServicesIDs = nil
-            ContainerMetadataCache.shared.cachedLSStore = nil
-            // Bỏ checkpoint + slot scan của lần trước (port WQFiles enumerate_invalidate).
-            ContainerScanCoordinator.invalidate()
-            SandboxGrantRouter.resetSessionState()
-            AppScanCache.invalidate()
-        }
-
-        let task = Task.detached(priority: .userInitiated) { [weak self] () -> [AppContainerInfo] in
-            guard let self = self else { return [] }
-
-            await MainActor.run {
-                self.isLoading = true
-                self.isScanning = true
-                self.scanCompleted = 0
-                self.scanTotal = 0
-                self.statusMessage = AppLanguage.current.text("scanner.scanning")
+                if !shouldForce && !pendingForceRefresh && hasCompletedFullScan && !_cachedAppsSnapshot.isEmpty {
+                    return .returnCached(_cachedAppsSnapshot)
+                }
+                if !shouldForce && !pendingForceRefresh {
+                    return .tryDiskSnapshot(scanGeneration)
+                }
+                return .startLiveScan
             }
 
-            await self.waitForPrivilegesIfNeeded()
+            switch decision {
+            case .awaitTask(let inFlight):
+                let result = await inFlight.value
+                if shouldForce {
+                    continue
+                }
+                return result
+            case .returnCached(let existing):
+                await MainActor.run {
+                    if self.apps.isEmpty {
+                        self.apps = existing
+                    }
+                }
+                return existing
+            case .tryDiskSnapshot(let snapshotGen):
+                if let snapshot = AppScanCache.load() {
+                    let entries = snapshot.apps.map {
+                        AppContainerInfo(
+                            appName: $0.appName,
+                            bundleID: $0.bundleID,
+                            udid: $0.udid,
+                            dataPath: $0.dataPath,
+                            bundlePath: $0.bundlePath
+                        )
+                    }
+                    let restored: [AppContainerInfo]? = withCacheLock {
+                        guard scanGeneration == snapshotGen,
+                              activeScanTask == nil,
+                              !pendingForceRefresh else {
+                            return nil
+                        }
+                        for info in entries where ContainerStore.isValidAppBundleID(info.bundleID, uuid: info.udid) {
+                            cacheByBundleID[info.bundleID] = info
+                            cacheByBundleID[info.bundleID.lowercased()] = info
+                            if !info.udid.isEmpty {
+                                cacheByUDID[info.udid.uppercased()] = info
+                                cacheByUDID[info.udid.lowercased()] = info
+                                cacheByUDID[info.udid] = info
+                            }
+                        }
+                        var uniqueByBundleID: [String: AppContainerInfo] = [:]
+                        for (k, v) in cacheByBundleID where k == v.bundleID {
+                            uniqueByBundleID[v.bundleID.lowercased()] = v
+                        }
+                        let sorted = Array(uniqueByBundleID.values).sorted { a, b in
+                            let aIsSystem = a.bundleID.hasPrefix("com.apple.")
+                            let bIsSystem = b.bundleID.hasPrefix("com.apple.")
+                            if aIsSystem != bIsSystem { return !aIsSystem }
+                            let cmp = a.appName.localizedCaseInsensitiveCompare(b.appName)
+                            if cmp != .orderedSame { return cmp == .orderedAscending }
+                            return a.bundleID.localizedCaseInsensitiveCompare(b.bundleID) == .orderedAscending
+                        }
+                        _cachedAppsSnapshot = sorted
+                        hasCompletedFullScan = true
+                        for info in sorted where !info.udid.isEmpty {
+                            let meta = AppContainerMetadata(
+                                uuid: info.udid,
+                                containerPath: info.dataPath,
+                                bundleID: info.bundleID,
+                                appName: info.appName,
+                                icon: info.appIcon,
+                                isUserApp: !info.bundleID.hasPrefix("com.apple."),
+                                modificationDate: nil
+                            )
+                            ContainerMetadataCache.shared.store(app: meta)
+                            ContainerStore.setCachedMapping(uuid: info.udid, bundleID: info.bundleID)
+                        }
+                        return sorted
+                    }
+                    guard let restored else { continue }
+                    if withCacheLock({ scanGeneration == snapshotGen }) {
+                        ContainerMetadataCache.shared.rebuildApplicationDirectoryListCache()
+                    }
+                    log("browser: restored \(restored.count) apps from persistent scan snapshot")
+                    await MainActor.run {
+                        guard self.withCacheLock({ self.scanGeneration == snapshotGen }) else { return }
+                        self.apps = restored
+                        self.scanCompleted = self.scanTotal
+                        self.isScanning = false
+                        self.isLoading = false
+                        self.statusMessage = AppLanguage.current.text("scanner.found_apps", restored.count)
+                        NotificationCenter.default.post(name: .totoroxContainersDidUpdate, object: nil)
+                    }
+                    validateSnapshotAndRescanIfNeeded(snapshot)
+                    return restored
+                }
+            case .startLiveScan:
+                break
+            }
+
+            let launchResult: (task: Task<[AppContainerInfo], Never>, waited: Bool) = withCacheLock {
+                if let inFlight = activeScanTask {
+                    if shouldForce {
+                        pendingForceRefresh = true
+                    }
+                    return (inFlight, true)
+                }
+                let performForced = shouldForce || pendingForceRefresh
+                pendingForceRefresh = false
+                shouldForce = false
+                scanGeneration &+= 1
+                let myGeneration = scanGeneration
+                if performForced {
+                    cacheByBundleID.removeAll()
+                    cacheByUDID.removeAll()
+                    _cachedAppsSnapshot.removeAll()
+                    hasCompletedFastPass = false
+                    hasCompletedFullScan = false
+                    // Retry the containers a previous pass could not name, so a
+                    // transient token failure does not hide an app for the session.
+                    ContainerMetadataCache.shared.clear()
+                    ContainerStore.clearUUIDMap()
+                    // Xóa cache csstore trong RAM để refresh thủ công luôn đọc lại app mới cài.
+                    ContainerMetadataCache.shared.cachedLaunchServicesIDs = nil
+                    ContainerMetadataCache.shared.rawLaunchServicesIDs = nil
+                    ContainerMetadataCache.shared.cachedLSStore = nil
+                    // Bỏ checkpoint + slot scan của lần trước (port WQFiles enumerate_invalidate).
+                    ContainerScanCoordinator.invalidate()
+                    SandboxGrantRouter.resetSessionState()
+                    AppScanCache.invalidate()
+                }
+
+                let task = Task.detached(priority: .userInitiated) { [weak self] () -> [AppContainerInfo] in
+                    guard let self = self else { return [] }
+
+                    await MainActor.run {
+                        self.isLoading = true
+                        self.isScanning = true
+                        self.scanCompleted = 0
+                        self.scanTotal = 0
+                        self.statusMessage = AppLanguage.current.text("scanner.scanning")
+                    }
+
+                    await self.waitForPrivilegesIfNeeded()
 
             // STAGE 1: Fast Pass (<100ms) — MCM + LaunchServices + Direct POSIX.
             // Không publish snapshot ở đây: chỉ hiện danh sách app khi quét full xong.
@@ -933,9 +1019,7 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
                 // worse_query grants traversal of the app-data root when an App Group
                 // is available, keeping raw UUID containers reachable on iOS 26+.
                 || (WorseQuery.grantGroup != nil)
-            self.cacheLock.lock()
-            let containerManagerDirs = self.mcmContainerPaths
-            self.cacheLock.unlock()
+            let containerManagerDirs = self.withCacheLock { self.mcmContainerPaths }
             // Guaranteed resolution for required apps: try direct MCM lookup
             // before the traversal pass, so an app like com.garena.game.kgvn is
             // named even if its container's metadata plist is denied.
@@ -1000,7 +1084,8 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
                 let lsSet = Set(lsStoreCandidates)
                 let stage3Started = Date()
                 let stage2Total = prioritizedCandidates.count
-                await MainActor.run { self.scanTotal = stage2Total + dirs.count }
+                let stage3Total = dirs.count
+                await MainActor.run { self.scanTotal = stage2Total + stage3Total }
                 var stage3Inspected = 0
                 for dirPath in dirs {
                     let udid = (dirPath as NSString).lastPathComponent
@@ -1078,39 +1163,55 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             log("browser: inventory scan done apps=\(finalSorted.count) " +
                 "unresolved=\(ContainerMetadataCache.shared.unresolvedContainerCount) " +
                 "tier=\(SandboxGrantRouter.lastBackend ?? "none")")
-            self.cacheLock.lock()
-            self.hasCompletedFullScan = true
-            self.activeScanTask = nil
-            self.cacheLock.unlock()
-            // Lưu kèm danh sách bundle ID (csstore) và container UUID (MCM) để lần mở
-            // sau khôi phục ngay lập tức và chỉ quét lại khi phát hiện app mới/gỡ app.
-            self.cacheLock.lock()
-            let mcmUUIDs = self.mcmContainerPaths.compactMap { path -> String? in
-                let uuid = (path as NSString).lastPathComponent.uppercased()
-                return UUID(uuidString: uuid) != nil ? uuid : nil
-            }
-            self.cacheLock.unlock()
-            let lsSnapshotIDs = ContainerMetadataCache.shared.rawLaunchServicesIDs
-                ?? ContainerMetadataCache.shared.cachedLaunchServicesIDs
-                ?? []
-            AppScanCache.store(finalSorted,
-                               bundleIDs: lsSnapshotIDs,
-                               containerUUIDs: mcmUUIDs)
+                let publishState = self.withCacheLock { () -> (isCurrent: Bool, shouldPersist: Bool, mcmUUIDs: [String]) in
+                    let isCurrent = (self.scanGeneration == myGeneration)
+                    if isCurrent {
+                        self.hasCompletedFullScan = true
+                    }
+                    let shouldPersist = isCurrent && !self.pendingForceRefresh
+                    let mcmUUIDs = self.mcmContainerPaths.compactMap { path -> String? in
+                        let uuid = (path as NSString).lastPathComponent.uppercased()
+                        return UUID(uuidString: uuid) != nil ? uuid : nil
+                    }
+                    return (isCurrent, shouldPersist, mcmUUIDs)
+                }
+                if publishState.shouldPersist {
+                    let lsSnapshotIDs = ContainerMetadataCache.shared.rawLaunchServicesIDs
+                        ?? ContainerMetadataCache.shared.cachedLaunchServicesIDs
+                        ?? []
+                    AppScanCache.store(finalSorted,
+                                       bundleIDs: lsSnapshotIDs,
+                                       containerUUIDs: publishState.mcmUUIDs)
+                }
 
-            await MainActor.run {
-                self.apps = finalSorted
-                self.scanCompleted = self.scanTotal
-                self.isScanning = false
-                self.isLoading = false
-                self.statusMessage = AppLanguage.current.text("scanner.found_apps", finalSorted.count)
-                NotificationCenter.default.post(name: .totoroxContainersDidUpdate, object: nil)
+                if publishState.isCurrent {
+                    await MainActor.run {
+                        guard self.withCacheLock({ self.scanGeneration == myGeneration }) else { return }
+                        self.apps = finalSorted
+                        self.scanCompleted = self.scanTotal
+                        self.isScanning = false
+                        self.isLoading = false
+                        self.statusMessage = AppLanguage.current.text("scanner.found_apps", finalSorted.count)
+                        NotificationCenter.default.post(name: .totoroxContainersDidUpdate, object: nil)
+                    }
+                }
+                self.withCacheLock {
+                    if self.scanGeneration == myGeneration {
+                        self.activeScanTask = nil
+                    }
+                }
+                return finalSorted
             }
-            return finalSorted
+
+            activeScanTask = task
+            return (task, false)
+            }
+            let result = await launchResult.task.value
+            if launchResult.waited && shouldForce {
+                continue
+            }
+            return result
         }
-
-        activeScanTask = task
-        cacheLock.unlock()
-        return await task.value
     }
 
     /// Resolves a container by Bundle ID strictly on a background thread (never blocking Main Thread).

@@ -464,4 +464,115 @@ final class WorseQueryTests: XCTestCase {
         XCTAssertEqual(decoded.schemaVersion, 1)
         XCTAssertNotEqual(decoded.schemaVersion, AppScanSnapshot.currentSchemaVersion)
     }
+
+    func testLaunchServicesStoreParserConflictAndMalformedInputSafety() {
+        var bytes = [UInt8](repeating: 0, count: 0x2400)
+        // Magic "bdsl"
+        bytes[0] = 0x62; bytes[1] = 0x64; bytes[2] = 0x73; bytes[3] = 0x6c
+
+        func writeU32(_ offset: Int, _ value: UInt32) {
+            bytes[offset] = UInt8(value & 0xff)
+            bytes[offset + 1] = UInt8((value >> 8) & 0xff)
+            bytes[offset + 2] = UInt8((value >> 16) & 0xff)
+            bytes[offset + 3] = UInt8((value >> 24) & 0xff)
+        }
+
+        var cursor = 0x10
+        func appendCSString(sid: UInt32, _ text: String) -> UInt32 {
+            let aligned = (cursor + 3) & ~3
+            cursor = aligned
+            let utf8 = Array(text.utf8)
+            writeU32(cursor, sid)
+            writeU32(cursor + 4, UInt32(utf8.count))
+            for (i, byte) in utf8.enumerated() {
+                bytes[cursor + 8 + i] = byte
+            }
+            let end = cursor + 8 + utf8.count + (utf8.count % 4 == 0 ? 0 : 1)
+            cursor = (end + 3) & ~3
+            return sid << 2
+        }
+
+        // Pre-heap stale path string sharing sid=10 (must be superseded by heap non-path entry).
+        let staleUuid = "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"
+        _ = appendCSString(sid: 10, "/private/var/mobile/Containers/Data/Application/\(staleUuid)")
+
+        // Heap marker "<string>"
+        let marker = Array("<string>".utf8)
+        for (i, byte) in marker.enumerated() { bytes[cursor + i] = byte }
+        cursor = (cursor + marker.count + 7) & ~3
+
+        let uuid1 = "11111111-1111-4111-8111-111111111111"
+        let uuid2 = "22222222-2222-4222-8222-222222222222"
+        let path1 = "/private/var/mobile/Containers/Data/Application/\(uuid1)"
+        let path2 = "/private/var/mobile/Containers/Data/Application/\(uuid2)"
+
+        // sid=10 in heap becomes unrelated non-path string -> pre-heap path must NOT survive
+        let sid10Ref = appendCSString(sid: 10, "NotAContainerPath")
+        let bidParentRef = appendCSString(sid: 11, "com.garena.game.kgvn")
+        let bidChildRef = appendCSString(sid: 12, "com.garena.game.kgvn.push")
+        let bidAlphaRef = appendCSString(sid: 13, "com.alpha.app")
+        let bidBetaRef = appendCSString(sid: 14, "com.beta.other")
+        let path1Ref = appendCSString(sid: 15, path1)
+        let path2Ref = appendCSString(sid: 16, path2)
+        let nameRef = appendCSString(sid: 17, "Lien Quan")
+
+        // Layout[0] ("27.0"): bundleSize=0x250, bundleID=0x0c, container=0x68, displayName=0x74
+        func writeBundleRecord(bid: UInt32, container: UInt32, display: UInt32) {
+            let aligned = (cursor + 3) & ~3
+            cursor = aligned
+            writeU32(cursor + 4, 0x250)
+            let body = cursor + 8
+            writeU32(body + 0x0c, bid)
+            writeU32(body + 0x68, container)
+            writeU32(body + 0x74, display)
+            cursor = body + 0x250
+        }
+
+        // Parent + sibling child claiming path1 -> resolves cleanly to parent
+        writeBundleRecord(bid: bidChildRef, container: path1Ref, display: nameRef)
+        writeBundleRecord(bid: bidParentRef, container: path1Ref, display: nameRef)
+        // Two unrelated third-party bundle IDs claiming path2 -> must reject conflicting assignment
+        writeBundleRecord(bid: bidAlphaRef, container: path2Ref, display: nameRef)
+        writeBundleRecord(bid: bidBetaRef, container: path2Ref, display: nameRef)
+        // Stale pre-heap sid=10 reference -> must not map staleUuid
+        writeBundleRecord(bid: bidAlphaRef, container: sid10Ref, display: nameRef)
+        // Add >= 20 path refs so `knownFails` triggers `autoLayout(...)` against the corrupted defaults cache.
+        for i in 0..<22 {
+            let extraUUID = String(format: "33333333-3333-4333-8333-%012x", i)
+            _ = appendCSString(sid: UInt32(30 + i), "/private/var/mobile/Containers/Data/Application/\(extraUUID)")
+        }
+
+        // Malformed bplist00 trailer near AppGroup needle (must not trap on UInt64 overflow)
+        let groupNeed = Array("bplist00/mobile/Containers/Shared/AppGroup/".utf8)
+        for (i, byte) in groupNeed.enumerated() { bytes[cursor + i] = byte }
+        let trailerPos = cursor + 48
+        bytes[trailerPos + 6] = 8
+        bytes[trailerPos + 7] = 8
+        bytes[trailerPos + 15] = 1 // objects = 1
+        // top = 0, table = UInt64.max - 8
+        for idx in 0..<8 { bytes[trailerPos + 24 + idx] = 0xff }
+        bytes[trailerPos + 31] = 0xf0
+
+        // Corrupt auto-layout cache must not trap when parsed
+        let defaultsKey = "WQLaunchServicesWorkedOutLayout"
+        let prevSaved = UserDefaults.standard.object(forKey: defaultsKey)
+        defer {
+            if let prevSaved {
+                UserDefaults.standard.set(prevSaved, forKey: defaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: defaultsKey)
+            }
+        }
+        UserDefaults.standard.set([
+            "build": AppInfo.osBuild,
+            "version": 2,
+            "types": [["size": NSNumber(value: -1), "container": NSNumber(value: 0), "bundle": NSNumber(value: UInt64.max)]]
+        ], forKey: defaultsKey)
+
+        let snap = LaunchServicesStoreParser.parse(Data(bytes))
+        XCTAssertNotNil(snap)
+        XCTAssertEqual(snap?.bundleIDByContainerPath[path1], "com.garena.game.kgvn")
+        XCTAssertNil(snap?.bundleIDByContainerPath[path2])
+        XCTAssertNil(snap?.bundleIDByContainerPath["/private/var/mobile/Containers/Data/Application/\(staleUuid)"])
+    }
 }

@@ -20,6 +20,7 @@ final class AppLogTests: XCTestCase {
         XCTAssertFalse(AppLog.shouldRecord("health: iOS 26.0: App Group=ok"))
         XCTAssertFalse(AppLog.shouldRecord("browser: inventory progress 12/40"))
         XCTAssertFalse(AppLog.shouldRecord("mcm[0]: com.example -> /var/mobile"))
+        XCTAssertFalse(AppLog.shouldRecord("browser: stale csstore container skipped bundleID=com.example.widget paths=1"))
 
         // Errors and warnings must still pass through even on suppressed prefixes.
         XCTAssertTrue(AppLog.shouldRecord("kexploit: failed with errno=1"))
@@ -27,6 +28,8 @@ final class AppLogTests: XCTestCase {
         XCTAssertTrue(AppLog.shouldRecord("hotd0g: connect ok=true control=reused"))
         XCTAssertTrue(AppLog.shouldRecord("worse_query: access denied for group"))
         XCTAssertTrue(AppLog.shouldRecord("health: Sandbox access — warning"))
+        XCTAssertTrue(AppLog.shouldRecord("launchservices: layout=26.5 paths=1300 mapped=1250"))
+        XCTAssertTrue(AppLog.shouldRecord("browser: name probe com.garena.game.kgvn display=Lien Quan path=-"))
     }
 
     func testHighSignalEventsAreRecordedAndDeduplicated() {
@@ -51,5 +54,19 @@ final class AppLogTests: XCTestCase {
 
         XCTAssertEqual(AppLog.shared.entries.count, AppLog.maximumEntries)
         XCTAssertTrue(AppLog.shared.entries.last?.hasSuffix("event \(AppLog.maximumEntries + 34)") == true)
+    }
+
+    func testClearInvalidatesPendingFlushAndAppendCapsBuffer() {
+        for index in 0..<(AppLog.maximumEntries + 50) {
+            AppLog.shared.append("overwrite: burst \(index)")
+        }
+        AppLog.shared.clear()
+        AppLog.shared.flushToPublished()
+        XCTAssertTrue(AppLog.shared.entries.isEmpty)
+
+        AppLog.shared.append("overwrite: post-clear")
+        AppLog.shared.flushToPublished()
+        XCTAssertEqual(AppLog.shared.entries.count, 1)
+        XCTAssertTrue(AppLog.shared.entries[0].hasSuffix("overwrite: post-clear"))
     }
 }

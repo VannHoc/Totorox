@@ -274,8 +274,10 @@ enum LaunchServicesStoreParser {
             }
         }
 
-        // Layout biết mà chỉ map được ít path → iOS mới; thử tự giải mã layout.
-        let knownFails = storePathCount >= 20 && bestContainers.count * 2 < storePathCount
+        // Chạy autoLayout khi layout biết trước map thiếu đáng kể path (VD iOS 26.5.x
+        // có thêm record phụ hoặc đổi một phần cấu trúc dù extension đã chiếm >50%).
+        let missingPaths = storePathCount - bestContainers.count
+        let knownFails = storePathCount >= 20 && (bestContainers.count * 2 < storePathCount || missingPaths >= 10)
         var finalContainers = bestContainers
         var finalDisplay = bestDisplay
         let finalBundleName = bestBundleName
@@ -283,9 +285,19 @@ enum LaunchServicesStoreParser {
         var finalLayout = bestLayout
         if bestContainers.isEmpty || knownFails {
             if let auto = autoLayout(data, b, n, heap, refs) {
-                finalContainers = auto.containers
-                finalDisplay = auto.display
-                finalLayout = auto.layout
+                if bestContainers.isEmpty || auto.containers.count > bestContainers.count {
+                    var mergedContainers = auto.containers
+                    for (path, bid) in bestContainers where mergedContainers[path] == nil && !auto.conflictedPaths.contains(path) {
+                        mergedContainers[path] = bid
+                    }
+                    finalContainers = mergedContainers
+                    var mergedDisplay = auto.display
+                    for (k, v) in bestDisplay where mergedDisplay[k] == nil {
+                        mergedDisplay[k] = v
+                    }
+                    finalDisplay = mergedDisplay
+                    finalLayout = auto.layout
+                }
             } else if bestContainers.isEmpty {
                 return nil
             }
@@ -397,6 +409,8 @@ enum LaunchServicesStoreParser {
         var pathStrings: [NSNumber: Any] = [:]
         var appPathStrings: [NSNumber: Any] = [:]
         var inHeap = [UInt8](repeating: 0, count: need.count)
+        var pathInHeap = [UInt8](repeating: 0, count: need.count)
+        var appPathInHeap = [UInt8](repeating: 0, count: need.count)
         var decodedBytes = 0
         var tooMany = false
 
@@ -430,9 +444,9 @@ enum LaunchServicesStoreParser {
                 if table || appTable {
                     let key = NSNumber(value: id)
                     if table {
-                        storePath(string, key: key, in: &pathStrings)
+                        storePath(string, key: key, id: id, here: here, inHeap: &pathInHeap, in: &pathStrings)
                     } else if appTable {
-                        storePath(string, key: key, in: &appPathStrings)
+                        storePath(string, key: key, id: id, here: here, inHeap: &appPathInHeap, in: &appPathStrings)
                     }
                 }
             }
@@ -447,19 +461,41 @@ enum LaunchServicesStoreParser {
                     decodedBytes += string.utf8.count
                 }
                 strings[key] = string
-                if here { bitSet(&inHeap, id) }
+                if here {
+                    bitSet(&inHeap, id)
+                    let isDataPath = string.contains("/mobile/Containers/Data/")
+                    let isAppPath = string.hasSuffix(".app") || string.hasSuffix(".app/")
+                    if !isDataPath && !bitGet(pathInHeap, id) {
+                        pathStrings.removeValue(forKey: key)
+                    }
+                    if !isAppPath && !bitGet(appPathInHeap, id) {
+                        appPathStrings.removeValue(forKey: key)
+                    }
+                }
             }
             offset += 4
         }
         return (strings, pathStrings, appPathStrings)
     }
 
-    /// Một id mà trỏ tới hai path khác nhau thì không dùng được (đánh dấu NSNull).
-    private static func storePath(_ string: String, key: NSNumber, in table: inout [NSNumber: Any]) {
+    /// Ưu tiên chuỗi trong `<string>` heap so với chuỗi cũ trước heap; chỉ đánh dấu
+    /// `NSNull` khi hai chuỗi khác nhau cùng nằm trong heap (hoặc cùng ngoài heap).
+    private static func storePath(_ string: String, key: NSNumber, id: Int, here: Bool,
+                                  inHeap: inout [UInt8], in table: inout [NSNumber: Any]) {
+        let alreadyHeap = bitGet(inHeap, id)
+        if here && !alreadyHeap {
+            table[key] = string
+            bitSet(&inHeap, id)
+            return
+        }
+        if !here && alreadyHeap {
+            return
+        }
         if let previous = table[key] as? String {
             if previous != string { table[key] = NSNull() }
         } else if table[key] == nil {
             table[key] = string
+            if here { bitSet(&inHeap, id) }
         }
     }
 
@@ -474,13 +510,39 @@ enum LaunchServicesStoreParser {
         return strings[key]
     }
 
+    private static func areRelatedBundleIDs(_ lhs: String, _ rhs: String) -> Bool {
+        let a = lhs.lowercased()
+        let b = rhs.lowercased()
+        return a == b || a.hasPrefix(b + ".") || b.hasPrefix(a + ".")
+    }
+
+    private static func preferredBundleID(_ existing: String, _ incoming: String) -> String {
+        if existing == "__CONFLICT__" || incoming == "__CONFLICT__" {
+            return "__CONFLICT__"
+        }
+        let existingApple = existing.hasPrefix("com.apple.")
+        let incomingApple = incoming.hasPrefix("com.apple.")
+        if existingApple != incomingApple {
+            return incomingApple ? existing : incoming
+        }
+        if areRelatedBundleIDs(existing, incoming) {
+            let existingDots = existing.filter { $0 == "." }.count
+            let incomingDots = incoming.filter { $0 == "." }.count
+            if incomingDots != existingDots {
+                return incomingDots < existingDots ? incoming : existing
+            }
+            return existing
+        }
+        return "__CONFLICT__"
+    }
+
     private static func claim(path raw: String?, bid: String, kind: String,
                               into containers: inout [String: String]) {
         guard let raw else { return }
         let path = cleanPath(raw)
         guard isDataContainerPath(path), path.contains(kind), looksLikeBundleID(bid) else { return }
-        if let known = containers[path] {
-            if known != bid { containers[path] = "__CONFLICT__" }
+        if let known = containers[path], known != bid {
+            containers[path] = preferredBundleID(known, bid)
         } else {
             containers[path] = bid
         }
@@ -514,30 +576,53 @@ enum LaunchServicesStoreParser {
         let containers: [String: String]
         let display: [String: String]
         let layout: String
+        let conflictedPaths: Set<String>
     }
 
     private static func autoLayout(_ data: Data, _ b: [UInt8], _ n: Int, _ heap: Int,
                                    _ refs: [UInt32]) -> AutoResult? {
         let pathCount = refs.count
         guard pathCount >= 20 else { return nil }
-        let minVotes = max(10, pathCount / 50)
+        let minVotes = max(8, pathCount / 120)
         let refSet = Set(refs)
 
         let build = osBuild()
         let defaults = UserDefaults.standard
-        var rememberedTypes: [[String: Any]]?
+        struct RememberedType {
+            let size: UInt32
+            let container: UInt32
+            let bundle: UInt32
+        }
+        var rememberedSpecs: [RememberedType]?
         if let saved = defaults.dictionary(forKey: autoLayoutDefaultsKey),
            saved["build"] as? String == build,
-           let types = saved["types"] as? [[String: Any]], !types.isEmpty {
-            rememberedTypes = types
+           (saved["version"] as? Int) == 2,
+           let rawTypes = saved["types"] as? [[String: Any]], !rawTypes.isEmpty {
+            let valid: [RememberedType] = rawTypes.compactMap { type in
+                guard let sizeNum = type["size"] as? NSNumber,
+                      let containerNum = type["container"] as? NSNumber,
+                      let bundleNum = type["bundle"] as? NSNumber else { return nil }
+                let sizeVal = sizeNum.int64Value
+                let containerVal = containerNum.int64Value
+                let bundleVal = bundleNum.int64Value
+                guard sizeVal >= 0x40, sizeVal <= 0x800, sizeVal % 4 == 0,
+                      containerVal >= 0, containerVal % 4 == 0, containerVal <= sizeVal - 4,
+                      bundleVal >= 0, bundleVal % 4 == 0, bundleVal <= sizeVal - 4,
+                      bundleVal != containerVal else { return nil }
+                return RememberedType(
+                    size: UInt32(sizeVal),
+                    container: UInt32(containerVal),
+                    bundle: UInt32(bundleVal)
+                )
+            }
+            if valid.count == rawTypes.count && valid.count <= 10 {
+                rememberedSpecs = valid
+            }
         }
 
-        var ranked: [UInt64] = []
-        if let types = rememberedTypes {
-            ranked = types.compactMap { type in
-                guard let size = type["size"] as? NSNumber, let container = type["container"] as? NSNumber else { return nil }
-                return size.uint64Value << 16 | container.uint64Value
-            }
+        let types: [(size: UInt32, container: UInt32)]
+        if let specs = rememberedSpecs {
+            types = specs.map { (size: $0.size, container: $0.container) }
         } else {
             var votes: [UInt64: Int] = [:]
             var matches = 0
@@ -562,14 +647,13 @@ enum LaunchServicesStoreParser {
                     k += 4
                 }
             }
-            ranked = votes.filter { $0.value >= minVotes }
+            var ranked = votes.filter { $0.value >= minVotes }
                 .sorted { $0.value > $1.value || ($0.value == $1.value && $0.key > $1.key) }
                 .map { $0.key }
             if ranked.count > 10 { ranked = Array(ranked.prefix(10)) }
+            guard !ranked.isEmpty else { return nil }
+            types = ranked.map { (size: UInt32($0 >> 16), container: UInt32($0 & 0xffff)) }
         }
-        guard !ranked.isEmpty else { return nil }
-
-        let types = ranked.map { (size: UInt32($0 >> 16), container: UInt32($0 & 0xffff)) }
         let collected = autoCollect(b, n, heap, refSet, types)
         guard collected.count == types.count else { return nil }
 
@@ -593,8 +677,11 @@ enum LaunchServicesStoreParser {
             return isDataContainerPath(clean) ? clean : nil
         }
 
-        func mapFor(_ typeIndex: Int, _ containerOffset: UInt32, _ bundleOffset: UInt32) -> [String: String] {
+        func mapFor(_ typeIndex: Int, _ containerOffset: UInt32, _ bundleOffset: UInt32) -> (map: [String: String], conflictedPaths: Set<String>) {
             var map: [String: String] = [:]
+            var conflictedPaths: Set<String> = []
+            var conflicts = 0
+            var hits = 0
             for body in collected[typeIndex] {
                 guard body + Int(containerOffset) + 4 <= n, body + Int(bundleOffset) + 4 <= n else { continue }
                 guard let bref = u32(b, body + Int(bundleOffset)),
@@ -602,17 +689,30 @@ enum LaunchServicesStoreParser {
                 guard bref != 0, bref & 3 == 0 else { continue }
                 guard let bid = strings[NSNumber(value: bref >> 2)],
                       let path = containerPath(cref), looksLikeBundleID(bid) else { continue }
-                if let known = map[path] {
-                    if known != bid { map[path] = "__CONFLICT__" }
+                hits += 1
+                if let known = map[path], known != bid {
+                    let resolved = preferredBundleID(known, bid)
+                    if resolved == "__CONFLICT__" {
+                        if known != "__CONFLICT__" {
+                            conflicts += 1
+                        }
+                        conflictedPaths.insert(path)
+                    }
+                    map[path] = resolved
                 } else {
                     map[path] = bid
                 }
             }
-            return map.filter { $0.value != "__CONFLICT__" }
+            if hits > 0, conflicts * 20 > hits {
+                return ([:], [])
+            }
+            let cleanMap = map.filter { $0.value != "__CONFLICT__" }
+            return (cleanMap, conflictedPaths)
         }
 
         struct Candidate {
             let map: [String: String]
+            let conflictedPaths: Set<String>
             let distinct: Int
             let size: UInt32
             let containerOffset: UInt32
@@ -622,23 +722,23 @@ enum LaunchServicesStoreParser {
         var results: [Candidate] = []
         for (index, type) in types.enumerated() {
             var best: Candidate?
-            if let rememberedTypes {
-                let match = rememberedTypes[index]
-                guard let bundleOffset = match["bundle"] as? NSNumber,
-                      bundleOffset.uint64Value + 4 <= UInt64(type.size) else { continue }
-                let map = mapFor(index, type.container, bundleOffset.uint32Value)
-                best = Candidate(map: map, distinct: Set(map.values).count, size: type.size,
-                                 containerOffset: type.container, bundleOffset: bundleOffset.uint32Value, index: index)
+            if let specs = rememberedSpecs {
+                let spec = specs[index]
+                let mapped = mapFor(index, type.container, spec.bundle)
+                best = Candidate(map: mapped.map, conflictedPaths: mapped.conflictedPaths,
+                                 distinct: Set(mapped.map.values).count, size: type.size,
+                                 containerOffset: type.container, bundleOffset: spec.bundle, index: index)
             } else {
                 var bundleOffset: UInt32 = 0
                 while bundleOffset + 4 <= type.size {
                     defer { bundleOffset += 4 }
                     if bundleOffset == type.container { continue }
-                    let map = mapFor(index, type.container, bundleOffset)
-                    let distinct = Set(map.values).count
-                    if distinct * 10 < map.count * 9 { continue }
+                    let mapped = mapFor(index, type.container, bundleOffset)
+                    let distinct = Set(mapped.map.values).count
+                    if distinct * 10 < mapped.map.count * 9 { continue }
                     if best == nil || distinct > best!.distinct {
-                        best = Candidate(map: map, distinct: distinct, size: type.size,
+                        best = Candidate(map: mapped.map, conflictedPaths: mapped.conflictedPaths,
+                                         distinct: distinct, size: type.size,
                                          containerOffset: type.container, bundleOffset: bundleOffset, index: index)
                     }
                 }
@@ -649,19 +749,31 @@ enum LaunchServicesStoreParser {
         results.sort { $0.map.count > $1.map.count }
 
         var containers = results[0].map
+        var allConflicted = results[0].conflictedPaths
         for candidate in results.dropFirst() {
             guard candidate.size != results[0].size else { continue }
             var added = 0
             var conflicts = 0
+            var newConflicted: Set<String> = []
             for (path, bid) in candidate.map {
                 if let known = containers[path] {
-                    if known != bid { conflicts += 1 }
-                } else {
+                    if known != bid, preferredBundleID(known, bid) == "__CONFLICT__" {
+                        conflicts += 1
+                        newConflicted.insert(path)
+                    }
+                } else if !allConflicted.contains(path) {
                     added += 1
                 }
             }
             if conflicts * 20 > candidate.map.count || added == 0 { continue }
-            for (path, bid) in candidate.map where containers[path] == nil { containers[path] = bid }
+            allConflicted.formUnion(candidate.conflictedPaths)
+            allConflicted.formUnion(newConflicted)
+            for path in newConflicted {
+                containers.removeValue(forKey: path)
+            }
+            for (path, bid) in candidate.map where containers[path] == nil && !allConflicted.contains(path) {
+                containers[path] = bid
+            }
         }
         guard containers.count * 2 >= pathCount else { return nil }
 
@@ -695,13 +807,13 @@ enum LaunchServicesStoreParser {
             }
         }
 
-        if rememberedTypes == nil {
+        if rememberedSpecs == nil {
             let stored = results.map { result -> [String: Any] in
                 ["size": NSNumber(value: result.size),
                  "container": NSNumber(value: result.containerOffset),
                  "bundle": NSNumber(value: result.bundleOffset)]
             }
-            defaults.set(["build": build, "types": stored], forKey: autoLayoutDefaultsKey)
+            defaults.set(["build": build, "version": 2, "types": stored], forKey: autoLayoutDefaultsKey)
         }
 
         var listed = containers
@@ -713,7 +825,7 @@ enum LaunchServicesStoreParser {
         listed = listed.filter { $0.value != "__UNLABELED__" }
 
         let parts = results.map { "0x\(String($0.size, radix: 16))@0x\(String($0.containerOffset, radix: 16))" }
-        return AutoResult(containers: listed, display: display, layout: "auto[\(parts.joined(separator: ","))]")
+        return AutoResult(containers: listed, display: display, layout: "auto[\(parts.joined(separator: ","))]", conflictedPaths: allConflicted)
     }
 
     private static func autoCollect(_ b: [UInt8], _ n: Int, _ heap: Int,
@@ -811,12 +923,21 @@ enum LaunchServicesStoreParser {
             guard let objects = be64(bytes, trailer + 8),
                   let top = be64(bytes, trailer + 16),
                   let table = be64(bytes, trailer + 24) else { return nil }
-            guard objects > 0, objects <= 100_000, top < objects, table >= 8 else {
+            guard objects > 0, objects <= 100_000, top < objects, table >= 8, table <= UInt64(upperBound) else {
                 length += 1
                 continue
             }
             let tableBytes = objects * UInt64(offsetSize)
-            let expectedLength = tableBytes + UInt64(table) + 32
+            let (sum1, overflow1) = tableBytes.addingReportingOverflow(table)
+            guard !overflow1 else {
+                length += 1
+                continue
+            }
+            let (expectedLength, overflow2) = sum1.addingReportingOverflow(32)
+            guard !overflow2 else {
+                length += 1
+                continue
+            }
             if expectedLength == UInt64(length) { return length }
             length += 1
         }
@@ -858,6 +979,91 @@ enum LaunchServicesStoreParser {
     }
 
     // MARK: - Diagnostics
+
+    /// Compact `.csstore` record trace for a specific bundle ID when `path` is missing (`path=-`).
+    static func diagnosticLines(for bundleID: String, in data: Data) -> [String] {
+        let needle = bundleID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty, data.count >= minStoreBytes, data.count <= maxStoreBytes else { return [] }
+        let b = [UInt8](data)
+        let n = b.count
+        guard n >= 4, b[0] == 0x62, b[1] == 0x64, b[2] == 0x73, b[3] == 0x6c else { return [] }
+        let heap = data.range(of: Data("<string>".utf8))?.lowerBound ?? 0
+
+        var hitRefs: Set<UInt32> = []
+        var refText: [UInt32: String] = [:]
+        var pos = 0
+        while pos <= n - 8, hitRefs.count < 8 {
+            if let sid = u32(b, pos), sid > 0, sid < maxStringID,
+               let len = u32(b, pos + 4), len > 0, len < 0x400,
+               let s = csString(b, pos), s.lowercased() == needle {
+                let ref = sid << 2
+                hitRefs.insert(ref)
+                refText[ref] = "sid=0x\(String(sid, radix: 16))@0x\(String(pos, radix: 16))(heap=\(pos >= heap))"
+            }
+            pos += 4
+        }
+        guard !hitRefs.isEmpty else {
+            let rawHits = data.range(of: Data(bundleID.utf8)) != nil
+            return ["launchservices: diag[\(bundleID)] no exact csString hit (rawUtf8=\(rawHits))"]
+        }
+
+        struct CandidateRec {
+            let body: Int
+            let size: UInt32
+            let hitOff: UInt32
+            let hitRef: UInt32
+        }
+        var candidates: [CandidateRec] = []
+        var seenBodies = Set<Int>()
+        var q = 0
+        while q + 4 <= n, candidates.count < 12 {
+            if let val = u32(b, q), val != 0, val & 3 == 0, hitRefs.contains(val) {
+                var k = 0
+                while k < 0x400 && q >= 8 + k {
+                    let recHdr = q - 8 - k
+                    if let sz = u32(b, recHdr + 4),
+                       sz >= 0x80, sz <= 0x800, sz % 4 == 0,
+                       UInt32(k) < sz, recHdr + 8 + Int(sz) <= n {
+                        let body = recHdr + 8
+                        if seenBodies.insert(body).inserted {
+                            candidates.append(CandidateRec(body: body, size: sz, hitOff: UInt32(k), hitRef: val))
+                        }
+                    }
+                    k += 4
+                }
+            }
+            q += 4
+        }
+
+        var dumpNeed = [UInt8](repeating: 0, count: Int(maxStringID / 8))
+        let top = candidates.prefix(6)
+        for c in top {
+            var f = 0
+            while f + 4 <= Int(c.size), f < 0x300, c.body + f + 4 <= n {
+                if let ref = u32(b, c.body + f), ref != 0, ref & 3 == 0, (ref >> 2) < maxStringID {
+                    markNeed(ref, &dumpNeed)
+                }
+                f += 4
+            }
+        }
+        let dumpStrings = passTwo(b, n, dumpNeed, heap).strings
+        var out = ["launchservices: diag[\(bundleID)] refs=[\(refText.values.sorted().joined(separator: ", "))] recs=\(candidates.count)"]
+        for c in top {
+            var fields: [String] = []
+            var f = 0
+            while f + 4 <= Int(c.size), f < 0x300, c.body + f + 4 <= n {
+                if let ref = u32(b, c.body + f), ref != 0, ref & 3 == 0,
+                   let val = dumpStrings[NSNumber(value: ref >> 2)] {
+                    let clipped = val.count > 80 ? String(val.prefix(80)) + "..." : val
+                    fields.append("+0x\(String(f, radix: 16))=\"\(clipped)\"")
+                    if fields.count >= 12 { break }
+                }
+                f += 4
+            }
+            out.append("launchservices: diag[\(bundleID)] sz=0x\(String(c.size, radix: 16)) hit=+0x\(String(c.hitOff, radix: 16)) [\(fields.joined(separator: ", "))]")
+        }
+        return out
+    }
 
     private static var lastLog = ""
     private static let logLock = NSLock()
