@@ -680,8 +680,6 @@ enum LaunchServicesStoreParser {
         func mapFor(_ typeIndex: Int, _ containerOffset: UInt32, _ bundleOffset: UInt32) -> (map: [String: String], conflictedPaths: Set<String>) {
             var map: [String: String] = [:]
             var conflictedPaths: Set<String> = []
-            var conflicts = 0
-            var hits = 0
             for body in collected[typeIndex] {
                 guard body + Int(containerOffset) + 4 <= n, body + Int(bundleOffset) + 4 <= n else { continue }
                 guard let bref = u32(b, body + Int(bundleOffset)),
@@ -689,22 +687,15 @@ enum LaunchServicesStoreParser {
                 guard bref != 0, bref & 3 == 0 else { continue }
                 guard let bid = strings[NSNumber(value: bref >> 2)],
                       let path = containerPath(cref), looksLikeBundleID(bid) else { continue }
-                hits += 1
                 if let known = map[path], known != bid {
                     let resolved = preferredBundleID(known, bid)
                     if resolved == "__CONFLICT__" {
-                        if known != "__CONFLICT__" {
-                            conflicts += 1
-                        }
                         conflictedPaths.insert(path)
                     }
                     map[path] = resolved
                 } else {
                     map[path] = bid
                 }
-            }
-            if hits > 0, conflicts * 20 > hits {
-                return ([:], [])
             }
             let cleanMap = map.filter { $0.value != "__CONFLICT__" }
             return (cleanMap, conflictedPaths)

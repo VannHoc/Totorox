@@ -575,4 +575,85 @@ final class WorseQueryTests: XCTestCase {
         XCTAssertNil(snap?.bundleIDByContainerPath[path2])
         XCTAssertNil(snap?.bundleIDByContainerPath["/private/var/mobile/Containers/Data/Application/\(staleUuid)"])
     }
+
+    func testLaunchServicesStoreParserAutoLayoutSurvivesOverFivePercentConflicts() {
+        var bytes = [UInt8](repeating: 0, count: 0x6000)
+        bytes[0] = 0x62; bytes[1] = 0x64; bytes[2] = 0x73; bytes[3] = 0x6c
+
+        func writeU32(_ offset: Int, _ value: UInt32) {
+            bytes[offset] = UInt8(value & 0xff)
+            bytes[offset + 1] = UInt8((value >> 8) & 0xff)
+            bytes[offset + 2] = UInt8((value >> 16) & 0xff)
+            bytes[offset + 3] = UInt8((value >> 24) & 0xff)
+        }
+
+        let marker = Array("<string>".utf8)
+        var cursor = 0x10
+        for (i, byte) in marker.enumerated() { bytes[cursor + i] = byte }
+        cursor = (cursor + marker.count + 7) & ~3
+
+        var nextSid: UInt32 = 1
+        func appendStr(_ text: String) -> UInt32 {
+            let sid = nextSid
+            nextSid += 1
+            cursor = (cursor + 3) & ~3
+            let utf8 = Array(text.utf8)
+            writeU32(cursor, sid)
+            writeU32(cursor + 4, UInt32(utf8.count))
+            for (i, byte) in utf8.enumerated() { bytes[cursor + 8 + i] = byte }
+            cursor = (cursor + 8 + utf8.count + (utf8.count % 4 == 0 ? 0 : 1) + 3) & ~3
+            return sid << 2
+        }
+
+        // Custom unknown record size (0x260 — NOT in layouts[]) with container at +0x50, bundleID at +0x10.
+        // Include 20 clean containers + 3 conflicted containers (>10% conflict rate!) so we verify autoLayout
+        // still succeeds and maps the 20 clean containers while dropping only the 3 conflicted paths.
+        func writeCustomRecord(bidRef: UInt32, pathRef: UInt32) {
+            cursor = (cursor + 3) & ~3
+            writeU32(cursor + 4, 0x260)
+            let body = cursor + 8
+            writeU32(body + 0x10, bidRef)
+            writeU32(body + 0x50, pathRef)
+            cursor = body + 0x260
+        }
+
+        var expectedClean: [(path: String, bid: String)] = []
+        for i in 0..<20 {
+            let uuid = String(format: "44444444-4444-4444-8444-%012x", i)
+            let path = "/private/var/mobile/Containers/Data/Application/\(uuid)"
+            let bid = "com.example.clean\(i)"
+            writeCustomRecord(bidRef: appendStr(bid), pathRef: appendStr(path))
+            expectedClean.append((path, bid))
+        }
+        var conflictPaths: [String] = []
+        for i in 0..<3 {
+            let uuid = String(format: "55555555-5555-4555-8555-%012x", i)
+            let path = "/private/var/mobile/Containers/Data/Application/\(uuid)"
+            let pRef = appendStr(path)
+            writeCustomRecord(bidRef: appendStr("com.conflict.first\(i)"), pathRef: pRef)
+            writeCustomRecord(bidRef: appendStr("com.conflict.second\(i)"), pathRef: pRef)
+            conflictPaths.append(path)
+        }
+
+        let defaultsKey = "WQLaunchServicesWorkedOutLayout"
+        let prevSaved = UserDefaults.standard.object(forKey: defaultsKey)
+        defer {
+            if let prevSaved {
+                UserDefaults.standard.set(prevSaved, forKey: defaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: defaultsKey)
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+
+        let snap = LaunchServicesStoreParser.parse(Data(bytes))
+        XCTAssertNotNil(snap)
+        XCTAssertTrue(snap?.layout.hasPrefix("auto[") == true)
+        for item in expectedClean {
+            XCTAssertEqual(snap?.bundleIDByContainerPath[item.path], item.bid)
+        }
+        for cPath in conflictPaths {
+            XCTAssertNil(snap?.bundleIDByContainerPath[cPath])
+        }
+    }
 }
