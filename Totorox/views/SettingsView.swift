@@ -72,6 +72,7 @@ struct SettingsView: View {
     @State private var cacheClearedMessage = false
     @State private var didCopyUDID = false
     @State private var showRedeemSheet = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showChangePasswordSheet = false
     @State private var showTelegramLinkSheet = false
     @State private var showLogoutConfirm = false
@@ -108,10 +109,11 @@ struct SettingsView: View {
                     }
                 }
                 .padding(14)
-                .animation(.easeInOut(duration: 0.22), value: selectedTab)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: selectedTab)
                 .animation(.easeInOut(duration: 0.25), value: license.hasActivePackage)
                 .animation(.easeInOut(duration: 0.25), value: license.isDeviceVerified)
             }
+            .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
             .background(TotoroxTheme.pageBackground)
             .navigationTitle(language.text("settings.title"))
@@ -126,18 +128,23 @@ struct SettingsView: View {
             .sheet(isPresented: $showLogs) {
                 LogView()
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
             .sheet(isPresented: $showRedeemSheet) {
                 RedeemCodeSheet()
+                    .scrollDismissesKeyboard(.interactively)
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
             .sheet(isPresented: $showChangePasswordSheet) {
                 ChangePasswordSheet()
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
             .sheet(isPresented: $showTelegramLinkSheet) {
                 TelegramLinkSheet()
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
             .totoroxCenteredOverlay(
                 isPresented: showClearCacheAlert,
@@ -194,19 +201,23 @@ struct SettingsView: View {
                 }
             ) {
                 if let plan = pendingPlanPurchase {
+                    let confirmBase = language.text(
+                        "account.confirm_plan_msg_fmt",
+                        localizedPlanName(plan),
+                        plan.days,
+                        TotoroxCurrency.formatVND(plan.amountVnd),
+                        TotoroxCurrency.formatVND(license.realBalanceVnd)
+                    )
+                    let confirmBonus = plan.resolvedBonusVnd > 0
+                        ? "\n" + language.text("account.plan_bonus_line_fmt", TotoroxCurrency.formatVND(plan.resolvedBonusVnd))
+                        : ""
                     TotoroxDialogCard(
                         icon: "bag.fill",
                         tone: .mint,
                         title: license.hasActivePackage
                             ? language.text("account.confirm_renew_plan_title")
                             : language.text("account.confirm_buy_plan_title"),
-                        message: language.text(
-                            "account.confirm_plan_msg_fmt",
-                            localizedPlanName(plan),
-                            plan.days,
-                            TotoroxCurrency.formatVND(plan.amountVnd),
-                            TotoroxCurrency.formatVND(license.balanceVnd)
-                        ),
+                        message: confirmBase + confirmBonus,
                         primaryAction: TotoroxDialogAction(
                             title: language.text("common.confirm")
                         ) {
@@ -271,7 +282,7 @@ struct SettingsView: View {
                 Button {
                     guard selectedTab != tab else { return }
                     TotoroxHaptics.lightTap()
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.84)) {
                         selectedTab = tab
                     }
                 } label: {
@@ -281,6 +292,7 @@ struct SettingsView: View {
                         Text(tab.title(for: language))
                             .font(.system(size: 14, weight: .bold))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.78)
 
                         if tab == .account && !license.isDeviceVerified {
                             Circle()
@@ -290,7 +302,7 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(isSelected ? .white : TotoroxTheme.textSecondary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 36)
+                    .frame(height: 44)
                     .background {
                         if isSelected {
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -301,7 +313,8 @@ struct SettingsView: View {
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(4)
@@ -407,8 +420,10 @@ struct SettingsView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
                     }
-                    .padding(.vertical, 4)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(TotoroxPressScaleStyle())
 
                 Divider()
 
@@ -427,8 +442,10 @@ struct SettingsView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
                     }
-                    .padding(.vertical, 4)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(TotoroxPressScaleStyle())
             }
             .totoroxCard()
 
@@ -497,39 +514,61 @@ struct SettingsView: View {
 
             Divider()
 
-            HStack(alignment: .center, spacing: 10) {
-                Image(systemName: "wallet.pass.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(TotoroxTheme.mintAccent)
-                    .frame(width: 24)
-
-                Text(language.text("account.wallet_balance_label"))
-                    .font(.system(size: 14))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-
-                Spacer(minLength: 8)
-
-                Text(TotoroxCurrency.formatVND(license.balanceVnd))
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundStyle(TotoroxTheme.mintAccent)
-
-                if let storeURL = URL(string: "https://totorox.io.vn") {
-                    Button {
-                        openURL(storeURL)
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text(language.text("account.wallet_topup_short"))
-                                .font(.system(size: 11, weight: .semibold))
-                        }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "wallet.pass.fill")
+                        .font(.system(size: 16))
                         .foregroundStyle(TotoroxTheme.mintAccent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(TotoroxTheme.mintAccent.opacity(0.12))
-                        .clipShape(Capsule())
+                        .frame(width: 24)
+
+                    Text(language.text("account.real_wallet_balance_label"))
+                        .font(.system(size: 14))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+
+                    Spacer(minLength: 8)
+
+                    Text(TotoroxCurrency.formatVND(license.realBalanceVnd))
+                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+
+                    if let storeURL = URL(string: "https://totorox.io.vn") {
+                        Button {
+                            openURL(storeURL)
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(language.text("account.wallet_topup_short"))
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(TotoroxTheme.mintAccent.opacity(0.12))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
-                    .buttonStyle(.plain)
+                }
+
+                if license.bonusBalanceVnd > 0 {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "gift.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Color.orange)
+                            .frame(width: 24)
+
+                        Text(language.text("account.promo_balance_label"))
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Spacer(minLength: 8)
+
+                        Text(TotoroxCurrency.formatVND(license.bonusBalanceVnd))
+                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color.orange)
+                    }
                 }
             }
 
@@ -603,8 +642,10 @@ struct SettingsView: View {
                         .foregroundStyle(TotoroxTheme.textPrimary)
                     Spacer()
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(license.isRefreshing)
 
             Divider()
@@ -651,8 +692,10 @@ struct SettingsView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TotoroxPressScaleStyle())
 
             Divider()
 
@@ -672,8 +715,10 @@ struct SettingsView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TotoroxPressScaleStyle())
 
             Divider()
 
@@ -690,8 +735,10 @@ struct SettingsView: View {
                         .foregroundStyle(Color.red)
                     Spacer()
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(TotoroxPressScaleStyle())
         }
         .totoroxCard()
     }
@@ -793,14 +840,25 @@ struct SettingsView: View {
                                 .frame(width: 20)
                         }
 
-                        Text(
-                            isActive
-                            ? language.text("account.renew_plan_wallet_fmt", planTitle)
-                            : language.text("account.buy_plan_wallet_fmt", planTitle)
-                        )
-                        .font(.system(size: 13.5, weight: .bold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(
+                                isActive
+                                ? language.text("account.renew_plan_wallet_fmt", planTitle)
+                                : language.text("account.buy_plan_wallet_fmt", planTitle)
+                            )
+                            .font(.system(size: 13.5, weight: .bold))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                            if plan.resolvedBonusVnd > 0 {
+                                Text(language.text("account.plan_bonus_short_fmt", TotoroxCurrency.formatVND(plan.resolvedBonusVnd)))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color.white.opacity(0.92))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                        }
 
                         Spacer(minLength: 6)
 
@@ -810,6 +868,7 @@ struct SettingsView: View {
                             .padding(.vertical, 3)
                             .background(Color.white.opacity(0.22))
                             .clipShape(Capsule())
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 12)
@@ -818,7 +877,7 @@ struct SettingsView: View {
                     .background(TotoroxTheme.mintAccent)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
                 .disabled(isPurchasingPlan)
 
                 Button {
@@ -852,7 +911,7 @@ struct SettingsView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
             }
         }
         .padding(12)
@@ -873,11 +932,11 @@ struct SettingsView: View {
             planActionNotice = .walletLocked(Self.formatSecurityTimestamp(user.walletLockedDate))
             return
         }
-        if license.balanceVnd < plan.amountVnd {
+        if license.realBalanceVnd < plan.amountVnd {
             planActionNotice = .insufficientBalance(
                 planName: localizedPlanName(plan),
                 requiredVnd: plan.amountVnd,
-                shortfallVnd: plan.amountVnd - license.balanceVnd
+                shortfallVnd: plan.amountVnd - license.realBalanceVnd
             )
             return
         }
@@ -891,12 +950,21 @@ struct SettingsView: View {
 
         switch await license.purchasePlan(packageId: plan.id) {
         case .success(let resp):
-            purchaseSuccessMessage = language.text(
+            let baseSuccess = language.text(
                 "account.plan_purchase_success_fmt",
                 localizedPlanName(plan),
                 resp.daysAdded,
                 TotoroxCurrency.formatVND(resp.paidVnd)
             )
+            let bonusGot = resp.bonusVnd ?? plan.resolvedBonusVnd
+            if bonusGot > 0 {
+                purchaseSuccessMessage = baseSuccess + "\n" + language.text(
+                    "account.plan_bonus_line_fmt",
+                    TotoroxCurrency.formatVND(bonusGot)
+                )
+            } else {
+                purchaseSuccessMessage = baseSuccess
+            }
         case .failure(let err):
             planActionNotice = .purchaseFailed(err.localizedDescription)
         }
@@ -928,17 +996,21 @@ struct SettingsView: View {
                 onDismiss: { planActionNotice = nil }
             )
         case .insufficientBalance(let planName, let requiredVnd, let shortfallVnd):
+            let baseInsuffMsg = language.text(
+                "account.insufficient_balance_msg_fmt",
+                planName,
+                TotoroxCurrency.formatVND(requiredVnd),
+                TotoroxCurrency.formatVND(license.realBalanceVnd),
+                TotoroxCurrency.formatVND(shortfallVnd)
+            )
+            let promoInsuffNote = license.bonusBalanceVnd > 0
+                ? "\n\n" + language.text("account.promo_balance_inline_fmt", TotoroxCurrency.formatVND(license.bonusBalanceVnd))
+                : ""
             TotoroxDialogCard(
                 icon: "wallet.pass.fill",
                 tone: .warning,
                 title: language.text("account.insufficient_balance_title"),
-                message: language.text(
-                    "account.insufficient_balance_msg_fmt",
-                    planName,
-                    TotoroxCurrency.formatVND(requiredVnd),
-                    TotoroxCurrency.formatVND(license.balanceVnd),
-                    TotoroxCurrency.formatVND(shortfallVnd)
-                ),
+                message: baseInsuffMsg + promoInsuffNote,
                 primaryAction: TotoroxDialogAction(title: language.text("account.topup_web_button")) {
                     planActionNotice = nil
                     if let url = URL(string: "https://totorox.io.vn") {
@@ -978,7 +1050,7 @@ struct SettingsView: View {
             .background(TotoroxTheme.mintAccent.opacity(0.12))
             .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 
     private func copyToClipboard(_ value: String) {
@@ -1162,6 +1234,7 @@ struct ChangePasswordSheet: View {
                 }
                 .padding(18)
             }
+            .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
             .background(TotoroxTheme.pageBackground.ignoresSafeArea())
             .navigationTitle(language.text("change_password.nav_title"))
@@ -1220,7 +1293,7 @@ struct ChangePasswordSheet: View {
                             .font(.system(size: 14))
                             .foregroundStyle(TotoroxTheme.textSecondary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
             }
             .padding(.horizontal, 12)
@@ -1428,6 +1501,7 @@ private struct LoopingBannerVideoView: UIViewRepresentable {
         private var player: AVQueuePlayer?
         private var looper: AVPlayerLooper?
         private var activeObserver: NSObjectProtocol?
+        private var resignObserver: NSObjectProtocol?
 
         func load(url: URL, into view: BannerPlayerContainerView) {
             if currentURL == url, let player {
@@ -1463,6 +1537,14 @@ private struct LoopingBannerVideoView: UIViewRepresentable {
                 queuePlayer?.play()
             }
 
+            resignObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.willResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak queuePlayer] _ in
+                queuePlayer?.pause()
+            }
+
             queuePlayer.play()
         }
 
@@ -1470,6 +1552,10 @@ private struct LoopingBannerVideoView: UIViewRepresentable {
             if let observer = activeObserver {
                 NotificationCenter.default.removeObserver(observer)
                 activeObserver = nil
+            }
+            if let observer = resignObserver {
+                NotificationCenter.default.removeObserver(observer)
+                resignObserver = nil
             }
             looper?.disableLooping()
             looper = nil
@@ -1482,6 +1568,9 @@ private struct LoopingBannerVideoView: UIViewRepresentable {
 
         deinit {
             if let observer = activeObserver {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            if let observer = resignObserver {
                 NotificationCenter.default.removeObserver(observer)
             }
             looper?.disableLooping()
@@ -1603,6 +1692,7 @@ struct TelegramLinkSheet: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
                             }
+                            .buttonStyle(TotoroxPressScaleStyle())
                         }
                         .totoroxCard()
                     } else {
@@ -1626,6 +1716,7 @@ struct TelegramLinkSheet: View {
                                     Image(systemName: showPassword ? "eye.slash" : "eye")
                                         .foregroundStyle(TotoroxTheme.textSecondary)
                                 }
+                                .buttonStyle(TotoroxPressScaleStyle())
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 11)
@@ -1658,6 +1749,7 @@ struct TelegramLinkSheet: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(TotoroxTheme.pageBackground.ignoresSafeArea())
             .navigationTitle(isLinked ? language.text("telegram.sheet_unlink_title") : language.text("telegram.sheet_link_title"))
             .navigationBarTitleDisplayMode(.inline)

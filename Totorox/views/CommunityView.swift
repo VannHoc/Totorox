@@ -45,6 +45,8 @@ private enum FrameFilterOption: Int, CaseIterable, Identifiable {
 @MainActor
 private final class CommunityViewModel: ObservableObject {
     @Published var leaderboardEntries: [LeaderboardEntry] = []
+    @Published private(set) var topThreeEntries: [LeaderboardEntry] = []
+    @Published private(set) var restEntries: [LeaderboardEntry] = []
     @Published var leaderboardMe: LeaderboardMeInfo? = nil
     @Published var isLoadingLeaderboard: Bool = false
     @Published var onlineCount: Int = 0
@@ -64,6 +66,10 @@ private final class CommunityViewModel: ObservableObject {
         isLoadingLeaderboard = false
         if case .success(let resp) = res {
             leaderboardEntries = resp.entries
+            topThreeEntries = resp.entries
+                .filter { $0.rank <= 3 }
+                .sorted { $0.rank < $1.rank }
+            restEntries = resp.entries.filter { $0.rank > 3 }
             leaderboardMe = resp.me
             onlineCount = resp.online ?? 0
         }
@@ -146,6 +152,7 @@ private enum CommunityFormatters {
 }
 
 private struct LeaderboardMedalBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
     let rank: Int
 
     private var iconName: String? {
@@ -184,7 +191,7 @@ private struct LeaderboardMedalBadge: View {
             Text("#\(rank)")
                 .font(.system(size: 11.5, weight: .heavy, design: .rounded))
         }
-        .foregroundStyle(pillForeground)
+        .foregroundStyle(colorScheme == .dark ? pillForeground : TotoroxTheme.textPrimary)
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 9)
@@ -211,6 +218,7 @@ struct CommunityView: View {
     @Namespace private var tabNamespace
 
     @State private var selectedTab: CommunitySubTab = .forum
+    @State private var mountedTabs: Set<CommunitySubTab> = [.forum]
     @State private var forumComposeRequested: Bool = false
     @State private var frameFilter: FrameFilterOption = .all
     @State private var showAvatarSheet: Bool = false
@@ -242,29 +250,48 @@ struct CommunityView: View {
                 communityHeader
                 subTabBar
 
-                Group {
-                    switch selectedTab {
-                    case .forum:
+                ZStack {
+                    if mountedTabs.contains(.forum) {
                         ForumBoardView(composeRequested: $forumComposeRequested)
-                    case .leaderboard:
+                            .opacity(selectedTab == .forum ? 1 : 0)
+                            .allowsHitTesting(selectedTab == .forum)
+                            .accessibilityHidden(selectedTab != .forum)
+                            .effectsVisible(selectedTab == .forum)
+                    }
+                    if mountedTabs.contains(.leaderboard) {
                         leaderboardBody
-                    case .frames:
+                            .opacity(selectedTab == .leaderboard ? 1 : 0)
+                            .allowsHitTesting(selectedTab == .leaderboard)
+                            .accessibilityHidden(selectedTab != .leaderboard)
+                            .effectsVisible(selectedTab == .leaderboard)
+                    }
+                    if mountedTabs.contains(.frames) {
                         framesBody
+                            .opacity(selectedTab == .frames ? 1 : 0)
+                            .allowsHitTesting(selectedTab == .frames)
+                            .accessibilityHidden(selectedTab != .frames)
+                            .effectsVisible(selectedTab == .frames)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .effectsVisible(!showAvatarSheet && previewingFrame == nil)
+            }
+        }
+        .onChange(of: selectedTab) { newTab in
+            if !mountedTabs.contains(newTab) {
+                mountedTabs.insert(newTab)
             }
         }
         .tint(TotoroxTheme.mintAccent)
         .sheet(isPresented: $showAvatarSheet) {
             customAvatarSheet
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+                .presentationDetents([.medium, .large])
+                .totoroxSheetChrome()
         }
         .sheet(item: $previewingFrame) { frame in
             framePreviewSheet(for: frame)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetents([.large])
+                .totoroxSheetChrome()
         }
         .onChange(of: selectedAvatarPhoto) { newItem in
             guard let newItem else { return }
@@ -285,6 +312,7 @@ struct CommunityView: View {
             }
         }
         .onAppear {
+            RegaliaPrewarmer.warmUpIfNeeded()
             Task {
                 await vm.loadLeaderboard()
                 await vm.loadFrames()
@@ -318,6 +346,7 @@ struct CommunityView: View {
                 )
             }
             .frame(height: 170)
+            .drawingGroup()
             .ignoresSafeArea(edges: .top)
 
             Spacer()
@@ -335,7 +364,7 @@ struct CommunityView: View {
             } label: {
                 headerCircleIcon("arrow.left", isHighlighted: false)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle())
             .accessibilityLabel(language.text("common.back"))
 
             Spacer(minLength: 8)
@@ -378,8 +407,8 @@ struct CommunityView: View {
                     isHighlighted: false
                 )
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(language.text("forum.new_post"))
+            .buttonStyle(TotoroxPressScaleStyle())
+            .accessibilityLabel(language.text(selectedTab == .forum ? "forum.new_post" : "folders.refresh"))
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -408,6 +437,8 @@ struct CommunityView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(isHighlighted ? TotoroxTheme.mintAccent : TotoroxTheme.textPrimary)
         }
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
     }
 
     private var subTabBar: some View {
@@ -416,9 +447,13 @@ struct CommunityView: View {
                 let isSelected = (selectedTab == tab)
                 Button {
                     TotoroxHaptics.lightTap()
-                    withAnimation(motionAnimation) {
-                        selectedTab = tab
+                    if selectedTab == .forum && tab != .forum {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     }
+                    if !mountedTabs.contains(tab) {
+                        mountedTabs.insert(tab)
+                    }
+                    selectedTab = tab
                     if tab == .leaderboard {
                         if vm.leaderboardEntries.isEmpty {
                             Task { await vm.loadLeaderboard() }
@@ -437,37 +472,27 @@ struct CommunityView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                     }
-                    .foregroundStyle(isSelected ? .white : TotoroxTheme.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 8.5)
+                    .foregroundStyle(isSelected ? TotoroxTheme.onMint : TotoroxTheme.textSecondary)
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Capsule())
                     .background {
                         if isSelected {
                             Capsule()
-                                .fill(XianxiaPalette.auroraGradient)
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(XianxiaPalette.auroraPale.opacity(0.45), lineWidth: 0.8)
-                                )
-                                .shadow(color: XianxiaPalette.emeraldMid.opacity(0.32), radius: 6, x: 0, y: 2)
+                                .fill(TotoroxTheme.mintAccent)
                                 .matchedGeometryEffect(id: "community_tab_pill", in: tabNamespace)
                         }
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(4)
         .background(TotoroxTheme.cardBackground.opacity(isDark ? 0.88 : 0.94))
         .clipShape(Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(
-                    TotoroxTheme.mintAccent.opacity(isDark ? 0.25 : 0.18),
-                    lineWidth: 0.9
-                )
-        )
-        .shadow(color: TotoroxTheme.shadowColor, radius: 6, x: 0, y: 2)
+        .animation(motionAnimation, value: selectedTab)
+        .shadow(color: TotoroxTheme.shadowColor, radius: 4, y: 2)
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
     }
@@ -503,7 +528,7 @@ struct CommunityView: View {
 
     private var leaderboardBody: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 14) {
+            LazyVStack(spacing: 14) {
                 if let me = vm.leaderboardMe {
                     myLeaderboardCard(me)
                 }
@@ -519,22 +544,34 @@ struct CommunityView: View {
                     )
                     .padding(.top, 44)
                 } else {
-                    let topThree = vm.leaderboardEntries
-                        .filter { $0.rank <= 3 }
-                        .sorted { $0.rank < $1.rank }
-                    let restEntries = vm.leaderboardEntries.filter { $0.rank > 3 }
-
-                    if !topThree.isEmpty {
-                        topThreePodiumSection(topThree)
+                    if !vm.topThreeEntries.isEmpty {
+                        topThreePodiumSection(vm.topThreeEntries)
                     }
 
-                    if !restEntries.isEmpty {
-                        VStack(spacing: 0) {
-                            ForEach(Array(restEntries.enumerated()), id: \.element.id) { index, entry in
-                                if index > 0 {
-                                    Divider().overlay(TotoroxTheme.dividerColor)
+                    if !vm.restEntries.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "list.number")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(TotoroxTheme.mintAccent)
+                                Text(isVietnamese ? "Xếp hạng tiếp theo" : "Other Rankings")
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.top, 11)
+                            .padding(.bottom, 7)
+
+                            Divider().opacity(0.55).padding(.horizontal, 14)
+
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(vm.restEntries.enumerated()), id: \.element.id) { index, entry in
+                                    if index > 0 {
+                                        Divider().opacity(0.55).padding(.horizontal, 14)
+                                    }
+                                    leaderboardFlatRow(for: entry)
                                 }
-                                leaderboardFlatRow(for: entry)
                             }
                         }
                         .totoroxCard(cornerRadius: 18, padding: 0)
@@ -544,45 +581,45 @@ struct CommunityView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func myLeaderboardCard(_ me: LeaderboardMeInfo) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                TitleAvatarFrameView(
+            HStack(alignment: .top, spacing: 12) {
+                AvatarWithTitleClusterView(
                     username: me.username,
                     frame: me.frame,
-                    size: 42,
+                    avatarSize: 46,
                     customImage: me.isAnonymous ? nil : avatarStore.avatarImage(for: me.userId),
                     avatarUrl: me.isAnonymous ? nil : me.avatarUrl,
                     isAnonymous: me.isAnonymous,
                     animate: true
                 )
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(me.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : me.username)
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .lineLimit(1)
-                        if let frame = me.frame {
-                            TitleBadgePillView(frame: frame, compact: true, animate: true)
-                        }
+                VStack(alignment: .leading, spacing: 5) {
+                    if let rank = me.rank {
+                        LeaderboardMedalBadge(rank: rank)
                     }
+
+                    Text(me.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : me.username)
+                        .font(.system(size: 16.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .lineLimit(1)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.75)
 
                     Text(
                         me.rank.map { language.text("community.leaderboard.my_rank_fmt", $0, formatVND(me.totalTopupVnd)) }
                             ?? language.text("community.leaderboard.unranked_fmt", formatVND(me.totalTopupVnd))
                     )
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(TotoroxTheme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.80)
                 }
-
-                Spacer(minLength: 4)
-
-                if let rank = me.rank {
-                    LeaderboardMedalBadge(rank: rank)
-                }
+                .padding(.top, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Divider().overlay(TotoroxTheme.dividerColor)
@@ -600,178 +637,351 @@ struct CommunityView: View {
             .tint(TotoroxTheme.mintAccent)
             .disabled(vm.isUpdatingPrivacy)
         }
-        .padding(16)
+        .padding(15)
         .background {
-            ZStack(alignment: .top) {
-                TotoroxTheme.activeCardBackground
-                LinearGradient(
-                    colors: [TotoroxTheme.mintAccent.opacity(isDark ? 0.14 : 0.08), .clear],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            }
+            TitleEffectCardBackdrop(frame: me.frame, isDark: isDark)
         }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(TotoroxTheme.mintAccent.opacity(isDark ? 0.34 : 0.24), lineWidth: 1)
+                .strokeBorder(TitleEffectCardBackdrop.borderColor(for: me.frame, isDark: isDark), lineWidth: 1.05)
         )
         .shadow(color: TotoroxTheme.shadowColor, radius: 10, x: 0, y: 4)
     }
 
     @ViewBuilder
     private func topThreePodiumSection(_ sortedTopThree: [LeaderboardEntry]) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 10) {
-                ForEach(sortedTopThree) { entry in
-                    podiumCard(for: entry, isCenterChampion: entry.rank == 1)
+        let stageContent = Group {
+            if dynamicTypeSize >= .xxLarge {
+                VStack(spacing: 10) {
+                    ForEach(sortedTopThree) { entry in
+                        podiumCard(for: entry, isCenterChampion: entry.rank == 1)
+                    }
                 }
-            }
-        } else {
-            // Sắp xếp chuẩn Tiên Đài Podium: #2 (trái) — #1 (giữa, cao nhất) — #3 (phải)
-            let ordered: [LeaderboardEntry] = {
-                if sortedTopThree.count == 3 {
-                    return [sortedTopThree[1], sortedTopThree[0], sortedTopThree[2]]
-                }
-                return sortedTopThree
-            }()
+            } else {
+                // Sắp xếp chuẩn Tiên Đài Podium: #2 (trái) — #1 (giữa, cao nhất) — #3 (phải)
+                let ordered: [LeaderboardEntry] = {
+                    if sortedTopThree.count == 3 {
+                        return [sortedTopThree[1], sortedTopThree[0], sortedTopThree[2]]
+                    }
+                    return sortedTopThree
+                }()
 
-            HStack(alignment: .bottom, spacing: 8) {
-                ForEach(ordered) { entry in
-                    podiumCard(for: entry, isCenterChampion: entry.rank == 1)
+                HStack(alignment: .bottom, spacing: 8) {
+                    ForEach(ordered) { entry in
+                        podiumCard(for: entry, isCenterChampion: entry.rank == 1)
+                    }
                 }
             }
-            .padding(.top, 6)
+        }
+
+        VStack(spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(XianxiaPalette.imperialGold)
+                Text(isVietnamese ? "BẢNG VÀNG VINH DANH" : "HALL OF FAME")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .tracking(0.8)
+                    .foregroundStyle(
+                        isDark
+                            ? Color(red: 0.99, green: 0.87, blue: 0.56)
+                            : Color(red: 0.52, green: 0.34, blue: 0.04)
+                    )
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(XianxiaPalette.imperialGold)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(
+                Capsule()
+                    .fill(XianxiaPalette.imperialGold.opacity(isDark ? 0.16 : 0.12))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(XianxiaPalette.imperialGold.opacity(isDark ? 0.34 : 0.28), lineWidth: 0.8)
+                    )
+            )
+
+            stageContent
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+        .background {
+            ZStack {
+                LinearGradient(
+                    colors: isDark
+                        ? [
+                            Color(red: 0.14, green: 0.13, blue: 0.10),
+                            Color(red: 0.08, green: 0.12, blue: 0.11),
+                            Color(red: 0.09, green: 0.10, blue: 0.13)
+                        ]
+                        : [
+                            Color(red: 0.99, green: 0.96, blue: 0.89),
+                            Color(red: 0.94, green: 0.98, blue: 0.96),
+                            Color(red: 0.96, green: 0.97, blue: 0.99)
+                        ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                RadialGradient(
+                    colors: [
+                        XianxiaPalette.imperialGold.opacity(isDark ? 0.24 : 0.20),
+                        XianxiaPalette.auroraGlow.opacity(isDark ? 0.08 : 0.06),
+                        .clear
+                    ],
+                    center: .top,
+                    startRadius: 12,
+                    endRadius: 210
+                )
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            XianxiaPalette.imperialGold.opacity(isDark ? 0.42 : 0.36),
+                            TotoroxTheme.mintAccent.opacity(isDark ? 0.22 : 0.18),
+                            XianxiaPalette.bronzeFlame.opacity(isDark ? 0.24 : 0.18)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.0
+                )
+        )
+        .shadow(
+            color: XianxiaPalette.imperialGold.opacity(isDark ? 0.14 : 0.10),
+            radius: 14,
+            x: 0,
+            y: 6
+        )
+    }
+
+    private func podiumPalette(for rank: Int) -> (
+        accent: Color,
+        bgColors: [Color],
+        halo: Color,
+        borderColors: [Color],
+        amountBg: Color,
+        pedestalColors: [Color]
+    ) {
+        switch rank {
+        case 1:
+            return (
+                accent: XianxiaPalette.imperialGold,
+                bgColors: isDark
+                    ? [Color(red: 0.27, green: 0.19, blue: 0.05), Color(red: 0.16, green: 0.12, blue: 0.04), Color(red: 0.11, green: 0.09, blue: 0.05)]
+                    : [Color(red: 1.00, green: 0.95, blue: 0.77), Color(red: 1.00, green: 0.91, blue: 0.67), Color(red: 1.00, green: 0.98, blue: 0.91)],
+                halo: Color(red: 1.00, green: 0.78, blue: 0.22),
+                borderColors: [Color(red: 0.98, green: 0.78, blue: 0.22), Color(red: 0.86, green: 0.56, blue: 0.06), Color(red: 0.99, green: 0.84, blue: 0.36)],
+                amountBg: isDark ? Color(red: 0.36, green: 0.26, blue: 0.06) : Color(red: 0.98, green: 0.86, blue: 0.52).opacity(0.65),
+                pedestalColors: [Color(red: 0.88, green: 0.60, blue: 0.08), Color(red: 0.99, green: 0.82, blue: 0.30), Color(red: 0.85, green: 0.56, blue: 0.06)]
+            )
+        case 2:
+            return (
+                accent: XianxiaPalette.silverJade,
+                bgColors: isDark
+                    ? [Color(red: 0.16, green: 0.20, blue: 0.28), Color(red: 0.11, green: 0.14, blue: 0.20), Color(red: 0.09, green: 0.11, blue: 0.16)]
+                    : [Color(red: 0.91, green: 0.94, blue: 0.99), Color(red: 0.84, green: 0.89, blue: 0.97), Color(red: 0.97, green: 0.98, blue: 1.00)],
+                halo: Color(red: 0.62, green: 0.74, blue: 0.92),
+                borderColors: [Color(red: 0.74, green: 0.81, blue: 0.92), Color(red: 0.50, green: 0.58, blue: 0.70), Color(red: 0.78, green: 0.85, blue: 0.95)],
+                amountBg: isDark ? Color(red: 0.20, green: 0.25, blue: 0.34) : Color(red: 0.79, green: 0.85, blue: 0.94).opacity(0.65),
+                pedestalColors: [Color(red: 0.56, green: 0.64, blue: 0.76), Color(red: 0.82, green: 0.87, blue: 0.95), Color(red: 0.52, green: 0.60, blue: 0.72)]
+            )
+        default:
+            return (
+                accent: XianxiaPalette.bronzeFlame,
+                bgColors: isDark
+                    ? [Color(red: 0.23, green: 0.14, blue: 0.08), Color(red: 0.15, green: 0.10, blue: 0.06), Color(red: 0.11, green: 0.08, blue: 0.06)]
+                    : [Color(red: 0.99, green: 0.92, blue: 0.85), Color(red: 0.96, green: 0.85, blue: 0.74), Color(red: 1.00, green: 0.97, blue: 0.94)],
+                halo: Color(red: 0.92, green: 0.58, blue: 0.32),
+                borderColors: [Color(red: 0.90, green: 0.60, blue: 0.35), Color(red: 0.70, green: 0.38, blue: 0.16), Color(red: 0.94, green: 0.68, blue: 0.44)],
+                amountBg: isDark ? Color(red: 0.30, green: 0.17, blue: 0.09) : Color(red: 0.94, green: 0.78, blue: 0.64).opacity(0.60),
+                pedestalColors: [Color(red: 0.72, green: 0.38, blue: 0.14), Color(red: 0.92, green: 0.62, blue: 0.36), Color(red: 0.68, green: 0.35, blue: 0.12)]
+            )
         }
     }
 
     private func podiumCard(for entry: LeaderboardEntry, isCenterChampion: Bool) -> some View {
-        let rankAccent: Color = {
+        let pal = podiumPalette(for: entry.rank)
+        let cardHeight: CGFloat = {
             switch entry.rank {
-            case 1: return XianxiaPalette.imperialGold
-            case 2: return XianxiaPalette.silverJade
-            case 3: return XianxiaPalette.bronzeFlame
-            default: return TotoroxTheme.mintAccent
+            case 1: return 222
+            case 2: return 198
+            default: return 188
             }
         }()
 
-        return VStack(spacing: isCenterChampion ? 9 : 7) {
+        return VStack(spacing: isCenterChampion ? 8 : 7) {
             LeaderboardMedalBadge(rank: entry.rank)
 
-            TitleAvatarFrameView(
-                username: entry.displayName,
-                frame: entry.frame,
-                size: isCenterChampion ? 46 : 36,
-                customImage: (entry.isMe && !entry.isAnonymous) ? avatarStore.avatarImage(for: entry.userId) : nil,
-                avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
-                isAnonymous: entry.isAnonymous,
-                animate: true
-            )
+            VStack(spacing: entry.frame != nil ? 0 : 4) {
+                ZStack {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [pal.halo.opacity(isDark ? 0.38 : 0.32), .clear],
+                                center: .center,
+                                startRadius: 8,
+                                endRadius: isCenterChampion ? 45 : 39
+                            )
+                        )
+                        .frame(width: isCenterChampion ? 76 : 68, height: isCenterChampion ? 76 : 68)
 
-            VStack(spacing: 3) {
-                Text(entry.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : entry.displayName)
-                    .font(.system(size: isCenterChampion ? 13.5 : 12.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.72)
+                    TitleAvatarFrameView(
+                        username: entry.displayName,
+                        frame: entry.frame,
+                        size: isCenterChampion ? 46 : 44,
+                        customImage: (entry.isMe && !entry.isAnonymous) ? avatarStore.avatarImage(for: entry.userId) : nil,
+                        avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
+                        isAnonymous: entry.isAnonymous,
+                        animate: true
+                    )
+                }
 
                 if let frame = entry.frame {
-                    TitleBadgePillView(frame: frame, compact: true, animate: true)
+                    TitleBadgePillView(
+                        frame: frame,
+                        compact: true,
+                        animate: true,
+                        sizeScale: isCenterChampion ? 0.82 : 0.78,
+                        maxWidth: 96
+                    )
+                } else {
+                    Text(isVietnamese ? "Tân Thủ" : "Member")
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(pal.accent.opacity(isDark ? 0.16 : 0.12))
+                        .clipShape(Capsule())
                 }
             }
 
+            Text(entry.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : entry.displayName)
+                .font(.system(size: isCenterChampion ? 13.5 : 12.5, weight: .bold, design: .rounded))
+                .foregroundStyle(TotoroxTheme.textPrimary)
+                .lineLimit(1)
+                .allowsTightening(true)
+                .minimumScaleFactor(0.68)
+
+            Spacer(minLength: 2)
+
             Text(formatVND(entry.totalTopupVnd))
                 .font(.system(size: isCenterChampion ? 12.5 : 11.5, weight: .heavy, design: .monospaced))
-                .foregroundStyle(isCenterChampion ? XianxiaPalette.imperialGold : TotoroxTheme.textPrimary)
+                .foregroundStyle(isCenterChampion && isDark ? XianxiaPalette.imperialGold : TotoroxTheme.textPrimary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3.5)
-                .background(rankAccent.opacity(isDark ? 0.16 : 0.10))
+                .allowsTightening(true)
+                .minimumScaleFactor(0.65)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 4)
+                .background(pal.amountBg)
                 .clipShape(Capsule())
         }
-        .padding(.horizontal, 8)
-        .padding(.top, isCenterChampion ? 16 : 12)
-        .padding(.bottom, isCenterChampion ? 16 : 12)
+        .padding(.horizontal, 5)
+        .padding(.top, isCenterChampion ? 12 : 10)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
-        .frame(minHeight: isCenterChampion ? 168 : 146, alignment: .top)
+        .frame(minHeight: cardHeight, alignment: .top)
         .background {
             ZStack {
-                TotoroxTheme.activeCardBackground
                 LinearGradient(
-                    colors: [
-                        rankAccent.opacity(isCenterChampion ? (isDark ? 0.22 : 0.13) : (isDark ? 0.10 : 0.06)),
-                        .clear
-                    ],
+                    colors: pal.bgColors,
                     startPoint: .top,
                     endPoint: .bottom
                 )
+
+                // Ánh sáng chéo nhẹ tạo cảm giác kim loại trên bục vinh danh
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(isDark ? 0.10 : 0.48),
+                        .clear,
+                        pal.accent.opacity(isDark ? 0.12 : 0.08)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
             }
+        }
+        .overlay(alignment: .bottom) {
+            LinearGradient(
+                colors: pal.pedestalColors,
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(height: isCenterChampion ? 4.5 : 3.5)
         }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(
-                    entry.isMe
-                        ? TotoroxTheme.mintAccent
-                        : rankAccent.opacity(isCenterChampion ? 0.65 : 0.28),
-                    lineWidth: isCenterChampion || entry.isMe ? 1.3 : 0.9
+                    LinearGradient(
+                        colors: pal.borderColors,
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: isCenterChampion ? 1 : 0.65
                 )
         )
         .shadow(
-            color: isCenterChampion
-                ? XianxiaPalette.imperialGold.opacity(isDark ? 0.24 : 0.18)
-                : TotoroxTheme.shadowColor,
-            radius: isCenterChampion ? 12 : 6,
+            color: pal.accent.opacity(isCenterChampion ? 0.14 : 0.06),
+            radius: isCenterChampion ? 7 : 4,
             x: 0,
             y: 4
         )
     }
 
     private func leaderboardFlatRow(for entry: LeaderboardEntry) -> some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             Text("#\(entry.rank)")
                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                 .foregroundStyle(entry.isMe ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
-                .frame(minWidth: 32, alignment: .leading)
+                .frame(minWidth: 30, alignment: .leading)
 
-            TitleAvatarFrameView(
+            AvatarWithTitleClusterView(
                 username: entry.displayName,
                 frame: entry.frame,
-                size: 34,
+                avatarSize: 34,
                 customImage: (entry.isMe && !entry.isAnonymous) ? avatarStore.avatarImage(for: entry.userId) : nil,
                 avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
                 isAnonymous: entry.isAnonymous,
                 animate: true
             )
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(entry.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : entry.displayName)
-                        .font(.system(size: rowTitleSize, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                        .lineLimit(1)
-                    if let frame = entry.frame {
-                        TitleBadgePillView(frame: frame, compact: true, animate: true)
-                    }
-                }
+            HStack(spacing: 5) {
+                Text(entry.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : entry.displayName)
+                    .font(.system(size: rowTitleSize, weight: .semibold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .lineLimit(1)
+                    .allowsTightening(true)
+                    .minimumScaleFactor(0.75)
+
                 if entry.isMe {
                     Text(language.text("community.leaderboard.you_tag"))
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
                         .foregroundStyle(TotoroxTheme.mintAccent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.18 : 0.12))
+                        .clipShape(Capsule())
                 }
             }
-
-            Spacer(minLength: 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(formatVND(entry.totalTopupVnd))
                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                 .foregroundStyle(TotoroxTheme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(entry.isMe ? TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10) : Color.clear)
         .overlay(alignment: .leading) {
@@ -803,7 +1013,7 @@ struct CommunityView: View {
                         )
                         .padding(.top, 28)
                     } else {
-                        LazyVStack(spacing: 8) {
+                        LazyVStack(spacing: 12) {
                             ForEach(filteredFrames) { frame in
                                 frameCompactRow(for: frame)
                             }
@@ -817,6 +1027,7 @@ struct CommunityView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func filteredFramesList(from frames: [TitleFrameInfo]) -> [TitleFrameInfo] {
@@ -884,7 +1095,7 @@ struct CommunityView: View {
                             .background(TotoroxTheme.badgeBackground)
                             .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(vm.isEquippingFrameId != nil)
                 }
             }
@@ -962,14 +1173,15 @@ struct CommunityView: View {
                                 .font(.system(size: 12.5, weight: isSelected ? .bold : .medium, design: .rounded))
                             Text("\(count)")
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .opacity(isSelected ? 0.92 : 0.7)
+                                .opacity(isSelected ? 1 : 0.9)
                         }
-                        .foregroundStyle(isSelected ? .white : TotoroxTheme.textSecondary)
+                        .foregroundStyle(isSelected ? TotoroxTheme.onMint : TotoroxTheme.textSecondary)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 6.5)
+                        .padding(.vertical, 9)
                         .background {
                             if isSelected {
-                                Capsule().fill(XianxiaPalette.auroraGradient)
+                                Capsule().fill(TotoroxTheme.mintAccent)
+                                    .matchedGeometryEffect(id: "frameFilter", in: tabNamespace)
                             } else {
                                 Capsule().fill(TotoroxTheme.cardBackground)
                             }
@@ -981,8 +1193,11 @@ struct CommunityView: View {
                                     lineWidth: 0.8
                                 )
                         )
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
         }
@@ -991,85 +1206,91 @@ struct CommunityView: View {
     private func frameCompactRow(for frame: TitleFrameInfo) -> some View {
         let unlocked = frame.isUnlocked ?? false
         let equipped = frame.isEquipped ?? false
-        let cardShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         let adminDescription = resolvedAdminDescription(for: frame)
-        let kindText = frame.isAnimated
-            ? (isVietnamese ? "Khung động" : "Animated")
-            : (isVietnamese ? "Khung thường" : "Static")
 
-        return HStack(alignment: .center, spacing: 10) {
-            // Vùng danh hiệu: nhấn vào để xem trước hiệu ứng Avatar & Khung Chat
+        return VStack(alignment: .leading, spacing: 10) {
+            // Hàng 1: Danh hiệu chiếm trọn bề ngang để tên dài không bị cắt chữ (...)
             Button {
                 TotoroxHaptics.lightTap()
                 previewingFrame = frame
             } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        TitleBadgePillView(frame: frame, compact: true, animate: unlocked)
-                            .opacity(unlocked ? 1 : 0.65)
+                HStack(alignment: .center, spacing: 8) {
+                    TitleBadgePillView(frame: frame, compact: true, animate: unlocked)
+                        .opacity(unlocked ? 1 : 0.85)
+                        .layoutPriority(1)
 
-                        Text(kindText)
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
-                            .foregroundStyle(
-                                frame.isAnimated
-                                    ? XianxiaPalette.primaryColor(for: frame)
-                                    : TotoroxTheme.textSecondary
-                            )
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 2.5)
-                            .background(
-                                frame.isAnimated
-                                    ? XianxiaPalette.primaryColor(for: frame).opacity(isDark ? 0.16 : 0.10)
-                                    : TotoroxTheme.searchBackground
-                            )
-                            .clipShape(Capsule())
-                    }
+                    Spacer(minLength: 4)
 
-                    // Hiển thị đúng mô tả & điều kiện kích hoạt do Admin thiết đặt
-                    HStack(alignment: .top, spacing: 5) {
-                        Image(systemName: unlocked ? "checkmark.seal.fill" : "lock.fill")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(unlocked ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
-                            .padding(.top, 2)
-
-                        Text(adminDescription)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(TotoroxTheme.textSecondary)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
+                    if frame.isAnimated {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(isVietnamese ? "Động" : "Animated")
+                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        }
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .padding(.horizontal, 7.5)
+                        .padding(.vertical, 3)
+                        .background(XianxiaPalette.primaryColor(for: frame).opacity(isDark ? 0.16 : 0.10))
+                        .clipShape(Capsule())
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
 
-            // Nút con mắt xem trước + nút Trang bị / Đã trang bị / Chưa mở
-            HStack(spacing: 7) {
+            // Hàng 2: Điều kiện mở khóa bên trái + nút xem trước & Trang bị bên phải
+            HStack(alignment: .center, spacing: 10) {
                 Button {
                     TotoroxHaptics.lightTap()
                     previewingFrame = frame
                 } label: {
-                    Image(systemName: "eye.fill")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                        .frame(width: 32, height: 32)
-                        .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10))
-                        .clipShape(Circle())
-                        .overlay(
-                            Circle()
-                                .strokeBorder(TotoroxTheme.mintAccent.opacity(0.30), lineWidth: 0.8)
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isVietnamese ? "Xem trước danh hiệu" : "Preview frame")
+                    HStack(alignment: .center, spacing: 5) {
+                        Image(systemName: unlocked ? "checkmark.seal.fill" : "lock.fill")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(unlocked ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
 
-                framePrimaryActionButton(frame: frame, unlocked: unlocked, equipped: equipped)
+                        Text(adminDescription)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
+
+                HStack(spacing: 7) {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        previewingFrame = frame
+                    } label: {
+                        Image(systemName: "eye.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .frame(width: 36, height: 36)
+                            .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10))
+                            .clipShape(Circle())
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(TotoroxTheme.mintAccent.opacity(0.30), lineWidth: 0.8)
+                            )
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityLabel(isVietnamese ? "Xem trước danh hiệu" : "Preview frame")
+
+                    framePrimaryActionButton(frame: frame, unlocked: unlocked, equipped: equipped)
+                }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 11)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 14)
         .background {
             ZStack {
                 TotoroxTheme.activeCardBackground
@@ -1082,7 +1303,7 @@ struct CommunityView: View {
         .overlay(
             cardShape.strokeBorder(
                 equipped ? XianxiaPalette.imperialGold.opacity(0.45) : TotoroxTheme.cardBorderColor,
-                lineWidth: equipped ? 1.1 : 0.8
+                lineWidth: equipped ? 0.9 : 0.6
             )
         )
     }
@@ -1144,36 +1365,56 @@ struct CommunityView: View {
                         Spacer()
                     }
 
-                    HStack(spacing: 14) {
-                        TitleAvatarFrameView(
-                            username: displayUser,
-                            frame: frame,
-                            size: 68,
-                            showAuraHalo: true,
-                            customImage: myLocalAvatar,
-                            avatarUrl: license.currentUser?.avatarUrl,
-                            animate: true
-                        )
-                        .shadow(
-                            color: frame.isAnimated
-                                ? accent.opacity(previewGlowActive ? 0.55 : 0.22)
-                                : accent.opacity(0.20),
-                            radius: frame.isAnimated && previewGlowActive ? 14 : 6
-                        )
+                    HStack(alignment: .center, spacing: 14) {
+                        VStack(spacing: -2) {
+                            ZStack {
+                                if frame.isAnimated {
+                                    Circle()
+                                        .fill(
+                                            RadialGradient(
+                                                colors: [accent.opacity(isDark ? 0.42 : 0.26), accent.opacity(0.08), .clear],
+                                                center: .center,
+                                                startRadius: 22,
+                                                endRadius: 50
+                                            )
+                                        )
+                                        .frame(width: 96, height: 96)
+                                        .scaleEffect(previewGlowActive ? 1.08 : 0.94)
+                                        .opacity(previewGlowActive ? 0.92 : 0.45)
+                                        .allowsHitTesting(false)
+                                }
+
+                                TitleAvatarFrameView(
+                                    username: displayUser,
+                                    frame: frame,
+                                    size: 68,
+                                    showAuraHalo: true,
+                                    customImage: myLocalAvatar,
+                                    avatarUrl: license.currentUser?.avatarUrl,
+                                    animate: true
+                                )
+                            }
+
+                            TitleBadgePillView(
+                                frame: frame,
+                                compact: true,
+                                animate: true,
+                                sizeScale: 0.88,
+                                maxWidth: 148
+                            )
+                        }
 
                         VStack(alignment: .leading, spacing: 5) {
                             Text(displayUser)
                                 .font(.system(size: 16, weight: .bold, design: .rounded))
                                 .foregroundStyle(TotoroxTheme.textPrimary)
 
-                            TitleBadgePillView(frame: frame, compact: true, animate: true)
-
                             Text(
                                 unlocked
                                     ? (isVietnamese ? "Đã đủ điều kiện kích hoạt" : "Unlocked & ready")
                                     : (isVietnamese ? "Đang xem thử (chưa mở khoá)" : "Preview only (locked)")
                             )
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(unlocked ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
                         }
 
@@ -1181,11 +1422,13 @@ struct CommunityView: View {
                     }
                 }
                 .padding(14)
-                .background(TotoroxTheme.cardBackground)
+                .background {
+                    TitleEffectCardBackdrop(frame: frame, isDark: isDark)
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(accent.opacity(0.32), lineWidth: 1)
+                        .strokeBorder(TitleEffectCardBackdrop.borderColor(for: frame, isDark: isDark), lineWidth: 1)
                 )
 
                 // 2. Xem trước HIỆU ỨNG KHUNG CHAT
@@ -1318,7 +1561,7 @@ struct CommunityView: View {
                             .background(TotoroxTheme.badgeBackground)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(vm.isEquippingFrameId != nil)
                 } else if unlocked {
                     Button {
@@ -1343,22 +1586,16 @@ struct CommunityView: View {
                         .background(XianxiaPalette.auroraGradient)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(vm.isEquippingFrameId != nil)
                 }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(TotoroxTheme.pageBackground.ignoresSafeArea())
-        .onAppear {
-            previewGlowActive = false
-            if !reduceMotion && frame.isAnimated {
-                withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
-                    previewGlowActive = true
-                }
-            }
-        }
+        .repeatingEffect($previewGlowActive, from: false, to: true, animation: .easeInOut(duration: 1.5), enabled: frame.isAnimated)
     }
 
     @ViewBuilder
@@ -1375,7 +1612,7 @@ struct CommunityView: View {
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .lineLimit(1)
             }
-            .foregroundStyle(XianxiaPalette.imperialGold)
+            .foregroundStyle(isDark ? XianxiaPalette.imperialGold : TotoroxTheme.textPrimary)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background(XianxiaPalette.imperialGoldSoft)
@@ -1404,9 +1641,11 @@ struct CommunityView: View {
                 .padding(.vertical, 7)
                 .background(XianxiaPalette.auroraGradient)
                 .clipShape(Capsule())
-                .shadow(color: XianxiaPalette.emeraldMid.opacity(0.30), radius: 4, x: 0, y: 1.5)
+                .shadow(color: XianxiaPalette.emeraldMid.opacity(0.15), radius: 4, x: 0, y: 1.5)
+                .frame(minHeight: 44)
+                .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(vm.isEquippingFrameId != nil)
         } else {
             HStack(spacing: 4) {
@@ -1522,7 +1761,7 @@ struct CommunityView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .disabled(avatarStore.isSyncing)
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
 
                 HStack(spacing: 10) {
                     if hasAvatar {
@@ -1552,13 +1791,14 @@ struct CommunityView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                         .disabled(avatarStore.isSyncing)
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
 
                     Button {
                         TotoroxHaptics.lightTap()
                         showAvatarSheet = false
                         withAnimation(motionAnimation) {
+                            mountedTabs.insert(.frames)
                             selectedTab = .frames
                         }
                         Task { await vm.loadFrames() }
@@ -1575,7 +1815,7 @@ struct CommunityView: View {
                         .background(TotoroxTheme.mintAccent.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
             }
 

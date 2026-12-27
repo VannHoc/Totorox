@@ -291,6 +291,9 @@ private enum CatalogTabStatusBadge {
     case maintenance
     case unlockedFree
     case unlockedPaid
+    case needsKey
+    case batchUpcoming
+    case batchClosed
     case locked(priceVnd: Int)
 }
 
@@ -301,11 +304,12 @@ private struct FieryHeroCardButton: View {
     var isMaintenance: Bool = false
     let action: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var activity = EffectActivity()
+    private var reduceMotion: Bool { activity.reduceMotion }
 
     var body: some View {
         Button(action: action) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !activity.shouldAnimate)) { context in
                 let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
                 let wave = 0.5 + 0.5 * sin(t * 2.35 + palette.phaseOffset)
                 let spinAngle = (t * 78.0 + palette.phaseOffset * 55.0)
@@ -382,6 +386,8 @@ private struct FieryHeroCardButton: View {
                                 endPoint: .bottom
                             )
                         }
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .allowsHitTesting(false)
@@ -447,15 +453,7 @@ private struct FieryHeroCardButton: View {
                 .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
         }
-        .buttonStyle(CatalogScalePressStyle())
-    }
-}
-
-private struct CatalogScalePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 }
 
@@ -467,6 +465,8 @@ struct CatalogView: View {
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @State private var selectedGenre: CatalogGenre = .all
+    @Namespace private var genreNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var maintenanceAlert: MaintenanceFeatureAlert? = nil
 
     private var filteredGames: [CatalogGameID] {
@@ -551,20 +551,38 @@ struct CatalogView: View {
 
     // MARK: - 1. Root Game List
 
+    @ViewBuilder
+    private func verticalConstrainedScroll<Content: View>(
+        topPadding: CGFloat = 10,
+        bottomPadding: CGFloat = 28,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let builtContent = content()
+        GeometryReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                builtContent
+                    .padding(.horizontal, 16)
+                    .padding(.top, topPadding)
+                    .padding(.bottom, bottomPadding)
+                    .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
+                    .clipped()
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     private var catalogRootContent: some View {
-        ScrollView(.vertical, showsIndicators: false) {
+        verticalConstrainedScroll(topPadding: 12, bottomPadding: 28) {
             VStack(alignment: .leading, spacing: 14) {
                 genreFilterStrip
 
-                VStack(spacing: 11) {
+                VStack(spacing: 14) {
                     ForEach(filteredGames) { game in
                         gameRowButton(for: game)
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 28)
         }
     }
 
@@ -575,19 +593,29 @@ struct CatalogView: View {
                     let isSelected = (selectedGenre == genre)
                     Button {
                         TotoroxHaptics.lightTap()
-                        withAnimation(.easeInOut(duration: 0.18)) {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.85)) {
                             selectedGenre = genre
                         }
                     } label: {
                         Text(genre.title(for: language))
                             .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? .white : TotoroxTheme.textSecondary)
+                            .foregroundStyle(isSelected ? TotoroxTheme.onMint : TotoroxTheme.textSecondary)
                             .padding(.horizontal, 15)
-                            .padding(.vertical, 7.5)
-                            .background(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
-                            .clipShape(Capsule())
+                            .padding(.vertical, 10)
+                            .background {
+                                if isSelected {
+                                    Capsule()
+                                        .fill(TotoroxTheme.mintAccent)
+                                        .matchedGeometryEffect(id: "genre", in: genreNamespace)
+                                } else {
+                                    Capsule().fill(TotoroxTheme.searchBackground)
+                                }
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
         }
@@ -601,14 +629,14 @@ struct CatalogView: View {
             }
         } label: {
             HStack(spacing: 12) {
-                gameIconView(for: game, size: 42)
+                gameIconView(for: game, size: 46)
 
                 Text(game.title(for: language))
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(TotoroxTheme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .layoutPriority(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 Spacer(minLength: 6)
 
@@ -619,10 +647,10 @@ struct CatalogView: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.55))
             }
-            .totoroxCard(cornerRadius: 16, padding: 12)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .totoroxCard(cornerRadius: 18, padding: 15)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .buttonStyle(CatalogScalePressStyle())
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 
     @ViewBuilder
@@ -657,12 +685,18 @@ struct CatalogView: View {
         if license.isFeatureUnderMaintenance(featureKey) {
             return .maintenance
         }
+        let item = license.featurePricing(for: featureKey)
         if license.isFeatureUnlocked(featureKey) {
-            let item = license.featurePricing(for: featureKey)
             let isFree = item?.isFree ?? (featureKey == "aov_skin" || featureKey == "merge_plan")
             return isFree ? .unlockedFree : .unlockedPaid
         }
-        let lockedPrice = license.featurePricing(for: featureKey)?.priceVnd ?? 10000
+        if let item, item.isBatchMode, item.batchStatus != "active" {
+            return item.batchStatus == "upcoming" ? .batchUpcoming : .batchClosed
+        }
+        if let item, item.isFree, !license.hasActivePackage, featureKey != "aov_skin" {
+            return .needsKey
+        }
+        let lockedPrice = item?.priceVnd ?? 10000
         return .locked(priceVnd: lockedPrice)
     }
 
@@ -702,7 +736,7 @@ struct CatalogView: View {
                 }
             }
 
-            ScrollView(.vertical, showsIndicators: false) {
+            verticalConstrainedScroll(topPadding: 10, bottomPadding: 28) {
                 VStack(alignment: .leading, spacing: 12) {
                     if game == .aov {
                         let modSkinTitle = language.text("catalog.aov.hero.mod_skin")
@@ -746,9 +780,6 @@ struct CatalogView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 28)
             }
         }
     }
@@ -782,7 +813,7 @@ struct CatalogView: View {
         )
 
         return Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(
@@ -797,7 +828,7 @@ struct CatalogView: View {
                         .foregroundStyle(isMaintenance ? Color.orange : item.accentColor)
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(item.title(for: language))
                         .font(.system(size: 15, weight: isHighlighted ? .bold : .semibold))
                         .foregroundStyle(
@@ -805,20 +836,20 @@ struct CatalogView: View {
                                 ? (isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68))
                                 : TotoroxTheme.textPrimary
                         )
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.82)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack(spacing: 3.5) {
                         Image(systemName: "clock.arrow.circlepath")
                             .font(.system(size: 9.5, weight: .semibold))
                         Text(featureUpdatedSubtitle(for: fKey))
                             .font(.system(size: 11, weight: .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(TotoroxTheme.textSecondary)
                 }
-                .layoutPriority(1)
 
                 Spacer(minLength: 4)
 
@@ -834,8 +865,8 @@ struct CatalogView: View {
                     )
                     .fixedSize()
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 13)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 15)
             .frame(maxWidth: .infinity)
             .background {
                 if isHighlighted {
@@ -848,9 +879,9 @@ struct CatalogView: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
                         isHighlighted
-                            ? item.accentColor.opacity(isDark ? 0.65 : 0.52)
+                            ? item.accentColor.opacity(isDark ? 0.4 : 0.32)
                             : TotoroxTheme.cardBorderColor,
-                        lineWidth: isHighlighted ? 1.25 : 0.8
+                        lineWidth: isHighlighted ? 1 : 0.6
                     )
             )
             .shadow(
@@ -862,7 +893,7 @@ struct CatalogView: View {
             .opacity(isMaintenance ? 0.84 : 1.0)
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(CatalogScalePressStyle())
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
 
     @ViewBuilder
@@ -907,6 +938,45 @@ struct CatalogView: View {
             .background(TotoroxTheme.mintAccent.opacity(0.13))
             .clipShape(Capsule())
 
+        case .needsKey:
+            HStack(spacing: 3.5) {
+                Image(systemName: "key.fill")
+                    .font(.system(size: 9, weight: .bold))
+                Text(language.text("catalog.status.needs_key"))
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(Color.orange)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.orange.opacity(0.14))
+            .clipShape(Capsule())
+
+        case .batchUpcoming:
+            HStack(spacing: 3.5) {
+                Image(systemName: "clock.fill")
+                    .font(.system(size: 9, weight: .bold))
+                Text(language.text("catalog.status.batch_upcoming"))
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(Color.blue)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.blue.opacity(0.13))
+            .clipShape(Capsule())
+
+        case .batchClosed:
+            HStack(spacing: 3.5) {
+                Image(systemName: "clock.badge.xmark.fill")
+                    .font(.system(size: 9, weight: .bold))
+                Text(language.text("catalog.status.batch_closed"))
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(Color.orange)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Color.orange.opacity(0.14))
+            .clipShape(Capsule())
+
         case .locked(let priceVnd):
             HStack(spacing: 3.5) {
                 Image(systemName: "lock.fill")
@@ -929,7 +999,7 @@ struct CatalogView: View {
         return VStack(spacing: 0) {
             compactSubheader(
                 backTitle: CatalogGameID.aov.title(for: language),
-                trailingGame: nil,
+                trailingGame: .aov,
                 isOnVibrantBackground: true,
                 vibrantLightAccent: CatalogScreenPalette.crimsonRed.accent(isDark: isDark)
             ) {
@@ -941,7 +1011,7 @@ struct CatalogView: View {
             if license.isFeatureUnlocked("aov_skin") {
                 ModStoreView(isEmbedded: true, config: .aovModSkin)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                verticalConstrainedScroll(topPadding: 10, bottomPadding: 32) {
                     FeatureUnlockGateView(
                         featureKey: "aov_skin",
                         fallbackTitle: language.text("catalog.aov.hero.mod_skin"),
@@ -949,9 +1019,6 @@ struct CatalogView: View {
                         accentColor: CatalogScreenPalette.crimsonRed.accent(isDark: isDark),
                         isOnVibrantBackground: true
                     )
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 32)
                 }
             }
         }
@@ -974,7 +1041,7 @@ struct CatalogView: View {
             if license.isFeatureUnlocked("merge_plan") {
                 MergeFileView(isEmbedded: true)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                verticalConstrainedScroll(topPadding: 10, bottomPadding: 32) {
                     FeatureUnlockGateView(
                         featureKey: "merge_plan",
                         fallbackTitle: language.text("catalog.aov.hero.merge"),
@@ -982,9 +1049,6 @@ struct CatalogView: View {
                         accentColor: CatalogScreenPalette.blazingGold.accent(isDark: isDark),
                         isOnVibrantBackground: true
                     )
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 32)
                 }
             }
         }
@@ -1041,7 +1105,7 @@ struct CatalogView: View {
             if license.isFeatureUnlocked(featureKey) {
                 ModStoreView(isEmbedded: true, config: storeConfig)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                verticalConstrainedScroll(topPadding: 10, bottomPadding: 32) {
                     FeatureUnlockGateView(
                         featureKey: featureKey,
                         fallbackTitle: feature.title(for: language),
@@ -1049,9 +1113,6 @@ struct CatalogView: View {
                         accentColor: feature.accentColor,
                         isOnVibrantBackground: isHokSkin
                     )
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 32)
                 }
             }
         }
@@ -1109,7 +1170,7 @@ struct CatalogView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle())
 
             Spacer(minLength: 8)
 
@@ -1120,6 +1181,7 @@ struct CatalogView: View {
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(useWhiteVibrantInk ? Color.white : TotoroxTheme.textPrimary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 .padding(.horizontal, isOnVibrantBackground ? 10 : 0)
                 .padding(.vertical, isOnVibrantBackground ? 4.5 : 0)

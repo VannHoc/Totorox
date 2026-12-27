@@ -395,6 +395,29 @@ public enum TotoInstallWorkDir {
     }
 }
 
+/// Serializes access to `TotoInstallWorkDir` so startup recovery and an immediate user install never race.
+private actor TotoWorkDirCoordinator {
+    static let shared = TotoWorkDirCoordinator()
+    private var inFlight = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func withExclusiveAccess<T: Sendable>(_ operation: @Sendable () async throws -> T) async rethrows -> T {
+        while inFlight {
+            await withCheckedContinuation { continuation in
+                waiters.append(continuation)
+            }
+        }
+        inFlight = true
+        defer {
+            inFlight = false
+            if !waiters.isEmpty {
+                waiters.removeFirst().resume()
+            }
+        }
+        return try await operation()
+    }
+}
+
 /// Điều phối khôi phục lúc khởi động và cài đặt `.toto` an toàn trên nền không khóa UI.
 @MainActor
 final class TotoInstallCoordinator: ObservableObject {
@@ -414,20 +437,22 @@ final class TotoInstallCoordinator: ObservableObject {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                let workDir = try TotoInstallWorkDir.resolveURL()
-                let outcome = try TotoInstaller.recover(workDir: workDir)
-                log("toto: startup recover outcome=\(outcome.rawValue)")
-                if outcome == .rolledBack {
-                    let message = AppLanguage.current.text("toto.recover.rolled_back_notice")
-                    Task { @MainActor in
-                        self.startupRollbackNotice = message
+        Task.detached(priority: .userInitiated) {
+            await TotoWorkDirCoordinator.shared.withExclusiveAccess {
+                do {
+                    let workDir = try TotoInstallWorkDir.resolveURL()
+                    let outcome = try TotoInstaller.recover(workDir: workDir)
+                    log("toto: startup recover outcome=\(outcome.rawValue)")
+                    if outcome == .rolledBack {
+                        let message = AppLanguage.current.text("toto.recover.rolled_back_notice")
+                        Task { @MainActor in
+                            self.startupRollbackNotice = message
+                        }
                     }
+                } catch {
+                    let codeDesc = (error as? TotoError)?.code ?? "error"
+                    log("toto: startup recover failed code=\(codeDesc)")
                 }
-            } catch {
-                let codeDesc = (error as? TotoError)?.code ?? "error"
-                log("toto: startup recover failed code=\(codeDesc)")
             }
         }
     }
@@ -500,8 +525,9 @@ final class TotoInstallCoordinator: ObservableObject {
             }
         }
 
-        return try await Task.detached(priority: .userInitiated) {
-            let workDir = try TotoInstallWorkDir.resolveURL()
+        return try await TotoWorkDirCoordinator.shared.withExclusiveAccess {
+            try await Task.detached(priority: .userInitiated) {
+                let workDir = try TotoInstallWorkDir.resolveURL()
             let preRecover: TotoRecoverOutcome
             do {
                 preRecover = try TotoInstaller.recover(workDir: workDir)
@@ -576,6 +602,7 @@ final class TotoInstallCoordinator: ObservableObject {
 
             log("toto: install succeeded files=\(installedURLs.count) trusted=\(summary.trusted) rollbackReady=\(capturedBackupSession != nil)")
             return (summary: summary, installedURLs: installedURLs, backupSession: capturedBackupSession)
-        }.value
+            }.value
+        }
     }
 }

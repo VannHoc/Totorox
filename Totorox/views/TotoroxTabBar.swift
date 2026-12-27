@@ -64,40 +64,38 @@ struct TotoroxTabBar: View {
                         selectedTab = tab
                     }
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 3) {
                         ZStack {
                             if isSelected {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(selectedColor(for: tab))
-                                    .frame(width: 28, height: 3)
-                                    .matchedGeometryEffect(id: "totoroxTabIndicator", in: tabIndicatorNamespace)
-                            } else {
-                                Color.clear
-                                    .frame(width: 28, height: 3)
+                                Capsule()
+                                    .fill(selectedColor(for: tab).opacity(themeManagerIsDark ? 0.18 : 0.12))
+                                    .frame(width: 48, height: 28)
+                                    .matchedGeometryEffect(id: "totoroxTabPill", in: tabIndicatorNamespace)
                             }
-                        }
-                        .frame(height: 3)
-                        .padding(.bottom, 4)
 
-                        Image(systemName: tab.iconName)
-                            .font(.system(size: 17.5, weight: isSelected ? .bold : .medium))
-                            .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
+                            Image(systemName: tab.iconName)
+                                .font(.system(size: 16.5, weight: isSelected ? .bold : .medium))
+                                .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
+                                .scaleEffect(isSelected ? 1.05 : 1.0)
+                                .animation(.spring(response: 0.26, dampingFraction: 0.72), value: isSelected)
+                        }
+                        .frame(height: 28)
 
                         Text(tab.title(for: language))
-                            .font(.system(size: 10, weight: isSelected ? .bold : .medium))
+                            .font(.system(size: 10.5, weight: isSelected ? .bold : .medium, design: .rounded))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .foregroundColor(isSelected ? selectedColor(for: tab) : TotoroxTheme.textSecondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 2)
-                    .padding(.bottom, 4)
+                    .padding(.vertical, 5)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.94))
             }
         }
-        .frame(height: 54)
+        .frame(height: 58)
         .background {
             ZStack {
                 Rectangle()

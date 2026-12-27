@@ -112,15 +112,34 @@
 "logs.empty_message" = "Các sự kiện chính và lỗi hệ thống (nếu có) sẽ hiển thị ngắn gọn tại đây.";
 "logs.count_fmt" = "%lld sự kiện gần nhất";
 
-/* --- Onboarding --- */
+/* --- Launch Splash & Onboarding --- */
+"splash.tagline" = "Trợ lý Mod & Tài nguyên Game";
+"onboarding.skip" = "Bỏ qua";
 "onboarding.language_title" = "Chọn ngôn ngữ";
 "onboarding.language_subtitle" = "Thiết lập ngôn ngữ cho Totorox.";
+"onboarding.features_title" = "Khởi Ấn Vạn Quân";
+"onboarding.features_subtitle" = "Một niệm định càn khôn. Vạn tướng thu trong tay.";
+"onboarding.feature_catalog_title" = "Kho Bảo Vật Vạn Tướng";
+"onboarding.feature_catalog_desc" = "Hóa thân tuyệt thế — một chạm hiển linh.";
+"onboarding.feature_merge_title" = "Hợp Nhất Thần Thông";
+"onboarding.feature_merge_desc" = "Gộp vạn linh bảo, trường tồn qua mọi phiên bản.";
+"onboarding.feature_files_title" = "Ngự Pháp Định Càn Khôn";
+"onboarding.feature_files_desc" = "Chấp chưởng .toto, .3105, .zip trong chớp mắt.";
 "onboarding.versions_title" = "Hỗ trợ iOS";
 "onboarding.versions_subtitle" = "Các phiên bản đã kiểm chứng tương thích.";
 "onboarding.full" = "Full";
 "onboarding.versions_footer" = "Yêu cầu chứng chỉ hợp lệ để hoạt động ổn định.";
+"onboarding.device_card_title" = "Thiết bị của bạn";
+"onboarding.device_supported_badge" = "Được hỗ trợ";
+"onboarding.device_supported_desc" = "Thiết bị này tương thích đầy đủ với các tính năng của Totorox.";
+"onboarding.device_unsupported_badge" = "Chưa hỗ trợ";
+"onboarding.device_unsupported_desc" = "%@ chưa nằm trong dải tương thích (16.0 – 27.3 RC). Tính năng truy cập dữ liệu game sẽ không hoạt động trên phiên bản này.";
+"onboarding.device_missing_app_group" = "Bản ký hiện tại thiếu App Group trong chứng chỉ/profile nên quyền đọc/ghi container game có thể bị hạn chế.";
+"onboarding.device_ios16_trollstore" = "Trên iOS 16, ưu tiên cài đặt qua TrollStore để giữ đầy đủ quyền MHA-C2.";
+"onboarding.version_current_badge" = "Máy này";
 "onboarding.continue" = "Tiếp tục";
 "onboarding.get_started" = "Bắt đầu";
+"onboarding.continue_limited" = "Tiếp tục dùng bản giới hạn";
 
 /* --- Exploit status --- */
 "status.not_attempted" = "Chưa thử";
@@ -181,7 +200,14 @@
 "account.insufficient_balance_msg_fmt" = "Để mua %@ (%@), ví của bạn cần thêm %@ (số dư hiện tại: %@).\nBạn có thể nạp tiền vào ví qua Web Store (VietQR PayOS, tối thiểu 20.000đ).";
 "account.topup_web_button" = "Nạp tiền trên Web";
 "account.plan_purchase_success_title" = "Kích hoạt gói thành công";
+"account.real_wallet_balance_label" = "Số dư nạp";
+"account.promo_balance_label" = "Tiền khuyến mãi (chỉ mua skin)";
+"account.promo_balance_inline_fmt" = "🎁 KM (chỉ mua skin): %@";
+"account.wallet_breakdown_fmt" = "Nạp: %@ • KM (skin): %@";
+"feature.unlock.promo_only_note_fmt" = "Đang có %@ tiền khuyến mãi (chỉ dùng để mua Skin, không dùng mở khóa tính năng).";
 "account.plan_purchase_success_fmt" = "Đã cộng thêm +%lld ngày cho %@ (đã thanh toán %@ từ ví).";
+"account.plan_bonus_short_fmt" = "+ Tặng %@ vào ví";
+"account.plan_bonus_line_fmt" = "🎁 Tặng thêm %@ vào ví tài khoản.";
 "account.plan_purchase_failed_title" = "Không thể mua gói";
 "account.no_plan" = "Chưa có gói";
 "account.plan_expired" = "Đã hết hạn";
@@ -487,6 +513,7 @@
 "folders.search_in_folder" = "Tìm kiếm trong thư mục này...";
 "folders.empty_or_unreadable" = "Thư mục trống";
 "folders.permission_denied" = "Không thể đọc thư mục này (bị từ chối quyền). Kéo xuống để thử lại.";
+"folders.import_file" = "Nhập tệp";
 "folders.new_folder.title" = "Tạo thư mục mới";
 "folders.new_folder.placeholder" = "Tên thư mục";
 "folders.new_folder.create_btn" = "Tạo";
@@ -591,7 +618,7 @@
 "modstore.header.subtitle" = "Tải trực tiếp gói mod skin, nút bấm và hiệu ứng đã chuẩn hóa Resources/ ngay trong ứng dụng, chuyển thẳng sang Đè file hoặc Gộp file.";
 "modstore.badge.total_mods" = "%lld bản mod";
 "modstore.badge.cached_count" = "%lld đã lưu";
-"modstore.search.placeholder" = "Tìm tên tướng, tên skin, #ID...";
+"modstore.search.placeholder" = "Tìm tên tướng, tên skin...";
 "modstore.search.clear" = "Xóa tìm kiếm";
 "modstore.hero.no_mods" = "Chưa có mod";
 "modstore.filter.all" = "Tất cả";
@@ -619,6 +646,10 @@
 "modstore.cancelled" = "Đã hủy tải gói mod.";
 "modstore.action.download_overwrite" = "Tải & Đè file ngay";
 "modstore.action.cached_overwrite" = "Đè file ngay (Đã lưu)";
+"modstore.action.download_save" = "Tải & Lưu / Chia sẻ";
+"modstore.action.cached_save" = "Lưu / Chia sẻ (Đã lưu)";
+"modstore.action.download_n_files" = "Tải %lld gói Mod";
+"modstore.action.merge_and_download" = "Gộp & Tải %lld gói Mod";
 "modstore.action.download_short" = "Tải file";
 "modstore.download_complete" = "Tải thành công";
 "modstore.download_failed" = "Tải không thành công";
@@ -633,7 +664,7 @@
 "modstore.action.cached_merge" = "Gửi %lld gói đã lưu sang Gộp file";
 "modstore.error.invalid_zip" = "Tệp tải về không phải gói nén .zip hợp lệ.";
 "modstore.error.invalid_toto" = "Tệp tải về không phải gói .toto hợp lệ.";
-"modstore.error.toto_merge_unsupported" = "Gói bản quyền .toto chỉ hỗ trợ Đè file trực tiếp, không thể gộp chung như file .zip.";
+"modstore.error.toto_merge_unsupported" = "Không thể gộp lẫn lộn file .toto và .zip cùng lúc. Vui lòng chọn các file cùng định dạng (.toto với .toto hoặc .zip với .zip).";
 "modstore.error.checksum_mismatch" = "Tệp tải về không khớp mã kiểm tra SHA-256 từ máy chủ. Vui lòng thử tải lại.";
 
 /* --- Thư mục Tệp (Document Picker) & Tiến trình Đè file --- */
@@ -689,6 +720,9 @@
 "catalog.status.free" = "Miễn phí";
 "catalog.status.purchased" = "Đã mua";
 "catalog.status.maintenance" = "Bảo trì";
+"catalog.status.needs_key" = "Cần Key";
+"catalog.status.batch_closed" = "Hết đợt";
+"catalog.status.batch_upcoming" = "Sắp mở";
 "catalog.updated_at" = "Cập nhật: %@";
 "catalog.ready_hint" = "Sẵn sàng sử dụng";
 "catalog.maintenance.title" = "Chức năng đang bảo trì";
@@ -745,6 +779,11 @@
 "community.tab.forum" = "Diễn đàn";
 "forum.detail_title" = "Bài viết";
 "forum.empty" = "Diễn đàn chưa có bài nào. Hãy đăng bài đầu tiên!";
+"forum.search" = "Tìm bài viết hoặc tác giả";
+"forum.no_matches" = "Không tìm thấy bài viết phù hợp.";
+"forum.like" = "Thích";
+"forum.share" = "Chia sẻ bài viết";
+"forum.send" = "Gửi bình luận";
 "forum.comments" = "Bình luận";
 "forum.comments_empty" = "Chưa có bình luận. Hãy là người đầu tiên!";
 "forum.comment_placeholder" = "Viết bình luận...";
@@ -774,14 +813,34 @@
 
 /* --- Mở khóa tính năng & Ví tiền --- */
 "account.wallet_balance_label" = "Số dư ví";
-"feature.unlock.price_label" = "Phí mở khóa 1 lần";
+"feature.unlock.price_label" = "Phí mở khóa";
 "feature.unlock.free" = "Miễn phí";
 "feature.unlock.cta_fmt" = "Mở khóa ngay (%@)";
+"feature.unlock.cta_rebuy_fmt" = "Mua thêm lượt (%@)";
 "feature.unlock.activate_free" = "Kích hoạt miễn phí";
 "feature.unlock.insufficient_fmt" = "Số dư ví hiện chưa đủ (còn thiếu %@). Vui lòng nạp thêm hoặc liên hệ Admin.";
 "feature.unlock.refresh_balance" = "Cập nhật số dư";
 "feature.unlock.open_store" = "Nạp ví (Store)";
 "feature.unlock.disabled_notice" = "Tính năng này hiện đang tạm bảo trì từ hệ thống.";
+"feature.unlock.step1_title" = "Bước 1: Cần kích hoạt Key";
+"feature.unlock.step1_desc" = "Tài khoản cần kích hoạt Key còn hạn trước khi mở khóa hoặc mua thêm tính năng này.";
+"feature.unlock.step1_cta" = "Kích hoạt Key ngay";
+"feature.unlock.batch_badge" = "Mở bán theo đợt";
+"feature.unlock.batch_starts_fmt" = "Mở bán lúc: %@";
+"feature.unlock.batch_expires_fmt" = "Hạn dùng hết đợt: %@";
+"feature.unlock.batch_countdown_fmt" = "Còn lại: %@";
+"feature.unlock.batch_note" = "Hết đợt thì quyền dùng sẽ hết hạn. Đợt sau cần mua lại để tiếp tục.";
+"feature.unlock.batch_closed_no_batch" = "Tính năng này đang bán theo đợt và hiện chưa có đợt nào đang mở.";
+"feature.unlock.batch_closed_upcoming" = "Đợt bán sắp mở. Vui lòng quay lại khi kết thúc đếm ngược.";
+"feature.unlock.batch_closed_ended" = "Đợt bán trước đã kết thúc. Vui lòng chờ Admin mở đợt tiếp theo.";
+"feature.unlock.batch_closed_inactive" = "Đợt bán hiện tại đang tạm dừng.";
+"feature.unlock.quota_limit_fmt" = "Giới hạn mỗi lần mua: %d lượt tạo (tạo lỗi không trừ lượt)";
+"feature.unlock.quota_exhausted_fmt" = "Bạn đã dùng hết %d/%d lượt tạo của lần mua này.";
+"feature.unlock.quota_free_exhausted_fmt" = "Bạn đã dùng hết %d/%d lượt miễn phí của đợt này.";
+"feature.unlock.refresh_status" = "Làm mới trạng thái";
+"feature.status.remaining_uses_fmt" = "Còn %d/%d lượt";
+"feature.status.unlimited_uses" = "Không giới hạn lượt";
+"feature.status.expires_at_fmt" = "Hết hạn: %@";
 
 /* --- Gói .toto v1 --- */
 "toto.error.bad_magic" = "Tệp không đúng định dạng .toto hợp lệ.";
@@ -847,6 +906,8 @@
 "modstore.cart.empty" = "Giỏ hàng đang trống. Bấm biểu tượng giỏ trên gói mod skin để thêm vào đây.";
 "modstore.cart.total_label" = "Tổng thanh toán";
 "modstore.cart.checkout_fmt" = "Mua tất cả %lld gói (%@)";
+"modstore.cart.section_catalog" = "Mod Skin có sẵn";
+"modstore.cart.section_custom" = "Skin Tự tạo";
 "modstore.purchased_badge" = "Đã mua";
 "modstore.tier.basic" = "Cơ bản";
 "modstore.tier.price_fmt" = "Giá cấp: %@/skin";
@@ -862,6 +923,7 @@
 "modstore.purchased.expires_hours" = "Còn %lld giờ";
 "modstore.purchased.expires_soon" = "Sắp hết hạn lưu (< 1 giờ)";
 "modstore.purchased.merge_selected_fmt" = "Tải & Gộp %lld file";
+"modstore.purchased.share_selected_fmt" = "Tải / Lưu %lld file";
 "modstore.action.buy_short" = "Mua";
 "modstore.purchase.confirm_title" = "Xác nhận mua gói Mod";
 "modstore.purchase.confirm_action" = "Xác nhận mua";
@@ -873,7 +935,7 @@
 "auth.session_evicted_title" = "Cảnh báo bảo mật phiên đăng nhập";
 "auth.forgot_password_button" = "Quên mật khẩu? (Bot Telegram)";
 "auth.forgot_password_unavailable" = "Bot Telegram chưa sẵn sàng trên máy chủ. Vui lòng thử lại sau.";
-"account.wallet_lock_title" = "Khóa bảo vệ ví 24h đang bật";
+"account.wallet_lock_title" = "Khóa bảo vệ ví 1h đang bật";
 "account.wallet_lock_desc_fmt" = "Vì vừa đặt lại mật khẩu, tính năng tiêu ví, giftcode, đổi UDID và đổi liên kết Telegram tạm khóa đến %@.";
 "account.telegram_button" = "Telegram khôi phục mật khẩu";
 "account.telegram_linked" = "Đã liên kết";
@@ -889,3 +951,81 @@
 "telegram.create_link_button" = "Tạo liên kết Telegram";
 "telegram.confirm_unlink_button" = "Xác nhận hủy liên kết";
 "telegram.unlinked_success" = "Đã hủy liên kết Telegram khỏi tài khoản.";
+
+/* --- Popup điều khiển & Thông báo trong ứng dụng --- */
+"popup.badge_label" = "Thông báo";
+"popup.button.ok" = "OK";
+"popup.button.hide_1h" = "Ẩn trong 1 giờ";
+"notifications.title" = "Thông báo";
+"notifications.mark_all" = "Đọc tất cả";
+"notifications.empty" = "Chưa có thông báo nào.";
+"notifications.login_required" = "Đăng nhập tài khoản để xem thông báo hệ thống và tương tác diễn đàn.";
+"notifications.filter.all" = "Tất cả";
+"notifications.filter.system" = "Hệ thống";
+"notifications.filter.forum" = "Diễn đàn";
+"notifications.badge.system" = "Hệ thống";
+
+/* --- Tự tạo Mod Skin theo yêu cầu & Khung EVO --- */
+"modstore.tier.evo_badge" = "Cần cấp 3S / EVO";
+"modstore.custom.badge" = "Tự tạo";
+"modstore.custom.mode_all" = "Mod tất cả";
+"modstore.custom.mode_pick" = "Mod tự chọn";
+"modstore.custom.sheet_title" = "Tùy chọn đè Skin";
+"modstore.custom.mode_all_desc" = "Đè skin này lên toàn bộ các trang phục khác của %@.";
+"modstore.custom.mode_pick_desc" = "Chọn các trang phục muốn đè";
+"modstore.custom.entry_fee_label" = "Vé vào cổng";
+"modstore.custom.step_fee_fmt" = "+%@/skin đã chọn";
+"modstore.custom.selected_count_fmt" = "Đã chọn %lld trang phục đích";
+"modstore.custom.default_slot_tag" = "Mặc định";
+"modstore.custom.total_label" = "Tổng thanh toán";
+"modstore.custom.already_owned_note" = "Cấu hình này đang còn hạn lưu 3 ngày trong Lịch sử — mở lại 0đ.";
+"modstore.custom.open_from_history" = "Mở trong Lịch sử (0đ)";
+"modstore.custom.confirm_build_fmt" = "Tạo gói Mod (%@)";
+"modstore.custom.confirm_build_free" = "Tạo gói Mod (0đ)";
+"modstore.custom.build_now_fmt" = "Tạo & Tải (%@)";
+"modstore.custom.build_now_free" = "Tạo & Tải (0đ)";
+"modstore.custom.add_to_cart" = "Thêm vào giỏ";
+"modstore.custom.in_cart_badge" = "Trong giỏ";
+"modstore.custom.all_targets_short" = "Tất cả trang phục";
+"modstore.custom.building_cart_item_fmt" = "Đang tạo %lld/%lld: %@...";
+"modstore.custom.pick_hint_short" = "Có Tự chọn";
+"modstore.custom.building_status" = "Đang tạo gói mod";
+"modstore.custom.no_charge_note" = "Chỉ trừ tiền khi tạo gói mod thành công.";
+"modstore.custom.pick_empty_error" = "Vui lòng chọn ít nhất 1 trang phục đích.";
+"modstore.custom.section_kho" = "Skin Admin mod cực kỹ";
+"modstore.custom.section_auto" = "Skin tuỳ chọn";
+"modstore.custom.from_fmt" = "Từ: %@";
+"modstore.custom.timeout_error" = "Máy chủ xử lý quá lâu. Nếu gói đã xong, vui lòng kiểm tra lại trong Lịch sử.";
+"modstore.custom.free_price" = "Miễn phí";
+
+/* --- Chống Leak, Chi tiết Mod & Xem Video Review --- */
+"modstore.badge.protected" = "Chống leak";
+"modstore.badge.video" = "Video";
+"modstore.purchased.permanent" = "Lưu theo tài khoản (không giới hạn)";
+"modstore.detail.title" = "Chi tiết gói Mod";
+"modstore.detail.watch_video" = "Xem video review chất lượng";
+"modstore.detail.description_title" = "Mô tả";
+"modstore.detail.protected_notice" = "Gói mod này được bảo vệ chống leak: cho phép Mua, Tải, Đè file và Gộp file trực tiếp trong app; không hỗ trợ lưu ra ngoài hoặc chuyển đổi định dạng.";
+"modstore.detail.storage_days_fmt" = "Lưu theo tài khoản %lld ngày";
+"modstore.detail.storage_permanent" = "Lưu theo tài khoản tới khi cập nhật mới";
+"modstore.detail.buy_now_fmt" = "Mua ngay (%@)";
+"modstore.detail.in_cart" = "Đã có trong giỏ";
+"modstore.detail.add_to_cart" = "Thêm vào giỏ hàng";
+"modstore.detail.overwrite_now" = "Đè file vào game ngay";
+"modstore.detail.send_merge" = "Đưa sang Gộp file";
+"modstore.detail.save_share" = "Lưu / Chia sẻ tệp";
+"modstore.detail.no_video_hint" = "Bấm để xem thông tin chi tiết";
+"modstore.detail.has_video_hint" = "Có video xem trước • Bấm để xem chi tiết";
+"modstore.action.detail_short" = "Chi tiết";
+"modstore.action.quick_select_short" = "Chọn";
+"modstore.action.selected_short" = "Đã chọn";
+"modstore.action.quick_select_a11y" = "Chọn nhanh";
+"modstore.action.merge_tiny" = "Gộp";
+"modstore.merge_queue.pill" = "Chờ gộp";
+"modstore.merge_queue.banner_fmt" = "Đang chờ gộp %lld gói (giữ nguyên khi đổi tab)";
+"modstore.merge_queue.open" = "Mở Gộp file";
+"modstore.detail.send_merge_with_count_fmt" = "Thêm vào Gộp file (đang có %lld)";
+"merge.badge.protected" = "Bảo vệ";
+"merge.result.protected_notice" = "Gói gộp có chứa tệp chống leak — chỉ hỗ trợ Đè file trực tiếp trong app, không hỗ trợ lưu ra ngoài hoặc chuyển đổi.";
+"overwrite.patch.protected_badge" = "Chống leak";
+"converter.error.protected_no_convert" = "Tệp này được bảo vệ chống leak nên không hỗ trợ chuyển đổi hoặc trích xuất.";

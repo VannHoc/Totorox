@@ -7,8 +7,8 @@ import Combine
 class AppLog: ObservableObject {
     static let shared = AppLog()
 
-    /// Keep the in-app log concise and bounded now that local app reading & overwriting are stable.
-    static let maximumEntries = 150
+    /// Keep the in-app log bounded while leaving room for startup & csstore diagnostics.
+    static let maximumEntries = 400
     private static let flushInterval: TimeInterval = 0.12
 
     @Published var entries: [String] = []
@@ -16,6 +16,7 @@ class AppLog: ObservableObject {
     private var pendingEntries: [String] = []
     private var flushScheduled = false
     private var lastRecordedBody: String?
+    private var logEpoch: UInt64 = 0
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -26,6 +27,7 @@ class AppLog: ObservableObject {
     private static let noisySubstrings: [String] = [
         "kexploit:",
         "krw:",
+        "hotd0g:",
         "worse_query:",
         "health:",
         "setupLogCapture:",
@@ -33,6 +35,7 @@ class AppLog: ObservableObject {
         "mha-candidate[",
         "name probe",
         "csstore path",
+        "stale csstore container skipped",
         "content-identified",
         "content+LaunchServices",
         "browser: inferred ",
@@ -63,6 +66,9 @@ class AppLog: ObservableObject {
 
     private static let errorKeywords: [String] = [
         "error",
+        "err=",
+        "ok=false",
+        "timeout",
         "fail",
         "denied",
         "unable",
@@ -78,17 +84,29 @@ class AppLog: ObservableObject {
 
     static func isErrorOrWarning(_ message: String) -> Bool {
         let lower = message.lowercased()
+            .replacingOccurrences(of: "error=none", with: "")
+            .replacingOccurrences(of: "error=0", with: "")
+            .replacingOccurrences(of: "err=none", with: "")
+            .replacingOccurrences(of: "err=0", with: "")
         return errorKeywords.contains { lower.contains($0) }
     }
 
     private static let highSignalDiagnostics: [String] = [
+        "hotd0g: connect ok=true",
+        "hotd0g: granted ",
+        "grant: backend=hotd0g-",
         "worse_query: probe ",
         "worse_query: token probe",
         "worse_query: using App Group",
         "worse_query: grant group rotated",
         "worse_query: access cache reset",
         "[worse_query] group ",
-        "[worse_query] probe:"
+        "[worse_query] probe:",
+        "launchservices:",
+        "browser: LaunchServices store ",
+        "browser: name probe com.garena",
+        "browser: stage2 resolved",
+        "browser: MCM app containers="
     ]
 
     static func isHighSignalDiagnostic(_ message: String) -> Bool {
@@ -122,6 +140,10 @@ class AppLog: ObservableObject {
         lastRecordedBody = body
         let formatted = "[\(Self.timeFormatter.string(from: Date()))] \(body)"
         pendingEntries.append(formatted)
+        let pendingOverflow = pendingEntries.count - Self.maximumEntries
+        if pendingOverflow > 0 {
+            pendingEntries.removeFirst(pendingOverflow)
+        }
         let shouldSchedule = !flushScheduled
         if shouldSchedule {
             flushScheduled = true
@@ -140,13 +162,21 @@ class AppLog: ObservableObject {
         pendingEntries.removeAll(keepingCapacity: true)
         lastRecordedBody = nil
         flushScheduled = false
+        logEpoch &+= 1
+        let clearedEpoch = logEpoch
         bufferLock.unlock()
 
         if Thread.isMainThread {
             entries.removeAll()
         } else {
             DispatchQueue.main.async { [weak self] in
-                self?.entries.removeAll()
+                guard let self else { return }
+                self.bufferLock.lock()
+                let isCurrent = (self.logEpoch == clearedEpoch)
+                self.bufferLock.unlock()
+                if isCurrent {
+                    self.entries.removeAll()
+                }
             }
         }
     }
@@ -154,21 +184,26 @@ class AppLog: ObservableObject {
     func flushToPublished() {
         bufferLock.lock()
         let batch = pendingEntries
+        let epoch = logEpoch
         pendingEntries.removeAll(keepingCapacity: true)
         flushScheduled = false
         bufferLock.unlock()
 
         guard !batch.isEmpty else { return }
         if Thread.isMainThread {
-            applyBatchOnMain(batch)
+            applyBatchOnMain(batch, epoch: epoch)
         } else {
             DispatchQueue.main.async { [weak self] in
-                self?.applyBatchOnMain(batch)
+                self?.applyBatchOnMain(batch, epoch: epoch)
             }
         }
     }
 
-    private func applyBatchOnMain(_ batch: [String]) {
+    private func applyBatchOnMain(_ batch: [String], epoch: UInt64) {
+        bufferLock.lock()
+        let isCurrent = (logEpoch == epoch)
+        bufferLock.unlock()
+        guard isCurrent else { return }
         entries.append(contentsOf: batch)
         let overflow = entries.count - Self.maximumEntries
         if overflow > 0 {

@@ -13,6 +13,11 @@ struct MergeHistoryItem: Identifiable, Codable, Equatable {
     let smartMergedConflicts: Int
     let fileSizeText: String
     let timestamp: Date
+    var isProtected: Bool? = nil
+
+    var isProtectedOutput: Bool {
+        isProtected == true || ModStoreCache.shared.isProtectedURL(URL(fileURLWithPath: targetPath))
+    }
 }
 
 private enum ActiveMergeSheet: Identifiable {
@@ -29,11 +34,628 @@ private enum ActiveMergeSheet: Identifiable {
     }
 }
 
+private struct PersistedMergeQueueEntry: Codable {
+    let id: UUID
+    let filePath: String
+    let fileName: String
+    let fileSize: Int64
+    let heroID: Int?
+    let skinID: Int?
+    let heroIDs: [Int]
+    let skinIDs: [Int]
+    let resourceVersion: String?
+    let sourceFormatRaw: String
+    let isEncryptedPackage: Bool
+    let requiresPassword: Bool
+    let sha256: String?
+    let isProtected: Bool
+}
+
+@MainActor
+final class MergeWorkspaceStore: ObservableObject {
+    static let shared = MergeWorkspaceStore()
+
+    @Published var selectedMods: [AovModSummary] = []
+    @Published var modContentHashes: [URL: String] = [:]
+    @Published var protectedModURLs: Set<URL> = []
+    @Published var inputPasswordsByURL: [URL: String] = [:]
+    @Published var outputPasswordText: String = ""
+    @Published var outputFormat: AovMergeOutputFormat = .zip
+
+    @Published var isImportingMods: Bool = false
+    @Published var importProgressText: String = ""
+    @Published var isMerging: Bool = false
+    @Published var progressStatus: String = ""
+    @Published var progressDetail: String = ""
+    @Published var progressValue: Double? = nil
+    @Published var mergeResult: AovMergeResult? = nil
+    @Published var mergeResultIsProtected: Bool = false
+    @Published var errorPresentation: AppErrorPresentation? = nil
+    @Published var mergeHistory: [MergeHistoryItem] = []
+
+    private static let maximumRetainedMerges = 10
+    private static let historyStorageKey = "totorox.merge.history.v1"
+    private static let queueStorageKey = "totorox.merge.queue.v1"
+    private nonisolated static let queueFolderName = "TotoroxMergeQueue"
+
+    private var activeImportCount: Int = 0
+
+    nonisolated static var queueRootDirectory: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent(queueFolderName, isDirectory: true)
+    }
+
+    init() {
+        loadPersistedQueue()
+        loadPersistedHistory()
+    }
+
+    var queuedModCount: Int {
+        selectedMods.count
+    }
+
+    nonisolated static func sha256Hex(forFileAt url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while true {
+            var shouldBreak = false
+            autoreleasepool {
+                if let chunk = try? handle.read(upToCount: 1_048_576), !chunk.isEmpty {
+                    hasher.update(data: chunk)
+                } else {
+                    shouldBreak = true
+                }
+            }
+            if shouldBreak { break }
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated static func cleanupStagedDirectoryIfNeeded(for stagedURL: URL) {
+        let parentDir = stagedURL.deletingLastPathComponent()
+        let grandParent = parentDir.deletingLastPathComponent()
+        guard grandParent.lastPathComponent == "AovModImports"
+            || grandParent.lastPathComponent == queueFolderName else { return }
+        try? FileManager.default.removeItem(at: parentDir)
+    }
+
+    nonisolated static func detectArchiveFormat(at url: URL) -> AovMergeOutputFormat? {
+        if url.pathExtension.lowercased() == "3105" {
+            return nil
+        }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let magic = try? handle.read(upToCount: 8), magic.count >= 4 else { return nil }
+        if magic.count >= TotoConstants.magic.count && magic.prefix(TotoConstants.magic.count) == TotoConstants.magic {
+            return .toto
+        }
+        let m4 = magic.prefix(4)
+        if m4 == Data([0x50, 0x4B, 0x03, 0x04]) || m4 == Data([0x50, 0x4B, 0x05, 0x06]) {
+            return .zip
+        }
+        return nil
+    }
+
+    nonisolated static func copyPickedFile(
+        from url: URL,
+        to localCopy: URL,
+        fileManager: FileManager,
+        byteProgressHandler: FileIOByteProgressHandler? = nil
+    ) -> Bool {
+        if (try? FileIOEngine.shared.copySingleFile(
+            from: url,
+            to: localCopy,
+            syncAfterWrite: false,
+            byteProgressHandler: byteProgressHandler
+        )) != nil {
+            return true
+        }
+        if (try? fileManager.copyItem(at: url, to: localCopy)) != nil {
+            return true
+        }
+        var coordError: NSError?
+        var didCopy = false
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordError) { readableURL in
+            do {
+                try FileIOEngine.shared.copySingleFile(
+                    from: readableURL,
+                    to: localCopy,
+                    syncAfterWrite: false,
+                    byteProgressHandler: byteProgressHandler
+                )
+                didCopy = true
+            } catch {
+                didCopy = (try? fileManager.copyItem(at: readableURL, to: localCopy)) != nil
+            }
+        }
+        return didCopy
+    }
+
+    private struct ScopedPickedURL: Sendable {
+        let url: URL
+        let hasAccess: Bool
+    }
+
+    func removeMod(_ mod: AovModSummary) {
+        selectedMods.removeAll { $0.id == mod.id }
+        modContentHashes.removeValue(forKey: mod.url)
+        protectedModURLs.remove(mod.url)
+        inputPasswordsByURL.removeValue(forKey: mod.url)
+        Self.cleanupStagedDirectoryIfNeeded(for: mod.url)
+        mergeResult = nil
+        mergeResultIsProtected = false
+        if let first = selectedMods.first {
+            outputFormat = first.sourceFormat
+        } else {
+            outputFormat = .zip
+            outputPasswordText = ""
+        }
+        savePersistedQueue()
+    }
+
+    func clearAllMods() {
+        let removed = selectedMods
+        selectedMods.removeAll()
+        modContentHashes.removeAll()
+        protectedModURLs.removeAll()
+        inputPasswordsByURL.removeAll()
+        outputPasswordText = ""
+        outputFormat = .zip
+        mergeResult = nil
+        mergeResultIsProtected = false
+        for mod in removed {
+            Self.cleanupStagedDirectoryIfNeeded(for: mod.url)
+        }
+        savePersistedQueue()
+        pruneOrphanedQueueFiles()
+    }
+
+    func importModURLs(
+        _ urls: [URL],
+        protectedInputURLs: Set<URL> = [],
+        deleteSourceAfterCopy: Bool = false,
+        language: AppLanguage = AppLanguage.current
+    ) {
+        guard !urls.isEmpty else { return }
+        let activeLanguage = language
+        let protectedPathSet = Set(protectedInputURLs.map { $0.standardizedFileURL.path })
+        let scopedEntries: [ScopedPickedURL] = urls.map { url in
+            ScopedPickedURL(url: url, hasAccess: url.startAccessingSecurityScopedResource())
+        }
+        activeImportCount += 1
+        isImportingMods = true
+        importProgressText = "1/\(scopedEntries.count) · \(scopedEntries[0].url.lastPathComponent)"
+
+        Task.detached(priority: .userInitiated) {
+            struct PickedItem: Sendable {
+                let summary: AovModSummary
+                let sha256: String?
+                let isProtected: Bool
+            }
+
+            var newlyInspected: [PickedItem] = []
+            var rejectedDetails: [String] = []
+            let totalPicked = max(scopedEntries.count, 1)
+            let queueRoot = MergeWorkspaceStore.queueRootDirectory
+
+            for (entryIndex, entry) in scopedEntries.enumerated() {
+                let url = entry.url
+                let hasSecurity = entry.hasAccess
+                defer {
+                    if hasSecurity { url.stopAccessingSecurityScopedResource() }
+                    if deleteSourceAfterCopy {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                }
+                let srcIsProtected = protectedPathSet.contains(url.standardizedFileURL.path)
+                    || ModStoreCache.shared.isProtectedFile(at: url)
+
+                await MainActor.run {
+                    self.importProgressText = "\(entryIndex + 1)/\(totalPicked) · \(url.lastPathComponent)"
+                }
+
+                if url.pathExtension.lowercased() == "3105" {
+                    rejectedDetails.append("• \(activeLanguage.text("merge.error.only_zip_entry", url.lastPathComponent))")
+                    continue
+                }
+
+                let fm = FileManager.default
+                let importDir = queueRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try? fm.createDirectory(at: importDir, withIntermediateDirectories: true)
+                let localCopy = importDir.appendingPathComponent(url.lastPathComponent)
+                try? fm.removeItem(at: localCopy)
+
+                let copyOK: Bool
+                if deleteSourceAfterCopy, (try? fm.moveItem(at: url, to: localCopy)) != nil {
+                    // O(1) instant move from app-internal staging avoids duplicating 30+ MB files.
+                    copyOK = true
+                } else {
+                    copyOK = Self.copyPickedFile(from: url, to: localCopy, fileManager: fm) { copied, totalBytes, _ in
+                        let copiedStr = ByteCountFormatter.string(fromByteCount: copied, countStyle: .file)
+                        let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+                        Task { @MainActor in
+                            self.importProgressText = "\(entryIndex + 1)/\(totalPicked) · \(copiedStr) / \(totalStr)"
+                        }
+                    }
+                }
+                if copyOK {
+                    guard let detectedFmt = Self.detectArchiveFormat(at: localCopy) else {
+                        rejectedDetails.append("• \(activeLanguage.text("merge.error.not_valid_zip_entry", url.lastPathComponent))")
+                        try? fm.removeItem(at: importDir)
+                        continue
+                    }
+                    do {
+                        let resolvedURL: URL
+                        if detectedFmt == .zip {
+                            resolvedURL = try AovModMergerEngine.unwrapNestedModArchiveIfNeeded(
+                                at: localCopy,
+                                into: importDir
+                            )
+                            if resolvedURL != localCopy {
+                                try? fm.removeItem(at: localCopy)
+                            }
+                        } else {
+                            resolvedURL = localCopy
+                        }
+                        let summary = try AovModMergerEngine.shared.inspectModArchive(at: resolvedURL)
+                        let hash = Self.sha256Hex(forFileAt: resolvedURL)
+                        let finalProtected = srcIsProtected || ModStoreCache.shared.isProtectedFile(at: resolvedURL)
+                        newlyInspected.append(PickedItem(summary: summary, sha256: hash, isProtected: finalProtected))
+                    } catch {
+                        rejectedDetails.append("• \(error.localizedDescription)")
+                        try? fm.removeItem(at: importDir)
+                    }
+                } else {
+                    rejectedDetails.append("• \(activeLanguage.text("merge.error.open_source_mod", url.lastPathComponent))")
+                    try? fm.removeItem(at: importDir)
+                }
+            }
+
+            let finalInspected = newlyInspected
+            let finalRejected = rejectedDetails
+
+            await MainActor.run {
+                self.activeImportCount = max(0, self.activeImportCount - 1)
+                if self.activeImportCount == 0 {
+                    self.isImportingMods = false
+                    self.importProgressText = ""
+                }
+                var addedHashes = Set(self.modContentHashes.values)
+                var expectedBatchFormat: AovMergeOutputFormat? = self.selectedMods.first?.sourceFormat
+                var feedbackDetails = finalRejected
+                for item in finalInspected {
+                    if let expected = expectedBatchFormat, item.summary.sourceFormat != expected {
+                        Self.cleanupStagedDirectoryIfNeeded(for: item.summary.url)
+                        feedbackDetails.append("• \(item.summary.fileName): \(activeLanguage.text("merge.error.mixed_formats"))")
+                        continue
+                    }
+                    let isDuplicate: Bool
+                    if let h = item.sha256 {
+                        isDuplicate = addedHashes.contains(h)
+                    } else {
+                        isDuplicate = self.selectedMods.contains(where: {
+                            $0.fileName == item.summary.fileName && $0.fileSize == item.summary.fileSize
+                        })
+                    }
+
+                    if isDuplicate {
+                        Self.cleanupStagedDirectoryIfNeeded(for: item.summary.url)
+                        feedbackDetails.append("• \(activeLanguage.text("merge.error.duplicate_mod", item.summary.fileName))")
+                    } else {
+                        if expectedBatchFormat == nil {
+                            expectedBatchFormat = item.summary.sourceFormat
+                        }
+                        self.selectedMods.append(item.summary)
+                        if item.isProtected {
+                            self.protectedModURLs.insert(item.summary.url)
+                        }
+                        if let h = item.sha256 {
+                            self.modContentHashes[item.summary.url] = h
+                            addedHashes.insert(h)
+                        }
+                    }
+                }
+                if let firstFmt = self.selectedMods.first?.sourceFormat {
+                    self.outputFormat = firstFmt
+                }
+                self.savePersistedQueue()
+                if !feedbackDetails.isEmpty {
+                    let msg = activeLanguage.text(
+                        "merge.alert.invalid_mods_skipped",
+                        feedbackDetails.count,
+                        feedbackDetails.joined(separator: "\n")
+                    )
+                    self.errorPresentation = AppErrorPresentation.message(
+                        msg,
+                        action: "import_merge_mods",
+                        endpoint: "local/import"
+                    )
+                }
+            }
+        }
+    }
+
+    func executeSmartMerge(language: AppLanguage, mergeAccent: Color) {
+        let urls = selectedMods.map(\.url)
+        guard urls.count >= 2 else { return }
+        let selectedFormat = selectedMods.first?.sourceFormat ?? outputFormat
+        let capturedPasswords = inputPasswordsByURL
+        let trimmedOutPwd = outputPasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let outPwd = (selectedFormat == .toto && !trimmedOutPwd.isEmpty) ? trimmedOutPwd : nil
+        let batchHasProtectedInput = selectedMods.contains {
+            protectedModURLs.contains($0.url) || ModStoreCache.shared.isProtectedURL($0.url)
+        }
+
+        let activeLanguage = language
+        loadPersistedHistory()
+        isMerging = true
+        mergeResult = nil
+        mergeResultIsProtected = false
+        progressStatus = activeLanguage.text("merge.progress.initializing")
+        progressDetail = ""
+        progressValue = nil
+
+        Task {
+            do {
+                let verifiedGateID = try await CatalogLinkGateManager.shared.requireVerifiedGate(
+                    action: .mergePlan,
+                    featureTitle: activeLanguage.text("catalog.aov.hero.merge"),
+                    accentColor: mergeAccent
+                )
+                let rawRes = try await AovModMergerEngine.shared.mergeModArchives(
+                    inputURLs: urls,
+                    outputFormat: selectedFormat,
+                    totoAuthor: "Totorox",
+                    inputPasswordsByURL: capturedPasswords,
+                    outputPassword: outPwd,
+                    gateID: verifiedGateID,
+                    detailedProgress: { update in
+                        Task { @MainActor in
+                            self.progressStatus = update.stage
+                            self.progressDetail = update.detail
+                            self.progressValue = update.fraction
+                        }
+                    }
+                )
+                let finalResult: AovMergeResult
+                if batchHasProtectedInput,
+                   let protectedURL = try? ModStoreCache.shared.moveMergedFileToProtectedVault(from: rawRes.outputZipURL) {
+                    finalResult = AovMergeResult(
+                        outputZipURL: protectedURL,
+                        outputFileSize: rawRes.outputFileSize,
+                        resourceVersion: rawRes.resourceVersion,
+                        mergedMods: rawRes.mergedMods,
+                        totalFilesWritten: rawRes.totalFilesWritten,
+                        smartMergedConflicts: rawRes.smartMergedConflicts,
+                        logs: rawRes.logs
+                    )
+                } else {
+                    finalResult = rawRes
+                }
+                await MainActor.run {
+                    self.isMerging = false
+                    self.mergeResult = finalResult
+                    self.mergeResultIsProtected = batchHasProtectedInput
+                    TotoroxHaptics.success()
+                    let modNames = finalResult.mergedMods.map {
+                        URL(fileURLWithPath: $0.fileName).deletingPathExtension().lastPathComponent
+                    }
+                    let sourceSummary: String
+                    if modNames.count <= 2 {
+                        sourceSummary = modNames.joined(separator: " + ")
+                    } else {
+                        let firstTwo = modNames.prefix(2).joined(separator: ", ")
+                        sourceSummary = activeLanguage.text("merge.history.sources_more", firstTwo, modNames.count - 2)
+                    }
+                    let sizeStr = ByteCountFormatter.string(fromByteCount: finalResult.outputFileSize, countStyle: .file)
+                    let item = MergeHistoryItem(
+                        id: UUID(),
+                        sourceSummary: sourceSummary,
+                        targetName: finalResult.outputZipURL.lastPathComponent,
+                        targetPath: finalResult.outputZipURL.path,
+                        resourceVersion: finalResult.resourceVersion,
+                        totalFilesWritten: finalResult.totalFilesWritten,
+                        smartMergedConflicts: finalResult.smartMergedConflicts,
+                        fileSizeText: sizeStr,
+                        timestamp: Date(),
+                        isProtected: batchHasProtectedInput
+                    )
+                    self.mergeHistory.insert(item, at: 0)
+                    if self.mergeHistory.count > Self.maximumRetainedMerges {
+                        let activeResultPath = finalResult.outputZipURL.standardizedFileURL.path
+                        let overflow = self.mergeHistory.suffix(from: Self.maximumRetainedMerges)
+                        for old in overflow {
+                            let oldPath = URL(fileURLWithPath: old.targetPath).standardizedFileURL.path
+                            if oldPath != activeResultPath {
+                                try? FileManager.default.removeItem(atPath: old.targetPath)
+                            }
+                        }
+                        self.mergeHistory.removeLast(self.mergeHistory.count - Self.maximumRetainedMerges)
+                    }
+                    self.savePersistedHistory()
+                    self.pruneOrphanedMergedFiles()
+                }
+            } catch {
+                await MainActor.run {
+                    self.isMerging = false
+                    self.errorPresentation = AppErrorPresentation.from(
+                        error,
+                        action: "merge_files",
+                        endpoint: "/api/v1/merge-plan/jobs",
+                        context: [
+                            "mod_count": "\(urls.count)",
+                            "mod_names": self.selectedMods.map(\.fileName).prefix(8).joined(separator: ", ")
+                        ]
+                    )
+                }
+            }
+        }
+    }
+
+    func loadPersistedQueue() {
+        let fm = FileManager.default
+        guard let data = UserDefaults.standard.data(forKey: Self.queueStorageKey),
+              let decoded = try? JSONDecoder().decode([PersistedMergeQueueEntry].self, from: data) else {
+            pruneOrphanedQueueFiles()
+            return
+        }
+        var restoredMods: [AovModSummary] = []
+        var restoredHashes: [URL: String] = [:]
+        var restoredProtected: Set<URL> = []
+        for entry in decoded {
+            guard fm.fileExists(atPath: entry.filePath) else { continue }
+            let url = URL(fileURLWithPath: entry.filePath)
+            let fmt = AovMergeOutputFormat(rawValue: entry.sourceFormatRaw) ?? .zip
+            let summary = AovModSummary(
+                id: entry.id,
+                url: url,
+                fileName: entry.fileName,
+                fileSize: entry.fileSize,
+                heroID: entry.heroID,
+                skinID: entry.skinID,
+                resourceVersion: entry.resourceVersion,
+                heroIDs: entry.heroIDs,
+                skinIDs: entry.skinIDs,
+                sourceFormat: fmt,
+                isEncryptedPackage: entry.isEncryptedPackage,
+                requiresPassword: entry.requiresPassword
+            )
+            restoredMods.append(summary)
+            if let h = entry.sha256 {
+                restoredHashes[url] = h
+            }
+            if entry.isProtected || ModStoreCache.shared.isProtectedURL(url) {
+                restoredProtected.insert(url)
+            }
+        }
+        selectedMods = restoredMods
+        modContentHashes = restoredHashes
+        protectedModURLs = restoredProtected
+        outputFormat = restoredMods.first?.sourceFormat ?? .zip
+        if restoredMods.count != decoded.count {
+            savePersistedQueue()
+        }
+        pruneOrphanedQueueFiles()
+    }
+
+    private func savePersistedQueue() {
+        let entries = selectedMods.map { mod in
+            PersistedMergeQueueEntry(
+                id: mod.id,
+                filePath: mod.url.path,
+                fileName: mod.fileName,
+                fileSize: mod.fileSize,
+                heroID: mod.heroID,
+                skinID: mod.skinID,
+                heroIDs: mod.heroIDs,
+                skinIDs: mod.skinIDs,
+                resourceVersion: mod.resourceVersion,
+                sourceFormatRaw: mod.sourceFormat.rawValue,
+                isEncryptedPackage: mod.isEncryptedPackage,
+                requiresPassword: mod.requiresPassword,
+                sha256: modContentHashes[mod.url],
+                isProtected: protectedModURLs.contains(mod.url) || ModStoreCache.shared.isProtectedURL(mod.url)
+            )
+        }
+        if let data = try? JSONEncoder().encode(entries) {
+            UserDefaults.standard.set(data, forKey: Self.queueStorageKey)
+        }
+    }
+
+    private func pruneOrphanedQueueFiles() {
+        let fm = FileManager.default
+        let root = Self.queueRootDirectory
+        guard let subdirs = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        let retainedDirs = Set(selectedMods.map { $0.url.deletingLastPathComponent().standardizedFileURL.path })
+        for dir in subdirs where !retainedDirs.contains(dir.standardizedFileURL.path) {
+            try? fm.removeItem(at: dir)
+        }
+    }
+
+    func loadPersistedHistory() {
+        let fm = FileManager.default
+        if let data = UserDefaults.standard.data(forKey: Self.historyStorageKey),
+           let decoded = try? JSONDecoder().decode([MergeHistoryItem].self, from: data) {
+            let valid = Array(decoded.filter { fm.fileExists(atPath: $0.targetPath) }.prefix(Self.maximumRetainedMerges))
+            mergeHistory = valid
+            if valid != decoded {
+                savePersistedHistory()
+            }
+        } else {
+            mergeHistory.removeAll { !fm.fileExists(atPath: $0.targetPath) }
+        }
+        pruneOrphanedMergedFiles()
+    }
+
+    func savePersistedHistory() {
+        if let data = try? JSONEncoder().encode(mergeHistory) {
+            UserDefaults.standard.set(data, forKey: Self.historyStorageKey)
+        }
+    }
+
+    func clearMergeHistory() {
+        let fm = FileManager.default
+        let activeResultPath = mergeResult?.outputZipURL.standardizedFileURL.path
+        for item in mergeHistory {
+            let itemPath = URL(fileURLWithPath: item.targetPath).standardizedFileURL.path
+            if itemPath != activeResultPath {
+                try? fm.removeItem(atPath: item.targetPath)
+            }
+        }
+        mergeHistory.removeAll()
+        savePersistedHistory()
+        pruneOrphanedMergedFiles()
+    }
+
+    func pruneOrphanedMergedFiles() {
+        guard !isMerging else { return }
+        let fm = FileManager.default
+        let dirs = [
+            fm.temporaryDirectory.appendingPathComponent("TotoroxMergedMods", isDirectory: true),
+            ModStoreCache.shared.protectedMergedDirectory
+        ]
+        var retained = Set(mergeHistory.map { URL(fileURLWithPath: $0.targetPath).standardizedFileURL.path })
+        if let current = mergeResult?.outputZipURL {
+            retained.insert(current.standardizedFileURL.path)
+        }
+        for dir in dirs {
+            guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
+            for entry in entries where !retained.contains(entry.standardizedFileURL.path) {
+                try? fm.removeItem(at: entry)
+            }
+        }
+    }
+
+    func resetForLogout() {
+        inputPasswordsByURL.removeAll()
+        outputPasswordText = ""
+        selectedMods.removeAll()
+        modContentHashes.removeAll()
+        protectedModURLs.removeAll()
+        mergeResult = nil
+        mergeResultIsProtected = false
+        errorPresentation = nil
+        mergeHistory.removeAll()
+        importProgressText = ""
+        progressStatus = ""
+        progressDetail = ""
+        progressValue = nil
+        UserDefaults.standard.removeObject(forKey: Self.queueStorageKey)
+        UserDefaults.standard.removeObject(forKey: Self.historyStorageKey)
+        pruneOrphanedQueueFiles()
+        pruneOrphanedMergedFiles()
+    }
+}
+
 struct MergeFileView: View {
     var isEmbedded: Bool = false
     @Environment(\.appLanguage) private var language
     @ObservedObject private var navCoordinator = AppNavigationCoordinator.shared
     @ObservedObject private var themeManager = ThemeManager.shared
+    @ObservedObject private var store = MergeWorkspaceStore.shared
 
     private var isDarkMode: Bool { themeManager.mode == .dark }
     private var mergePalette: CatalogScreenPalette { .blazingGold }
@@ -49,40 +671,24 @@ struct MergeFileView: View {
     private var cardInnerSurface: Color {
         mergePalette.cardInnerSurface(isDark: isDarkMode)
     }
-    @State private var selectedMods: [AovModSummary] = []
-    @State private var modContentHashes: [URL: String] = [:]
-    @State private var inputPasswordsByURL: [URL: String] = [:]
-    @State private var outputPasswordText: String = ""
     @State private var showOutputPassword: Bool = false
-
     @State private var activeSheet: ActiveMergeSheet? = nil
-    @State private var isImportingMods: Bool = false
-    @State private var importProgressText: String = ""
-    @State private var isMerging: Bool = false
-    @State private var progressStatus: String = ""
-    @State private var progressValue: Double = 0.0
-    @State private var mergeResult: AovMergeResult? = nil
     @State private var showLogsDetail: Bool = false
-    @State private var errorPresentation: AppErrorPresentation? = nil
-    @State private var mergeHistory: [MergeHistoryItem] = []
-    @State private var outputFormat: AovMergeOutputFormat = .zip
-
-    private static let maximumRetainedMerges = 10
-    private static let historyStorageKey = "totorox.merge.history.v1"
 
     var body: some View {
         GeometryReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 14) {
+                VStack(spacing: 16) {
                     headerBannerCard
+                    FeatureActiveStatusBanner(featureKey: "merge_plan")
                     modSelectionListCard
                     mergeActionCard
 
-                    if let result = mergeResult {
+                    if let result = store.mergeResult {
                         mergeResultCard(result)
                     }
 
-                    if !mergeHistory.isEmpty {
+                    if !store.mergeHistory.isEmpty {
                         mergeHistorySection
                     }
                 }
@@ -91,11 +697,12 @@ struct MergeFileView: View {
                 .padding(.bottom, 32)
                 .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
             }
+            .scrollDismissesKeyboard(.interactively)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(isEmbedded ? Color.clear : TotoroxTheme.pageBackground)
         .onAppear {
-            loadPersistedHistory()
+            store.loadPersistedHistory()
             consumePendingMergeModsIfNeeded()
         }
         .onChange(of: navCoordinator.pendingMergeModURLs) { _ in
@@ -105,15 +712,17 @@ struct MergeFileView: View {
             switch sheet {
             case .multiZipPicker:
                 MultiZipDocumentPicker { urls in
-                    handlePickedModURLs(urls)
+                    store.importModURLs(urls, language: language)
                 }
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
             case .share(let url):
                 ActivityShareSheet(items: [url])
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
         }
-        .totoroxErrorPopup(error: $errorPresentation)
+        .totoroxErrorPopup(error: $store.errorPresentation)
     }
 
     // MARK: - Card 1: Header Banner
@@ -160,13 +769,13 @@ struct MergeFileView: View {
 
                 Spacer()
 
-                Text(language.text("merge.list.file_count", selectedMods.count))
+                Text(language.text("merge.list.file_count", store.selectedMods.count))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .foregroundStyle(selectedMods.isEmpty ? cardTextSecondary : .white)
+                    .foregroundStyle(store.selectedMods.isEmpty ? cardTextSecondary : .white)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                     .background {
-                        if selectedMods.isEmpty {
+                        if store.selectedMods.isEmpty {
                             cardInnerSurface
                         } else {
                             mergePalette.primaryButtonGradient
@@ -176,7 +785,7 @@ struct MergeFileView: View {
                     .overlay(
                         Capsule()
                             .strokeBorder(
-                                selectedMods.isEmpty
+                                store.selectedMods.isEmpty
                                     ? mergePalette.glassCardBorder(isDark: isDarkMode)
                                     : Color.clear,
                                 lineWidth: 0.8
@@ -184,21 +793,22 @@ struct MergeFileView: View {
                     )
             }
 
-            if selectedMods.isEmpty {
+            if store.selectedMods.isEmpty {
                 Button {
                     TotoroxHaptics.lightTap()
                     activeSheet = .multiZipPicker
                 } label: {
                     VStack(spacing: 10) {
-                        if isImportingMods {
+                        if store.isImportingMods {
                             ProgressView()
                                 .tint(mergeAccent)
                                 .scaleEffect(0.95)
-                            Text(importProgressText.isEmpty ? language.text("merge.button.importing") : importProgressText)
+                            Text(store.importProgressText.isEmpty ? language.text("merge.button.importing") : store.importProgressText)
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(cardTextPrimary)
-                                .lineLimit(1)
+                                .lineLimit(2)
                                 .truncationMode(.middle)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             ZStack {
                                 Circle()
@@ -230,11 +840,11 @@ struct MergeFileView: View {
                     )
                     .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.plain)
-                .disabled(isMerging || isImportingMods)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
+                .disabled(store.isMerging || store.isImportingMods)
             } else {
                 VStack(spacing: 8) {
-                    ForEach(Array(selectedMods.enumerated()), id: \.element.id) { index, mod in
+                    ForEach(Array(store.selectedMods.enumerated()), id: \.element.id) { index, mod in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 10) {
                                 Text("\(index + 1)")
@@ -244,58 +854,84 @@ struct MergeFileView: View {
                                     .background(mergePalette.primaryButtonGradient)
                                     .clipShape(Circle())
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(mod.fileName)
-                                            .font(.system(size: 13.5, weight: .bold))
-                                            .foregroundStyle(cardTextPrimary)
-                                            .lineLimit(1)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(mod.fileName)
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundStyle(cardTextPrimary)
+                                        .lineLimit(2)
+                                        .truncationMode(.middle)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                                        if mod.requiresPassword {
-                                            Image(systemName: "lock.fill")
-                                                .font(.system(size: 10.5, weight: .bold))
-                                                .foregroundStyle(Color.orange)
-                                        }
-                                    }
-
-                                    HStack(spacing: 6) {
+                                    HStack(spacing: 5) {
                                         Text(mod.heroBadgeText)
                                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                             .foregroundStyle(mergeAccent)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.82)
 
                                         if let ver = mod.resourceVersion {
                                             Text("• v\(ver)")
                                                 .font(.system(size: 11, design: .monospaced))
                                                 .foregroundStyle(cardTextSecondary)
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
                                         }
 
                                         Text("• \(ByteCountFormatter.string(fromByteCount: mod.fileSize, countStyle: .file))")
                                             .font(.system(size: 11, design: .monospaced))
                                             .foregroundStyle(cardTextSecondary)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+
+                                    let isProtectedItem = store.protectedModURLs.contains(mod.url)
+                                        || ModStoreCache.shared.isProtectedURL(mod.url)
+                                    if mod.requiresPassword || isProtectedItem {
+                                        HStack(spacing: 6) {
+                                            if isProtectedItem {
+                                                HStack(spacing: 3) {
+                                                    Image(systemName: "shield.lefthalf.filled")
+                                                        .font(.system(size: 9, weight: .bold))
+                                                    Text(language.text("merge.badge.protected"))
+                                                        .font(.system(size: 9.5, weight: .bold))
+                                                }
+                                                .foregroundStyle(Color.orange)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2.5)
+                                                .background(Color.orange.opacity(0.14), in: Capsule())
+                                                .fixedSize()
+                                            }
+
+                                            if mod.requiresPassword {
+                                                Image(systemName: "lock.fill")
+                                                    .font(.system(size: 10.5, weight: .bold))
+                                                    .foregroundStyle(Color.orange)
+                                            }
+                                        }
                                     }
                                 }
-
-                                Spacer()
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
                                 Button {
                                     TotoroxHaptics.lightTap()
-                                    removeMod(mod)
+                                    store.removeMod(mod)
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.system(size: 18))
                                         .foregroundStyle(cardTextSecondary.opacity(0.65))
                                         .frame(width: 36, height: 36)
                                 }
-                                .buttonStyle(.plain)
-                                .disabled(isMerging || isImportingMods)
+                                .buttonStyle(TotoroxPressScaleStyle())
+                                .disabled(store.isMerging || store.isImportingMods)
                             }
 
                             if mod.requiresPassword {
                                 SecureField(
                                     "",
                                     text: Binding(
-                                        get: { inputPasswordsByURL[mod.url] ?? "" },
-                                        set: { inputPasswordsByURL[mod.url] = $0 }
+                                        get: { store.inputPasswordsByURL[mod.url] ?? "" },
+                                        set: { store.inputPasswordsByURL[mod.url] = $0 }
                                     ),
                                     prompt: Text(language.text("converter.placeholder.source_password_toto"))
                                         .foregroundColor(cardTextSecondary)
@@ -311,7 +947,7 @@ struct MergeFileView: View {
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                                         .stroke(
-                                            (inputPasswordsByURL[mod.url] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                            (store.inputPasswordsByURL[mod.url] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                                 ? Color.orange.opacity(0.65)
                                                 : Color.clear,
                                             lineWidth: 1
@@ -335,11 +971,11 @@ struct MergeFileView: View {
                         activeSheet = .multiZipPicker
                     } label: {
                         HStack(spacing: 6) {
-                            if isImportingMods {
+                            if store.isImportingMods {
                                 ProgressView()
                                     .tint(.white)
                                     .scaleEffect(0.85)
-                                Text(importProgressText.isEmpty ? language.text("merge.button.importing") : importProgressText)
+                                Text(store.importProgressText.isEmpty ? language.text("merge.button.importing") : store.importProgressText)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             } else {
@@ -357,14 +993,14 @@ struct MergeFileView: View {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8)
                         )
-                        .shadow(color: mergeAccent.opacity(0.28), radius: 8, y: 4)
+                        .shadow(color: mergeAccent.opacity(0.18), radius: 8, y: 4)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isMerging || isImportingMods)
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .disabled(store.isMerging || store.isImportingMods)
 
                     Button {
                         TotoroxHaptics.lightTap()
-                        clearAllMods()
+                        store.clearAllMods()
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "trash")
@@ -381,8 +1017,8 @@ struct MergeFileView: View {
                                 .strokeBorder(Color.red.opacity(0.25), lineWidth: 0.8)
                         )
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isMerging || isImportingMods)
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .disabled(store.isMerging || store.isImportingMods)
                 }
             }
         }
@@ -393,8 +1029,8 @@ struct MergeFileView: View {
     // MARK: - Card 3: Nút Gộp & Tiến trình
 
     private var mergeActionCard: some View {
-        let lockedFormat = selectedMods.first?.sourceFormat
-        let effectiveFormat: AovMergeOutputFormat = lockedFormat ?? outputFormat
+        let lockedFormat = store.selectedMods.first?.sourceFormat
+        let effectiveFormat: AovMergeOutputFormat = lockedFormat ?? store.outputFormat
         return VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Text(language.text("merge.output_format.title"))
@@ -449,7 +1085,7 @@ struct MergeFileView: View {
                     }
 
                     HStack(spacing: 8) {
-                        Image(systemName: outputPasswordText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "lock.open.fill" : "lock.fill")
+                        Image(systemName: store.outputPasswordText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "lock.open.fill" : "lock.fill")
                             .font(.system(size: 13))
                             .foregroundStyle(cardTextSecondary)
 
@@ -457,14 +1093,14 @@ struct MergeFileView: View {
                             if showOutputPassword {
                                 TextField(
                                     "",
-                                    text: $outputPasswordText,
+                                    text: $store.outputPasswordText,
                                     prompt: Text(language.text("converter.placeholder.output_password_toto"))
                                         .foregroundColor(cardTextSecondary)
                                 )
                             } else {
                                 SecureField(
                                     "",
-                                    text: $outputPasswordText,
+                                    text: $store.outputPasswordText,
                                     prompt: Text(language.text("converter.placeholder.output_password_toto"))
                                         .foregroundColor(cardTextSecondary)
                                 )
@@ -482,7 +1118,7 @@ struct MergeFileView: View {
                                 .font(.system(size: 13))
                                 .foregroundStyle(cardTextSecondary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 40)
@@ -495,10 +1131,11 @@ struct MergeFileView: View {
                 }
             }
 
-            if isMerging {
+            if store.isMerging {
                 TotoroxProgressCard(
-                    title: progressStatus.isEmpty ? language.text("merge.button.merging") : progressStatus,
-                    fraction: progressValue,
+                    title: store.progressStatus.isEmpty ? language.text("merge.button.merging") : store.progressStatus,
+                    detailText: store.progressDetail,
+                    fraction: store.progressValue,
                     accentColor: mergeAccent,
                     titleColor: cardTextPrimary,
                     detailColor: cardTextSecondary,
@@ -507,15 +1144,15 @@ struct MergeFileView: View {
                 )
             }
 
-            let missingSourcePasswords = selectedMods.contains {
-                $0.requiresPassword && (inputPasswordsByURL[$0.url] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let missingSourcePasswords = store.selectedMods.contains {
+                $0.requiresPassword && (store.inputPasswordsByURL[$0.url] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
-            let canMerge = selectedMods.count >= 2 && !missingSourcePasswords && !isMerging && !isImportingMods
+            let canMerge = store.selectedMods.count >= 2 && !missingSourcePasswords && !store.isMerging && !store.isImportingMods
             Button {
-                executeSmartMerge()
+                store.executeSmartMerge(language: language, mergeAccent: mergeAccent)
             } label: {
                 HStack(spacing: 8) {
-                    if isMerging {
+                    if store.isMerging {
                         ProgressView()
                             .tint(.white)
                         Text(language.text("merge.button.merging"))
@@ -523,15 +1160,15 @@ struct MergeFileView: View {
                     } else {
                         Image(systemName: "wand.and.stars")
                             .font(.system(size: 15, weight: .bold))
-                        Text(language.text("merge.button.start", selectedMods.count))
+                        Text(language.text("merge.button.start", store.selectedMods.count))
                             .font(.system(size: 15, weight: .bold))
                     }
                 }
-                .foregroundStyle((canMerge || isMerging) ? .white : cardTextSecondary)
+                .foregroundStyle((canMerge || store.isMerging) ? .white : cardTextSecondary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
                 .background {
-                    if canMerge || isMerging {
+                    if canMerge || store.isMerging {
                         mergePalette.primaryButtonGradient
                     } else {
                         cardInnerSurface
@@ -541,15 +1178,15 @@ struct MergeFileView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(
-                            (canMerge || isMerging)
+                            (canMerge || store.isMerging)
                                 ? Color.white.opacity(0.25)
                                 : mergePalette.glassCardBorder(isDark: isDarkMode),
                             lineWidth: 0.9
                         )
                 )
-                .shadow(color: canMerge ? mergeAccent.opacity(0.32) : Color.clear, radius: 10, y: 5)
+                .shadow(color: canMerge ? mergeAccent.opacity(0.2) : Color.clear, radius: 10, y: 5)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
             .disabled(!canMerge)
         }
         .padding(16)
@@ -615,11 +1252,28 @@ struct MergeFileView: View {
                 )
             }
 
+            if store.mergeResultIsProtected {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "shield.lefthalf.filled")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color.orange)
+                        .padding(.top, 1)
+                    Text(language.text("merge.result.protected_notice"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(cardTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
             VStack(spacing: 10) {
                 Button {
                     AppNavigationCoordinator.shared.navigateToOverwrite(
                         patchURL: result.outputZipURL,
-                        bundleID: "com.garena.game.kgvn"
+                        bundleID: "com.garena.game.kgvn",
+                        isProtected: store.mergeResultIsProtected
                     )
                 } label: {
                     HStack(spacing: 8) {
@@ -634,27 +1288,29 @@ struct MergeFileView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .shadow(color: mergeAccent.opacity(0.28), radius: 8, y: 4)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
 
-                Button {
-                    activeSheet = .share(result.outputZipURL)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "square.and.arrow.up")
-                        Text(language.text("merge.result.share_output"))
+                if !store.mergeResultIsProtected {
+                    Button {
+                        activeSheet = .share(result.outputZipURL)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.and.arrow.up")
+                            Text(language.text("merge.result.share_output"))
+                        }
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(mergeAccent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(cardInnerSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(mergeAccent.opacity(0.35), lineWidth: 1)
+                        )
                     }
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(mergeAccent)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(cardInnerSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(mergeAccent.opacity(0.35), lineWidth: 1)
-                    )
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(16)
@@ -671,40 +1327,40 @@ struct MergeFileView: View {
                 Spacer()
 
                 Button(language.text("merge.history.clear")) {
-                    clearMergeHistory()
+                    store.clearMergeHistory()
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.red.opacity(0.85))
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
             }
 
             VStack(spacing: 8) {
-                ForEach(mergeHistory) { item in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(item.targetName)
-                                .font(.system(size: 13.5, weight: .semibold))
+                ForEach(store.mergeHistory) { item in
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(Self.breakableFileName(item.targetName))
+                                .font(.system(size: 14, weight: .bold, design: .rounded))
                                 .foregroundStyle(cardTextPrimary)
-                                .lineLimit(1)
+                                .lineLimit(2)
                                 .truncationMode(.middle)
+                                .minimumScaleFactor(0.88)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
 
                             Text(item.sourceSummary)
-                                .font(.system(size: 11.5, weight: .medium))
+                                .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(cardTextSecondary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
 
-                            Text(
-                                language.text(
-                                    "merge.history.meta",
-                                    item.fileSizeText,
-                                    item.totalFilesWritten,
-                                    item.smartMergedConflicts
-                                )
-                            )
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(cardTextSecondary)
-                            .lineLimit(1)
+                            Text(item.fileSizeText)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(mergeAccent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2.5)
+                                .background(mergeAccent.opacity(0.12))
+                                .clipShape(Capsule())
+                                .padding(.top, 1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -712,12 +1368,13 @@ struct MergeFileView: View {
                             Button {
                                 let target = URL(fileURLWithPath: item.targetPath)
                                 guard FileManager.default.fileExists(atPath: target.path) else {
-                                    loadPersistedHistory()
+                                    store.loadPersistedHistory()
                                     return
                                 }
                                 AppNavigationCoordinator.shared.navigateToOverwrite(
                                     patchURL: target,
-                                    bundleID: "com.garena.game.kgvn"
+                                    bundleID: "com.garena.game.kgvn",
+                                    isProtected: item.isProtectedOutput
                                 )
                             } label: {
                                 HStack(spacing: 4) {
@@ -732,25 +1389,34 @@ struct MergeFileView: View {
                                 .background(mergePalette.primaryButtonGradient)
                                 .clipShape(Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
 
-                            Button {
-                                let target = URL(fileURLWithPath: item.targetPath)
-                                if FileManager.default.fileExists(atPath: target.path) {
-                                    activeSheet = .share(target)
-                                } else {
-                                    loadPersistedHistory()
+                            if !item.isProtectedOutput {
+                                Button {
+                                    let target = URL(fileURLWithPath: item.targetPath)
+                                    if FileManager.default.fileExists(atPath: target.path) {
+                                        activeSheet = .share(target)
+                                    } else {
+                                        store.loadPersistedHistory()
+                                    }
+                                } label: {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(mergeAccent)
+                                        .padding(7)
+                                        .background(mergeAccent.opacity(0.14))
+                                        .clipShape(Circle())
                                 }
-                            } label: {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(mergeAccent)
+                                .buttonStyle(TotoroxPressScaleStyle())
+                                .accessibilityLabel(language.text("merge.history.share_action"))
+                            } else {
+                                Image(systemName: "shield.lefthalf.filled")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(Color.orange)
                                     .padding(7)
-                                    .background(mergeAccent.opacity(0.14))
+                                    .background(Color.orange.opacity(0.14))
                                     .clipShape(Circle())
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(language.text("merge.history.share_action"))
                         }
                     }
                     .padding(12)
@@ -777,397 +1443,27 @@ struct MergeFileView: View {
 
     // MARK: - Logic Actions
 
-    private static func sha256Hex(forFileAt url: URL) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while true {
-            var shouldBreak = false
-            autoreleasepool {
-                if let chunk = try? handle.read(upToCount: 1_048_576), !chunk.isEmpty {
-                    hasher.update(data: chunk)
-                } else {
-                    shouldBreak = true
-                }
-            }
-            if shouldBreak { break }
-        }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
-    }
-
-    private static func cleanupStagedDirectoryIfNeeded(for stagedURL: URL) {
-        let parentDir = stagedURL.deletingLastPathComponent()
-        let grandParent = parentDir.deletingLastPathComponent()
-        guard grandParent.lastPathComponent == "AovModImports" else { return }
-        try? FileManager.default.removeItem(at: parentDir)
-    }
-
-    private func removeMod(_ mod: AovModSummary) {
-        selectedMods.removeAll { $0.id == mod.id }
-        modContentHashes.removeValue(forKey: mod.url)
-        inputPasswordsByURL.removeValue(forKey: mod.url)
-        Self.cleanupStagedDirectoryIfNeeded(for: mod.url)
-        mergeResult = nil
-        if let first = selectedMods.first {
-            outputFormat = first.sourceFormat
-        } else {
-            outputFormat = .zip
-            outputPasswordText = ""
-        }
-    }
-
-    private func clearAllMods() {
-        let removed = selectedMods
-        selectedMods.removeAll()
-        modContentHashes.removeAll()
-        inputPasswordsByURL.removeAll()
-        outputPasswordText = ""
-        outputFormat = .zip
-        mergeResult = nil
-        for mod in removed {
-            Self.cleanupStagedDirectoryIfNeeded(for: mod.url)
-        }
-    }
-
-    private static func detectArchiveFormat(at url: URL) -> AovMergeOutputFormat? {
-        if url.pathExtension.lowercased() == "3105" {
-            return nil
-        }
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? handle.close() }
-        guard let magic = try? handle.read(upToCount: 8), magic.count >= 4 else { return nil }
-        if magic.count >= TotoConstants.magic.count && magic.prefix(TotoConstants.magic.count) == TotoConstants.magic {
-            return .toto
-        }
-        let m4 = magic.prefix(4)
-        if m4 == Data([0x50, 0x4B, 0x03, 0x04]) || m4 == Data([0x50, 0x4B, 0x05, 0x06]) {
-            return .zip
-        }
-        return nil
-    }
-
-    private static func copyPickedFile(
-        from url: URL,
-        to localCopy: URL,
-        fileManager: FileManager,
-        byteProgressHandler: FileIOByteProgressHandler? = nil
-    ) -> Bool {
-        if (try? FileIOEngine.shared.copySingleFile(
-            from: url,
-            to: localCopy,
-            syncAfterWrite: false,
-            byteProgressHandler: byteProgressHandler
-        )) != nil {
-            return true
-        }
-        if (try? fileManager.copyItem(at: url, to: localCopy)) != nil {
-            return true
-        }
-        var coordError: NSError?
-        var didCopy = false
-        let coordinator = NSFileCoordinator()
-        coordinator.coordinate(readingItemAt: url, options: [], error: &coordError) { readableURL in
-            do {
-                try FileIOEngine.shared.copySingleFile(
-                    from: readableURL,
-                    to: localCopy,
-                    syncAfterWrite: false,
-                    byteProgressHandler: byteProgressHandler
-                )
-                didCopy = true
-            } catch {
-                didCopy = (try? fileManager.copyItem(at: readableURL, to: localCopy)) != nil
-            }
-        }
-        return didCopy
-    }
-
-    private struct ScopedPickedURL: Sendable {
-        let url: URL
-        let hasAccess: Bool
-    }
-
     private func consumePendingMergeModsIfNeeded() {
         let pending = navCoordinator.pendingMergeModURLs
         guard !pending.isEmpty else { return }
+        let pendingProtected = navCoordinator.pendingMergeProtectedURLs
+        let deleteSource = navCoordinator.pendingMergeDeleteSourceAfterCopy
         navCoordinator.pendingMergeModURLs = []
-        handlePickedModURLs(pending)
+        navCoordinator.pendingMergeProtectedURLs = []
+        navCoordinator.pendingMergeDeleteSourceAfterCopy = false
+        store.importModURLs(
+            pending,
+            protectedInputURLs: pendingProtected,
+            deleteSourceAfterCopy: deleteSource,
+            language: language
+        )
     }
 
-    private func handlePickedModURLs(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        let activeLanguage = language
-        let scopedEntries: [ScopedPickedURL] = urls.map { url in
-            ScopedPickedURL(url: url, hasAccess: url.startAccessingSecurityScopedResource())
-        }
-        isImportingMods = true
-        importProgressText = "1/\(scopedEntries.count) · \(scopedEntries[0].url.lastPathComponent)"
-
-        Task.detached(priority: .userInitiated) {
-            struct PickedItem: Sendable {
-                let summary: AovModSummary
-                let sha256: String?
-            }
-
-            var newlyInspected: [PickedItem] = []
-            var rejectedDetails: [String] = []
-            let totalPicked = max(scopedEntries.count, 1)
-            for (entryIndex, entry) in scopedEntries.enumerated() {
-                let url = entry.url
-                let hasSecurity = entry.hasAccess
-                defer {
-                    if hasSecurity { url.stopAccessingSecurityScopedResource() }
-                }
-
-                await MainActor.run {
-                    self.importProgressText = "\(entryIndex + 1)/\(totalPicked) · \(url.lastPathComponent)"
-                }
-
-                if url.pathExtension.lowercased() == "3105" {
-                    rejectedDetails.append("• \(activeLanguage.text("merge.error.only_zip_entry", url.lastPathComponent))")
-                    continue
-                }
-
-                let fm = FileManager.default
-                let importDir = fm.temporaryDirectory
-                    .appendingPathComponent("AovModImports", isDirectory: true)
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
-                try? fm.createDirectory(at: importDir, withIntermediateDirectories: true)
-                let localCopy = importDir.appendingPathComponent(url.lastPathComponent)
-                try? fm.removeItem(at: localCopy)
-
-                let copyOK = Self.copyPickedFile(from: url, to: localCopy, fileManager: fm) { copied, totalBytes, _ in
-                    let copiedStr = ByteCountFormatter.string(fromByteCount: copied, countStyle: .file)
-                    let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
-                    Task { @MainActor in
-                        self.importProgressText = "\(entryIndex + 1)/\(totalPicked) · \(copiedStr) / \(totalStr)"
-                    }
-                }
-                if copyOK {
-                    guard let detectedFmt = Self.detectArchiveFormat(at: localCopy) else {
-                        rejectedDetails.append("• \(activeLanguage.text("merge.error.not_valid_zip_entry", url.lastPathComponent))")
-                        try? fm.removeItem(at: importDir)
-                        continue
-                    }
-                    do {
-                        let resolvedURL: URL
-                        if detectedFmt == .zip {
-                            resolvedURL = try AovModMergerEngine.unwrapNestedModArchiveIfNeeded(
-                                at: localCopy,
-                                into: importDir
-                            )
-                            if resolvedURL != localCopy {
-                                try? fm.removeItem(at: localCopy)
-                            }
-                        } else {
-                            resolvedURL = localCopy
-                        }
-                        let summary = try AovModMergerEngine.shared.inspectModArchive(at: resolvedURL)
-                        let hash = Self.sha256Hex(forFileAt: resolvedURL)
-                        newlyInspected.append(PickedItem(summary: summary, sha256: hash))
-                    } catch {
-                        rejectedDetails.append("• \(error.localizedDescription)")
-                        try? fm.removeItem(at: importDir)
-                    }
-                } else {
-                    rejectedDetails.append("• \(activeLanguage.text("merge.error.open_source_mod", url.lastPathComponent))")
-                    try? fm.removeItem(at: importDir)
-                }
-            }
-
-            await MainActor.run {
-                self.isImportingMods = false
-                self.importProgressText = ""
-                var addedHashes = Set(self.modContentHashes.values)
-                var expectedBatchFormat: AovMergeOutputFormat? = self.selectedMods.first?.sourceFormat
-                var feedbackDetails = rejectedDetails
-                for item in newlyInspected {
-                    if let expected = expectedBatchFormat, item.summary.sourceFormat != expected {
-                        Self.cleanupStagedDirectoryIfNeeded(for: item.summary.url)
-                        feedbackDetails.append("• \(item.summary.fileName): \(activeLanguage.text("merge.error.mixed_formats"))")
-                        continue
-                    }
-                    let isDuplicate: Bool
-                    if let h = item.sha256 {
-                        isDuplicate = addedHashes.contains(h)
-                    } else {
-                        isDuplicate = self.selectedMods.contains(where: {
-                            $0.fileName == item.summary.fileName && $0.fileSize == item.summary.fileSize
-                        })
-                    }
-
-                    if isDuplicate {
-                        Self.cleanupStagedDirectoryIfNeeded(for: item.summary.url)
-                        feedbackDetails.append("• \(activeLanguage.text("merge.error.duplicate_mod", item.summary.fileName))")
-                    } else {
-                        if expectedBatchFormat == nil {
-                            expectedBatchFormat = item.summary.sourceFormat
-                        }
-                        self.selectedMods.append(item.summary)
-                        if let h = item.sha256 {
-                            self.modContentHashes[item.summary.url] = h
-                            addedHashes.insert(h)
-                        }
-                    }
-                }
-                if let firstFmt = self.selectedMods.first?.sourceFormat {
-                    self.outputFormat = firstFmt
-                }
-                if !feedbackDetails.isEmpty {
-                    let msg = self.language.text(
-                        "merge.alert.invalid_mods_skipped",
-                        feedbackDetails.count,
-                        feedbackDetails.joined(separator: "\n")
-                    )
-                    self.errorPresentation = AppErrorPresentation.message(
-                        msg,
-                        action: "import_merge_mods",
-                        endpoint: "local/import"
-                    )
-                }
-            }
-        }
-    }
-
-    private func executeSmartMerge() {
-        let urls = selectedMods.map(\.url)
-        guard urls.count >= 2 else { return }
-        let selectedFormat = selectedMods.first?.sourceFormat ?? outputFormat
-        let capturedPasswords = inputPasswordsByURL
-        let trimmedOutPwd = outputPasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let outPwd = (selectedFormat == .toto && !trimmedOutPwd.isEmpty) ? trimmedOutPwd : nil
-
-        let activeLanguage = language
-        loadPersistedHistory()
-        isMerging = true
-        mergeResult = nil
-        progressStatus = activeLanguage.text("merge.progress.initializing")
-        progressValue = 0.02
-
-        Task {
-            do {
-                let verifiedGateID = try await CatalogLinkGateManager.shared.requireVerifiedGate(
-                    action: .mergePlan,
-                    featureTitle: activeLanguage.text("catalog.aov.hero.merge"),
-                    accentColor: mergeAccent
-                )
-                let res = try await AovModMergerEngine.shared.mergeModArchives(
-                    inputURLs: urls,
-                    outputFormat: selectedFormat,
-                    totoAuthor: "Totorox",
-                    inputPasswordsByURL: capturedPasswords,
-                    outputPassword: outPwd,
-                    gateID: verifiedGateID
-                ) { status, pct in
-                    Task { @MainActor in
-                        self.progressStatus = status
-                        self.progressValue = pct
-                    }
-                }
-                await MainActor.run {
-                    self.isMerging = false
-                    self.mergeResult = res
-                    TotoroxHaptics.success()
-                    let modNames = res.mergedMods.map {
-                        URL(fileURLWithPath: $0.fileName).deletingPathExtension().lastPathComponent
-                    }
-                    let sourceSummary: String
-                    if modNames.count <= 2 {
-                        sourceSummary = modNames.joined(separator: " + ")
-                    } else {
-                        let firstTwo = modNames.prefix(2).joined(separator: ", ")
-                        sourceSummary = activeLanguage.text("merge.history.sources_more", firstTwo, modNames.count - 2)
-                    }
-                    let sizeStr = ByteCountFormatter.string(fromByteCount: res.outputFileSize, countStyle: .file)
-                    let item = MergeHistoryItem(
-                        id: UUID(),
-                        sourceSummary: sourceSummary,
-                        targetName: res.outputZipURL.lastPathComponent,
-                        targetPath: res.outputZipURL.path,
-                        resourceVersion: res.resourceVersion,
-                        totalFilesWritten: res.totalFilesWritten,
-                        smartMergedConflicts: res.smartMergedConflicts,
-                        fileSizeText: sizeStr,
-                        timestamp: Date()
-                    )
-                    self.mergeHistory.insert(item, at: 0)
-                    if self.mergeHistory.count > Self.maximumRetainedMerges {
-                        let activeResultPath = res.outputZipURL.standardizedFileURL.path
-                        let overflow = self.mergeHistory.suffix(from: Self.maximumRetainedMerges)
-                        for old in overflow {
-                            let oldPath = URL(fileURLWithPath: old.targetPath).standardizedFileURL.path
-                            if oldPath != activeResultPath {
-                                try? FileManager.default.removeItem(atPath: old.targetPath)
-                            }
-                        }
-                        self.mergeHistory.removeLast(self.mergeHistory.count - Self.maximumRetainedMerges)
-                    }
-                    self.savePersistedHistory()
-                    self.pruneOrphanedMergedFiles()
-                }
-            } catch {
-                await MainActor.run {
-                    self.isMerging = false
-                    self.errorPresentation = AppErrorPresentation.from(
-                        error,
-                        action: "merge_files",
-                        endpoint: "/api/v1/merge-plan/jobs",
-                        context: [
-                            "mod_count": "\(urls.count)",
-                            "mod_names": self.selectedMods.map(\.fileName).prefix(8).joined(separator: ", ")
-                        ]
-                    )
-                }
-            }
-        }
-    }
-
-    private func loadPersistedHistory() {
-        let fm = FileManager.default
-        if let data = UserDefaults.standard.data(forKey: Self.historyStorageKey),
-           let decoded = try? JSONDecoder().decode([MergeHistoryItem].self, from: data) {
-            let valid = Array(decoded.filter { fm.fileExists(atPath: $0.targetPath) }.prefix(Self.maximumRetainedMerges))
-            mergeHistory = valid
-            if valid != decoded {
-                savePersistedHistory()
-            }
-        } else {
-            mergeHistory.removeAll { !fm.fileExists(atPath: $0.targetPath) }
-        }
-        pruneOrphanedMergedFiles()
-    }
-
-    private func savePersistedHistory() {
-        if let data = try? JSONEncoder().encode(mergeHistory) {
-            UserDefaults.standard.set(data, forKey: Self.historyStorageKey)
-        }
-    }
-
-    private func clearMergeHistory() {
-        let fm = FileManager.default
-        let activeResultPath = mergeResult?.outputZipURL.standardizedFileURL.path
-        for item in mergeHistory {
-            let itemPath = URL(fileURLWithPath: item.targetPath).standardizedFileURL.path
-            if itemPath != activeResultPath {
-                try? fm.removeItem(atPath: item.targetPath)
-            }
-        }
-        mergeHistory.removeAll()
-        savePersistedHistory()
-        pruneOrphanedMergedFiles()
-    }
-
-    private func pruneOrphanedMergedFiles() {
-        let fm = FileManager.default
-        let mergedDir = fm.temporaryDirectory.appendingPathComponent("TotoroxMergedMods", isDirectory: true)
-        var retained = Set(mergeHistory.map { URL(fileURLWithPath: $0.targetPath).standardizedFileURL.path })
-        if let current = mergeResult?.outputZipURL {
-            retained.insert(current.standardizedFileURL.path)
-        }
-        guard let entries = try? fm.contentsOfDirectory(at: mergedDir, includingPropertiesForKeys: nil) else { return }
-        for entry in entries where !retained.contains(entry.standardizedFileURL.path) {
-            try? fm.removeItem(at: entry)
-        }
+    private static func breakableFileName(_ name: String) -> String {
+        name
+            .replacingOccurrences(of: "_", with: "_\u{200B}")
+            .replacingOccurrences(of: "-", with: "-\u{200B}")
+            .replacingOccurrences(of: ".", with: ".\u{200B}")
     }
 }
 

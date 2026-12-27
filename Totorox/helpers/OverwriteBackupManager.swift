@@ -228,10 +228,16 @@ public final class OverwriteSessionRecorder: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Hoàn tất phiên sau khi `applyMappedFiles` kết thúc: chỉ giữ những tệp thực sự ghi thành công,
-    /// dọn bỏ bản sao lưu của các tệp bị bỏ qua/lỗi. Trả về `nil` nếu không có tệp nào được ghi.
-    public func finalize(succeededURLs: [URL]) -> OverwriteBackupSession? {
+    /// Hoàn tất phiên sau khi `applyMappedFiles` kết thúc: giữ những tệp ghi thành công
+    /// và giữ bản sao lưu của các tệp hiện hữu ghi thất bại để không mất dữ liệu khôi phục.
+    /// Chỉ dọn bản sao lưu của các tệp bị người dùng bỏ qua.
+    public func finalize(
+        succeededURLs: [URL],
+        failedURLs: [URL] = [],
+        wasCancelled: Bool = false
+    ) -> OverwriteBackupSession? {
         let succeededPaths = Set(succeededURLs.map { $0.standardizedFileURL.path })
+        let failedPaths = Set(failedURLs.map { $0.standardizedFileURL.path })
 
         lock.lock()
         let snapshotOrder = orderedPaths
@@ -243,7 +249,9 @@ public final class OverwriteSessionRecorder: @unchecked Sendable {
 
         for path in snapshotOrder {
             guard let rec = snapshotRecords[path] else { continue }
-            if !succeededPaths.contains(path) {
+            let didSucceed = succeededPaths.contains(path)
+            let retainInterruptedSnapshot = (failedPaths.contains(path) || wasCancelled) && !rec.wasNewFile && rec.backupRelativePath != nil
+            if !didSucceed && !retainInterruptedSnapshot {
                 if let rel = rec.backupRelativePath {
                     let unusedBackup = sessionDirectory.appendingPathComponent(rel)
                     try? fileManager.removeItem(at: unusedBackup)
@@ -320,6 +328,7 @@ public final class OverwriteBackupManager: ObservableObject {
     public let maxTotalBackupBytes: Int64
     private let metadataURL: URL
     private let fileManager: FileManager
+    private var activeRecorderIDs: Set<String> = []
 
     public nonisolated static func defaultBackupsRoot(fileManager: FileManager = .default) -> URL {
         let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -379,16 +388,18 @@ public final class OverwriteBackupManager: ObservableObject {
             var storedRelPath: String? = nil
 
             do {
-                if Darwin.rename(item.backupURL.path, dstBackupURL.path) != 0 {
-                    do {
-                        try fileManager.moveItem(at: item.backupURL, to: dstBackupURL)
-                    } catch {
-                        try fileManager.copyItem(at: item.backupURL, to: dstBackupURL)
-                    }
+                // Copy instead of moving so `workDir/backup` stays intact until
+                // `TotoInstaller` commits `install_journal.json` state = "committed".
+                do {
+                    try FileIOEngine.shared.copySingleFile(from: item.backupURL, to: dstBackupURL, syncAfterWrite: false)
+                } catch {
+                    try fileManager.copyItem(at: item.backupURL, to: dstBackupURL)
                 }
                 storedRelPath = "files/\(backupFileName)"
             } catch {
                 log("overwrite-backup: failed to store .toto snapshot for \(item.relativePath): \(error.localizedDescription)")
+                try? fileManager.removeItem(at: sessionDir)
+                return nil
             }
 
             var origSz = item.originalSize
@@ -479,7 +490,7 @@ public final class OverwriteBackupManager: ObservableObject {
         destinationRoot: URL
     ) -> OverwriteSessionRecorder {
         try? fileManager.createDirectory(at: backupsRoot, withIntermediateDirectories: true)
-        return OverwriteSessionRecorder(
+        let recorder = OverwriteSessionRecorder(
             backupsRoot: backupsRoot,
             patchName: patchName,
             bundleID: bundleID,
@@ -488,16 +499,24 @@ public final class OverwriteBackupManager: ObservableObject {
             destinationRoot: destinationRoot,
             fileManager: fileManager
         )
+        activeRecorderIDs.insert(recorder.sessionID.uuidString)
+        return recorder
+    }
+
+    public func finishRecorder(id: UUID) {
+        activeRecorderIDs.remove(id.uuidString)
     }
 
     public func saveSession(_ session: OverwriteBackupSession) {
+        activeRecorderIDs.remove(session.id.uuidString)
+        let previousSessions = sessions
         sessions.removeAll { $0.id == session.id }
         sessions.insert(session, at: 0)
+        var dirsToRemove: [URL] = []
         if sessions.count > maxRetainedSessions {
             let overflow = sessions.suffix(from: maxRetainedSessions)
             for old in overflow {
-                let oldDir = backupsRoot.appendingPathComponent(old.id.uuidString, isDirectory: true)
-                try? fileManager.removeItem(at: oldDir)
+                dirsToRemove.append(backupsRoot.appendingPathComponent(old.id.uuidString, isDirectory: true))
             }
             sessions.removeLast(sessions.count - maxRetainedSessions)
         }
@@ -505,20 +524,25 @@ public final class OverwriteBackupManager: ObservableObject {
         // (always keeping at least the newly saved session at index 0).
         while sessions.count > 1 && totalStoredBackupBytes > maxTotalBackupBytes {
             if let oldest = sessions.popLast() {
-                let oldDir = backupsRoot.appendingPathComponent(oldest.id.uuidString, isDirectory: true)
-                try? fileManager.removeItem(at: oldDir)
+                dirsToRemove.append(backupsRoot.appendingPathComponent(oldest.id.uuidString, isDirectory: true))
                 log("overwrite-backup: evicted oldest session \(oldest.id.uuidString) to stay under \(maxTotalBackupBytes)B cap")
             }
         }
-        persistSessions()
-        pruneOrphanedBackupDirectories()
+        if persistSessions() {
+            for oldDir in dirsToRemove {
+                try? fileManager.removeItem(at: oldDir)
+            }
+            pruneOrphanedBackupDirectories()
+        } else {
+            sessions = previousSessions
+        }
     }
 
     public func deleteSession(_ session: OverwriteBackupSession) {
         sessions.removeAll { $0.id == session.id }
         let dir = backupsRoot.appendingPathComponent(session.id.uuidString, isDirectory: true)
         try? fileManager.removeItem(at: dir)
-        persistSessions()
+        _ = persistSessions()
     }
 
     public func clearAllSessions() {
@@ -527,8 +551,9 @@ public final class OverwriteBackupManager: ObservableObject {
             try? fileManager.removeItem(at: dir)
         }
         sessions.removeAll()
-        persistSessions()
-        pruneOrphanedBackupDirectories()
+        if persistSessions() {
+            pruneOrphanedBackupDirectories()
+        }
     }
 
     public var totalStoredBackupBytes: Int64 {
@@ -640,9 +665,12 @@ public final class OverwriteBackupManager: ObservableObject {
                 }
 
                 if entry.wasNewFile {
-                    // Xóa tệp mới được thêm vào trong lần đè file đó
+                    // Xóa tệp mới được thêm vào trong lần đè file đó. Chỉ coi là đã sạch khi chắc chắn ENOENT.
                     var st = stat()
-                    let exists = (lstat(targetURL.path, &st) == 0) || fm.fileExists(atPath: targetURL.path)
+                    errno = 0
+                    let lstatOK = (lstat(targetURL.path, &st) == 0)
+                    let lstatErr = errno
+                    let exists = lstatOK || fm.fileExists(atPath: targetURL.path)
                     if exists {
                         do {
                             try await FileIOEngine.shared.deleteItem(at: targetURL)
@@ -655,9 +683,14 @@ public final class OverwriteBackupManager: ObservableObject {
                         } catch {
                             failedItems.append(FileIOFailureRecord(url: targetURL, reason: error.localizedDescription))
                         }
-                    } else {
+                    } else if lstatErr == ENOENT {
                         // Tệp mới thêm vốn đã không còn trên đĩa -> coi như đã sạch
                         deletedNewCount += 1
+                    } else {
+                        let reason = lstatErr != 0
+                            ? String(cString: strerror(lstatErr))
+                            : AppLanguage.current.text("error.filemanager.cannot_delete")
+                        failedItems.append(FileIOFailureRecord(url: targetURL, reason: reason))
                     }
                 } else if let backupRel = entry.backupRelativePath {
                     let backupURL = sessionDir.appendingPathComponent(backupRel, isDirectory: false)
@@ -709,7 +742,7 @@ public final class OverwriteBackupManager: ObservableObject {
 
         if let idx = sessions.firstIndex(where: { $0.id == session.id }), !outcome.hasFailures {
             sessions[idx].restoredAt = Date()
-            persistSessions()
+            _ = persistSessions()
         }
 
         return outcome
@@ -718,8 +751,13 @@ public final class OverwriteBackupManager: ObservableObject {
     // MARK: - Persistence
 
     private func loadSessions() {
+        guard fileManager.fileExists(atPath: metadataURL.path) else {
+            sessions = []
+            return
+        }
         guard let data = try? Data(contentsOf: metadataURL),
               let decoded = try? JSONDecoder().decode([OverwriteBackupSession].self, from: data) else {
+            log("overwrite-backup: metadata read/decode failed at \(metadataURL.path); keeping on-disk snapshots intact")
             sessions = []
             return
         }
@@ -734,10 +772,16 @@ public final class OverwriteBackupManager: ObservableObject {
         pruneOrphanedBackupDirectories()
     }
 
-    private func persistSessions() {
-        try? fileManager.createDirectory(at: backupsRoot, withIntermediateDirectories: true)
-        if let encoded = try? JSONEncoder().encode(sessions) {
-            try? encoded.write(to: metadataURL, options: .atomic)
+    @discardableResult
+    private func persistSessions() -> Bool {
+        do {
+            try fileManager.createDirectory(at: backupsRoot, withIntermediateDirectories: true)
+            let encoded = try JSONEncoder().encode(sessions)
+            try encoded.write(to: metadataURL, options: .atomic)
+            return true
+        } catch {
+            log("overwrite-backup: failed to persist sessions.json: \(error.localizedDescription)")
+            return false
         }
     }
 
@@ -747,7 +791,7 @@ public final class OverwriteBackupManager: ObservableObject {
             includingPropertiesForKeys: [.isDirectoryKey],
             options: [.skipsHiddenFiles]
         ) else { return }
-        let keptIDs = Set(sessions.map { $0.id.uuidString })
+        let keptIDs = Set(sessions.map { $0.id.uuidString }).union(activeRecorderIDs)
         for child in children {
             let values = try? child.resourceValues(forKeys: [.isDirectoryKey])
             guard values?.isDirectory == true else { continue }

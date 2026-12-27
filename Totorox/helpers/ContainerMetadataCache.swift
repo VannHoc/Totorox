@@ -56,6 +56,7 @@ final class ContainerMetadataCache: @unchecked Sendable {
     private var directorySizes: [String: DirectorySizeResult] = [:]
     private var _cachedFilesystemDirs: [String]? = nil
     private var _cachedLaunchServicesIDs: [String]? = nil
+    private var _rawLaunchServicesIDs: [String]? = nil
     /// Snapshot đầy đủ của LaunchServices csstore (tên app + UUID→path + group id).
     /// Port từ WQFiles 0.9.19; chỉ là cache nền, không liên quan giao diện.
     private var _cachedLSStore: LSStoreSnapshot? = nil
@@ -239,6 +240,19 @@ final class ContainerMetadataCache: @unchecked Sendable {
             lock.lock()
             defer { lock.unlock() }
             _cachedLaunchServicesIDs = newValue
+        }
+    }
+
+    var rawLaunchServicesIDs: [String]? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return _rawLaunchServicesIDs
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            _rawLaunchServicesIDs = newValue
         }
     }
 

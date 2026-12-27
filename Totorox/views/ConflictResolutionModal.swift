@@ -154,90 +154,103 @@ struct WindowsConflictDialog: View {
 
             // Clean Compact Action Buttons
             VStack(spacing: 8) {
-                // 1. Replace (Ghi đè) - Pastel Red
+                // 1. Replace All (Ghi đè tất cả) - Primary highlighted action
                 Button {
-                    conflict.continuation(.replace)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(language.text("conflict.action_replace"))
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .background(Self.pastelRed)
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-
-                // 2. Replace All (Ghi đè tất cả) - Pastel Red with highlighted border & icon
-                Button {
+                    TotoroxHaptics.lightTap()
                     conflict.continuation(.replaceAll)
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "square.stack.3d.up.fill")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 13.5, weight: .bold))
                         Text(language.text("conflict.action_replace_all"))
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 14, weight: .bold, design: .rounded))
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 42)
+                    .frame(height: 44)
                     .background(Self.pastelRed)
                     .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Self.pastelRedBorder, lineWidth: 1.8)
-                    )
-                    .shadow(color: Self.pastelRed.opacity(0.28), radius: 5, y: 2)
+                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .shadow(color: Self.pastelRed.opacity(0.24), radius: 6, y: 3)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
 
-                // 3. Skip (Bỏ qua) - Mint Accent
-                Button {
-                    conflict.continuation(.skip)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "forward.fill")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(language.text("conflict.action_skip"))
-                            .font(.system(size: 14, weight: .semibold))
+                // 2. Replace (Ghi đè) & Skip (Bỏ qua) side-by-side for calmer hierarchy
+                HStack(spacing: 8) {
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        conflict.continuation(.replace)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Text(language.text("conflict.action_replace"))
+                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(Self.pastelRed.opacity(0.14))
+                        .foregroundStyle(Self.pastelRed)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(Self.pastelRed.opacity(0.28), lineWidth: 0.8)
+                        )
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .background(Self.mintColor)
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
 
-                // 4. Cancel (Hủy) - Text only, gray, no background
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        conflict.continuation(.skip)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "forward.fill")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Text(language.text("conflict.action_skip"))
+                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(Self.mintColor.opacity(0.15))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(TotoroxTheme.mintAccent.opacity(0.28), lineWidth: 0.8)
+                        )
+                    }
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.97))
+                }
+
+                // 3. Cancel (Hủy) - Calm secondary text action
                 Button {
+                    TotoroxHaptics.lightTap()
                     conflict.continuation(.cancel)
                 } label: {
                     Text(language.text("conflict.action_cancel"))
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 34)
+                        .frame(height: 36)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.96))
             }
         }
-        .padding(18)
-        .frame(maxWidth: 340)
-        .background(TotoroxTheme.cardBackground.opacity(0.95))
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(20)
+        .frame(maxWidth: 348)
+        .background(TotoroxTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 1)
         )
-        .shadow(color: TotoroxTheme.shadowColor, radius: 18, y: 8)
-        .padding(.horizontal, 24)
+        .shadow(color: TotoroxTheme.shadowColor, radius: 22, y: 10)
+        .padding(.horizontal, 20)
+        .totoroxSheetChrome()
         .presentationDetents([.fraction(0.55), .medium])
     }
 }

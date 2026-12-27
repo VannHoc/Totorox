@@ -240,7 +240,8 @@ private struct FolderTaskProgressBanner: View {
                     Text(title)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Spacer()
 
@@ -267,25 +268,23 @@ private struct FolderTaskProgressBanner: View {
                             .background(Color.red.opacity(0.12))
                             .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(progress.isCancelling)
                 }
 
-                if let frac = fraction {
-                    ProgressView(value: frac, total: 1.0)
-                        .tint(TotoroxTheme.mintAccent)
-                } else {
-                    ProgressView()
-                        .progressViewStyle(.linear)
-                        .tint(TotoroxTheme.mintAccent)
-                }
+                TotoroxLinearProgressBar(
+                    fraction: fraction,
+                    accentColor: TotoroxTheme.mintAccent,
+                    height: 6
+                )
 
                 if !progress.subtitle.isEmpty {
                     Text(progress.subtitle)
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(TotoroxTheme.textSecondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, 12)
@@ -309,7 +308,6 @@ private struct FolderTaskProgressBanner: View {
 struct ContainerScanProgressBanner: View {
     @ObservedObject private var scanner = AppContainerScanner.shared
     let language: AppLanguage
-    @State private var indeterminatePhase: CGFloat = 0
 
     private var fraction: Double? {
         guard scanner.scanTotal > 0 else { return nil }
@@ -327,7 +325,9 @@ struct ContainerScanProgressBanner: View {
                     Text(language.text("scanner.scanning"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Spacer(minLength: 8)
 
@@ -346,33 +346,11 @@ struct ContainerScanProgressBanner: View {
                     }
                 }
 
-                GeometryReader { geo in
-                    let totalWidth = max(geo.size.width, 1)
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(TotoroxTheme.mintAccent.opacity(0.16))
-                            .frame(height: 4)
-
-                        if let fraction {
-                            Capsule()
-                                .fill(TotoroxTheme.mintAccent)
-                                .frame(width: max(8, totalWidth * fraction), height: 4)
-                                .animation(.easeOut(duration: 0.2), value: fraction)
-                        } else {
-                            Capsule()
-                                .fill(TotoroxTheme.mintAccent.opacity(0.8))
-                                .frame(width: totalWidth * 0.32, height: 4)
-                                .offset(x: indeterminatePhase * (totalWidth * 0.68))
-                        }
-                    }
-                }
-                .frame(height: 4)
-                .onAppear {
-                    indeterminatePhase = 0
-                    withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                        indeterminatePhase = 1
-                    }
-                }
+                TotoroxLinearProgressBar(
+                    fraction: fraction,
+                    accentColor: TotoroxTheme.mintAccent,
+                    height: 5
+                )
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -459,15 +437,14 @@ final class AppListViewModel: ObservableObject {
     func applyUpdatedCacheIfNeeded() {
         // Không đổ snapshot tạm vào UI — chỉ áp dụng sau khi quét full xong.
         guard AppContainerScanner.shared.hasCompletedFullScan else { return }
-        let canonRoot = "/var/mobile/Containers/Data/Application"
         let updated = ContainerMetadataCache.shared.rebuildApplicationDirectoryListCache()
         if !updated.isEmpty {
-            if updated.count != entries.count || entries.isEmpty {
+            if updated != entries {
                 entries = updated
             }
         } else if !AppContainerScanner.shared.apps.isEmpty {
             let mapped = Self.fileEntries(from: AppContainerScanner.shared.apps)
-            if mapped.count != entries.count || entries.isEmpty {
+            if mapped != entries {
                 entries = mapped
             }
         }
@@ -580,7 +557,10 @@ struct FolderExplorerView: View {
                         .padding(.vertical, 6)
                         .background(TotoroxTheme.searchBackground)
                         .clipShape(Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(!canGoBack)
 
                     // Quick location shortcuts (chỉ giữ Documents & Containers AppData)
@@ -614,7 +594,10 @@ struct FolderExplorerView: View {
                         .padding(.vertical, 6)
                         .background(TotoroxTheme.searchBackground)
                         .clipShape(Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
 
                     Spacer(minLength: 2)
 
@@ -632,7 +615,11 @@ struct FolderExplorerView: View {
                             .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityLabel(language.text("folders.sort_by"))
 
                     // New Folder Button
                     Button {
@@ -645,7 +632,11 @@ struct FolderExplorerView: View {
                             .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityLabel(language.text("folders.new_folder.title"))
 
                     // Import File Button
                     Button {
@@ -657,7 +648,11 @@ struct FolderExplorerView: View {
                             .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityLabel(language.text("folders.import_file"))
 
                     // Multi-select toggle (ONLY inside an app container)
                     if canMultiSelectHere {
@@ -675,7 +670,12 @@ struct FolderExplorerView: View {
                                 .frame(width: 31, height: 31)
                                 .background(isSelectionMode ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
                                 .clipShape(Circle())
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(TotoroxPressScaleStyle())
+                        .accessibilityLabel(language.text("folders.multi.enter_selection"))
+                        .accessibilityAddTraits(isSelectionMode ? .isSelected : [])
                     }
 
                     // Refresh Button
@@ -688,7 +688,11 @@ struct FolderExplorerView: View {
                             .frame(width: 31, height: 31)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(Circle())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .accessibilityLabel(language.text("folders.refresh"))
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
@@ -719,7 +723,7 @@ struct FolderExplorerView: View {
                                 .background(TotoroxTheme.mintAccent.opacity(0.12))
                                 .clipShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
 
                         Button {
                             withAnimation(.easeInOut(duration: 0.15)) {
@@ -731,7 +735,7 @@ struct FolderExplorerView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textSecondary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 2)
@@ -744,6 +748,7 @@ struct FolderExplorerView: View {
                         ? language.text("overwrite.search_apps_placeholder")
                         : language.text("folders.search_in_folder")
                 )
+                .textInputAutocapitalization(.never)
 
                 // Thanh tiến trình quét container (chỉ hiện khi quét full chưa xong)
                 ContainerScanProgressBanner(language: language)
@@ -777,12 +782,18 @@ struct FolderExplorerView: View {
                                         .font(.system(size: 14))
                                         .foregroundStyle(TotoroxTheme.textSecondary)
                                 } else {
-                                    Image(systemName: "folder")
+                                    Image(systemName: searchText.isEmpty ? "folder" : "magnifyingglass")
                                         .font(.system(size: 44))
                                         .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.4))
                                     Text(searchText.isEmpty ? language.text("folders.empty_or_unreadable") : language.text("overwrite.folder.no_match"))
                                         .font(.system(size: 14))
                                         .foregroundStyle(TotoroxTheme.textSecondary)
+                                    if !searchText.isEmpty {
+                                        TotoroxSearchReset(title: language.text("modstore.search.clear")) {
+                                            searchText = ""
+                                            dismissSearchKeyboard()
+                                        }
+                                    }
                                 }
                             }
                             .frame(maxWidth: .infinity)
@@ -806,6 +817,7 @@ struct FolderExplorerView: View {
                     .padding(.top, 10)
                     .padding(.bottom, clipboardItem != nil ? 80 : 20)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .scrollIndicators(.visible)
                 .onChange(of: currentURL) { _ in
                     restoreScrollIfNeeded(using: scrollProxy)
@@ -978,6 +990,7 @@ struct FolderExplorerView: View {
             if !shareItems.isEmpty {
                 ActivityViewControllerWrapper(activityItems: shareItems)
                     .preferredColorScheme(themeManager.mode.colorScheme)
+                    .totoroxSheetChrome()
             }
         }
         .sheet(isPresented: $showImportPicker) {
@@ -985,10 +998,12 @@ struct FolderExplorerView: View {
                 importFileIntoCurrentDirectory(pickedURL)
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .sheet(item: $inspectingEntry) { entry in
             FileInfoInspectorSheet(entry: entry)
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .totoroxCenteredOverlay(
             isPresented: selectedArchiveForExtraction != nil,
@@ -1030,7 +1045,7 @@ struct FolderExplorerView: View {
                                 .strokeBorder(TotoroxTheme.mintAccent.opacity(0.28), lineWidth: 0.8)
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
             }
         }
@@ -1127,9 +1142,10 @@ struct FolderExplorerView: View {
                     Text(entry.displayTitle)
                         .font(.system(size: 14.5, weight: .bold))
                         .foregroundStyle(TotoroxTheme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
                         .minimumScaleFactor(0.82)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     if entry.isAppContainer {
@@ -1206,9 +1222,10 @@ struct FolderExplorerView: View {
                         Image(systemName: "info.circle")
                             .font(.system(size: 17))
                             .foregroundStyle(TotoroxTheme.mintAccent)
-                            .frame(width: 26, height: 30)
+                            .frame(width: 34, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .fixedSize()
 
                     // Context Menu trigger
@@ -1218,7 +1235,8 @@ struct FolderExplorerView: View {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(TotoroxTheme.textSecondary)
-                            .frame(width: 26, height: 30)
+                            .frame(width: 34, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .fixedSize()
                 }
@@ -1229,7 +1247,7 @@ struct FolderExplorerView: View {
                     .stroke(selected ? TotoroxTheme.mintAccent : Color.clear, lineWidth: 1.5)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
         .contextMenu {
             entryMenuItems(for: entry)
         }
@@ -1383,6 +1401,7 @@ struct FolderExplorerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(disabled)
 
             Button {
@@ -1401,6 +1420,7 @@ struct FolderExplorerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(disabled)
 
             Button {
@@ -1418,6 +1438,7 @@ struct FolderExplorerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(disabled)
 
             Button(role: .destructive) {
@@ -1435,6 +1456,7 @@ struct FolderExplorerView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
+            .buttonStyle(TotoroxPressScaleStyle())
             .disabled(disabled)
         }
         .foregroundStyle(disabled ? TotoroxTheme.textSecondary.opacity(0.4) : TotoroxTheme.mintAccent)
@@ -1449,12 +1471,17 @@ struct FolderExplorerView: View {
 
     // MARK: - Search & Sort Filtering
     private var displayedEntries: [FileEntry] {
+        let visibleEntries = entries.filter { entry in
+            entry.name != ModStoreCache.protectedVaultFolderName
+                && !entry.path.contains("/\(ModStoreCache.protectedVaultFolderName)/")
+                && !entry.path.hasSuffix("/\(ModStoreCache.protectedVaultFolderName)")
+        }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered: [FileEntry]
         if query.isEmpty {
-            filtered = entries
+            filtered = visibleEntries
         } else {
-            filtered = entries.filter { entry in
+            filtered = visibleEntries.filter { entry in
                 if entry.displayTitle.localizedCaseInsensitiveContains(query) { return true }
                 if let bid = entry.bundleID, bid.localizedCaseInsensitiveContains(query) { return true }
                 if let appName = entry.appName, appName.localizedCaseInsensitiveContains(query) { return true }
@@ -1664,9 +1691,8 @@ struct FolderExplorerView: View {
         )
 
         let worker = Task.detached(priority: .userInitiated) {
-            let needsLocalScope = SecurityScopedFolderManager.shared.matchingFolder(forPath: baseDir.path) == nil
-            let localScope = needsLocalScope ? baseDir.startAccessingSecurityScopedResource() : false
-            defer { if localScope { baseDir.stopAccessingSecurityScopedResource() } }
+            let accessToken = SecurityScopedFolderManager.shared.beginAsyncAccess(for: baseDir)
+            defer { SecurityScopedFolderManager.shared.endAsyncAccess(accessToken) }
             do {
                 try await FileIOEngine.shared.deleteItem(at: src)
             } catch {
@@ -1703,9 +1729,8 @@ struct FolderExplorerView: View {
         )
 
         let worker = Task.detached(priority: .userInitiated) {
-            let needsLocalScope = SecurityScopedFolderManager.shared.matchingFolder(forPath: baseDir.path) == nil
-            let localScope = needsLocalScope ? baseDir.startAccessingSecurityScopedResource() : false
-            defer { if localScope { baseDir.stopAccessingSecurityScopedResource() } }
+            let accessToken = SecurityScopedFolderManager.shared.beginAsyncAccess(for: baseDir)
+            defer { SecurityScopedFolderManager.shared.endAsyncAccess(accessToken) }
 
             var failures = 0
             for (idx, item) in targets.enumerated() {
@@ -1787,8 +1812,8 @@ struct FolderExplorerView: View {
             let result = await FileIOEngine.shared.copyAndMerge(
                 from: src,
                 to: dst,
-                progressHandler: { completed, currentName in
-                    if completed == 1 || completed == totalItems || completed % 4 == 0 {
+                progressHandler: { [throttle = FileProgressThrottle()] completed, currentName in
+                    if throttle.shouldPublish(completed: completed, total: totalItems) {
                         Task { @MainActor in
                             progressModel.update(
                                 completed: completed,
@@ -1863,7 +1888,8 @@ struct FolderExplorerView: View {
         let worker = Task.detached(priority: .userInitiated) {
             _ = ContainerStore.ensureContainerAccess(for: baseDir.path, requireWrite: true)
             let sources = clip.urls.map { $0.standardizedFileURL }
-            let totalItems = max(1, sources.reduce(0) { $0 + Self.countItemsRecursively(at: $1) })
+            let itemCounts = sources.map { Self.countItemsRecursively(at: $0) }
+            let totalItems = max(1, itemCounts.reduce(0, +))
             await MainActor.run {
                 progressModel.update(
                     completed: 0,
@@ -1875,21 +1901,22 @@ struct FolderExplorerView: View {
             var combinedSucceeded: [URL] = []
             var combinedSkipped: [URL] = []
             var combinedFailed: [FileIOFailureRecord] = []
+            var failedCutSources: [URL] = []
             var cancelled = false
             var doneOffset = 0
+            let throttle = FileProgressThrottle()
 
-            for source in sources {
+            for (source, subTotal) in zip(sources, itemCounts) {
                 let destName = source.lastPathComponent
                 guard !destName.isEmpty, destName != "/", destName != "." else { continue }
                 let dest = baseDir.appendingPathComponent(destName).standardizedFileURL
-                let subTotal = Self.countItemsRecursively(at: source)
                 let baseCompleted = doneOffset
                 let result = await FileIOEngine.shared.copyAndMerge(
                     from: source,
                     to: dest,
                     progressHandler: { completed, currentName in
                         let overall = baseCompleted + completed
-                        if completed == 1 || overall == totalItems || overall % 4 == 0 {
+                        if throttle.shouldPublish(completed: overall, total: totalItems) {
                             Task { @MainActor in
                                 progressModel.update(
                                     completed: overall,
@@ -1927,10 +1954,15 @@ struct FolderExplorerView: View {
                             ContainerMetadataCache.shared.invalidate(path: source.deletingLastPathComponent().path)
                         } catch {
                             log("paste: cut completed but could not remove source: \(error.localizedDescription)")
+                            combinedFailed.append(FileIOFailureRecord(url: source, reason: error.localizedDescription))
+                            failedCutSources.append(source)
                         }
                     } else {
                         log("paste: keeping cut source because not every item was copied")
+                        failedCutSources.append(source)
                     }
+                } else if clip.isCut {
+                    failedCutSources.append(source)
                 }
                 doneOffset += subTotal
                 if cancelled { break }
@@ -1945,7 +1977,9 @@ struct FolderExplorerView: View {
             ContainerMetadataCache.shared.invalidate(path: baseDir.path)
             await MainActor.run {
                 progressModel.finish()
-                self.clipboardItem = nil
+                self.clipboardItem = (clip.isCut && !failedCutSources.isEmpty)
+                    ? ClipboardItem(urls: failedCutSources, isCut: true)
+                    : nil
                 self.outcomeResult = FileIOResultWrapper(result: mergedResult)
                 self.loadCurrentDirectory(forceRefresh: true)
             }
@@ -1997,7 +2031,8 @@ struct FolderExplorerView: View {
                             archiveURL: srcURL,
                             into: tempStaging,
                             shouldCancel: { Task.isCancelled },
-                            progressHandler: { extracted, total, entryName in
+                            progressHandler: { [throttle = FileProgressThrottle()] extracted, total, entryName in
+                                guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                 Task { @MainActor in
                                     progressModel.update(
                                         completed: extracted,
@@ -2020,7 +2055,8 @@ struct FolderExplorerView: View {
                                 into: tempStaging,
                                 stripMetadataEntries: true,
                                 shouldCancel: { Task.isCancelled },
-                                progressHandler: { extracted, total, entryName in
+                                progressHandler: { [throttle = FileProgressThrottle()] extracted, total, entryName in
+                                    guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                     Task { @MainActor in
                                         progressModel.update(
                                             completed: extracted,
@@ -2056,8 +2092,8 @@ struct FolderExplorerView: View {
                 let result = await FileIOEngine.shared.copyAndMerge(
                     from: tempStaging,
                     to: destinationDir,
-                    progressHandler: { completed, currentName in
-                        if completed == 1 || completed == totalItems || completed % 4 == 0 {
+                    progressHandler: { [throttle = FileProgressThrottle()] completed, currentName in
+                        if throttle.shouldPublish(completed: completed, total: totalItems) {
                             Task { @MainActor in
                                 progressModel.update(
                                     completed: min(completed, totalItems),
@@ -2232,6 +2268,7 @@ struct FileInfoInspectorSheet: View {
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(TotoroxTheme.mintAccent)
                                 }
+                                .buttonStyle(TotoroxPressScaleStyle())
                             }
 
                             Text(entry.path)
@@ -2290,6 +2327,7 @@ struct FileInfoInspectorSheet: View {
                 }
                 .padding(16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(TotoroxTheme.pageBackground)
             .navigationTitle(language.text("folders.info.title"))
             .navigationBarTitleDisplayMode(.inline)

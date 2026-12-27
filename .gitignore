@@ -35,6 +35,7 @@ probe_game_global_metadata.py
 __pycache__/
 *.pyc
 Rà soát toàn bộ hệ thống.md
+setup_vps.md
 task.md
 
 # Local debris (not part of the build)
@@ -71,3 +72,20 @@ toto_v1/__pycache__/
 
 # Bot Telegram (VPS)
 Bot Telegram/
+HANDOFF_MAP_VGVD_20261212.md
+
+# Local xtool / SwiftPM builds & test apps
+/TotoroxFileTest/
+/xtool/
+/xtool.yml
+/Package.swift
+/.build
+/.bsp/
+/.bridge/
+Totorox/Assets-xtool/
+Totorox/Info-xtool.plist
+
+# Local notes & mod packs
+/Mod Vip AOV/
+/TOTOROX_4.0_TASKS.md
+/New Text Document.md

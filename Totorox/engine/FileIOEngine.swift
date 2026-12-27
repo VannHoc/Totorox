@@ -519,92 +519,150 @@ public final class FileIOEngine: @unchecked Sendable {
         }
 
         // 3. Type conflict (File -> Folder or Folder -> File)
-        if conflictSession.shouldReplaceAllConflicts {
-            do {
-                try removeExistingItem(at: exactDestination)
-                if sourceIsDir {
-                    try Self.createDirectoryIfNeeded(at: exactDestination, batchContext: batchContext)
-                    result.succeeded.append(exactDestination)
-                    await copyChildrenRecursively(
-                        from: source,
-                        to: exactDestination,
-                        conflictSession: conflictSession,
-                        result: &result,
-                        cancelState: cancelState,
-                        progressHandler: progressHandler,
-                        byteProgressHandler: byteProgressHandler,
-                        conflictResolver: conflictResolver,
-                        batchContext: batchContext,
-                        beforeWriteFile: beforeWriteFile
-                    )
-                } else {
-                    try copySingleFile(
-                        from: source,
-                        to: exactDestination,
-                        batchContext: batchContext,
-                        cancelCheck: { cancelState.isCancelled },
-                        byteProgressHandler: byteProgressHandler
-                    )
-                    result.succeeded.append(exactDestination)
-                }
-            } catch is CancellationError {
+        if !conflictSession.shouldReplaceAllConflicts {
+            let conflictKind: FileIOConflictKind = (!sourceIsDir && destIsDir)
+                ? .fileOverwritingFolder
+                : .folderOverwritingFile
+
+            let userChoice = await conflictResolver(source, exactDestination, conflictKind)
+            switch userChoice {
+            case .replace:
+                break
+            case .replaceAll:
+                conflictSession.enableReplaceAll()
+                self.shouldReplaceAllConflicts = true
+            case .skip:
+                result.skipped.append(source)
+                return
+            case .cancel:
                 result.isCancelled = true
                 result.skipped.append(source)
+                return
+            }
+        }
+
+        do {
+            try await replaceTypeConflict(
+                source: source,
+                sourceIsDir: sourceIsDir,
+                destination: exactDestination,
+                conflictSession: conflictSession,
+                result: &result,
+                cancelState: cancelState,
+                progressHandler: progressHandler,
+                byteProgressHandler: byteProgressHandler,
+                conflictResolver: conflictResolver,
+                batchContext: batchContext,
+                beforeWriteFile: beforeWriteFile
+            )
+        } catch is CancellationError {
+            result.isCancelled = true
+            result.skipped.append(source)
+        } catch {
+            result.failed.append(FileIOFailureRecord(url: exactDestination, reason: error.localizedDescription))
+        }
+    }
+
+    private func replaceTypeConflict(
+        source: URL,
+        sourceIsDir: Bool,
+        destination exactDestination: URL,
+        conflictSession: FileIOConflictSession,
+        result: inout FileIOResult,
+        cancelState: FileIOCancellationState,
+        progressHandler: (@Sendable (_ completedCount: Int, _ currentItemName: String) -> Void)?,
+        byteProgressHandler: FileIOByteProgressHandler?,
+        conflictResolver: FileIOConflictResolver,
+        batchContext: FileIOBatchContext?,
+        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) -> Void)?
+    ) async throws {
+        let parentDir = exactDestination.deletingLastPathComponent()
+        let displacedURL = parentDir.appendingPathComponent(".totorox-displaced-\(UUID().uuidString)")
+        if !sourceIsDir {
+            let stagedURL = parentDir.appendingPathComponent(".totorox-stage-\(UUID().uuidString).tmp")
+            var stagedMoved = false
+            defer {
+                if !stagedMoved {
+                    _ = unlink(stagedURL.path)
+                    try? fileManager.removeItem(at: stagedURL)
+                }
+            }
+            try copySingleFile(
+                from: source,
+                to: stagedURL,
+                batchContext: batchContext,
+                cancelCheck: { cancelState.isCancelled },
+                byteProgressHandler: byteProgressHandler
+            )
+            if cancelState.isCancelled {
+                throw CancellationError()
+            }
+            try fileManager.moveItem(at: exactDestination, to: displacedURL)
+            do {
+                if rename(stagedURL.path, exactDestination.path) != 0 {
+                    try fileManager.moveItem(at: stagedURL, to: exactDestination)
+                }
+                stagedMoved = true
             } catch {
-                result.failed.append(FileIOFailureRecord(url: exactDestination, reason: error.localizedDescription))
+                try? fileManager.moveItem(at: displacedURL, to: exactDestination)
+                throw error
+            }
+            try? removeExistingItem(at: displacedURL)
+            result.succeeded.append(exactDestination)
+            return
+        }
+
+        // Folder overwriting file: stage the full directory tree BEFORE displacing the regular file
+        // so cancellation or child-copy errors leave the existing file completely untouched.
+        let stagedDir = parentDir.appendingPathComponent(".totorox-stagedir-\(UUID().uuidString)")
+        var stagedDirCommitted = false
+        defer {
+            if !stagedDirCommitted {
+                try? removeExistingItem(at: stagedDir)
+            }
+        }
+        try Self.createDirectoryIfNeeded(at: stagedDir, batchContext: batchContext)
+        var stagedResult = FileIOResult()
+        await copyChildrenRecursively(
+            from: source,
+            to: stagedDir,
+            conflictSession: conflictSession,
+            result: &stagedResult,
+            cancelState: cancelState,
+            progressHandler: progressHandler,
+            byteProgressHandler: byteProgressHandler,
+            conflictResolver: conflictResolver,
+            batchContext: batchContext,
+            beforeWriteFile: nil
+        )
+        if stagedResult.isCancelled || !stagedResult.failed.isEmpty || cancelState.isCancelled {
+            result.failed.append(contentsOf: stagedResult.failed)
+            result.skipped.append(contentsOf: stagedResult.skipped)
+            if stagedResult.isCancelled || cancelState.isCancelled {
+                result.isCancelled = true
             }
             return
         }
 
-        let conflictKind: FileIOConflictKind = (!sourceIsDir && destIsDir)
-            ? .fileOverwritingFolder
-            : .folderOverwritingFile
-
-        let userChoice = await conflictResolver(source, exactDestination, conflictKind)
-        switch userChoice {
-        case .replace, .replaceAll:
-            if userChoice == .replaceAll {
-                conflictSession.enableReplaceAll()
-                self.shouldReplaceAllConflicts = true
-            }
-            do {
-                try removeExistingItem(at: exactDestination)
-                if sourceIsDir {
-                    try Self.createDirectoryIfNeeded(at: exactDestination, batchContext: batchContext)
-                    result.succeeded.append(exactDestination)
-                    await copyChildrenRecursively(
-                        from: source,
-                        to: exactDestination,
-                        conflictSession: conflictSession,
-                        result: &result,
-                        cancelState: cancelState,
-                        progressHandler: progressHandler,
-                        byteProgressHandler: byteProgressHandler,
-                        conflictResolver: conflictResolver,
-                        batchContext: batchContext,
-                        beforeWriteFile: beforeWriteFile
-                    )
-                } else {
-                    try copySingleFile(
-                        from: source,
-                        to: exactDestination,
-                        batchContext: batchContext,
-                        cancelCheck: { cancelState.isCancelled },
-                        byteProgressHandler: byteProgressHandler
-                    )
-                    result.succeeded.append(exactDestination)
-                }
-            } catch is CancellationError {
-                result.isCancelled = true
-                result.skipped.append(source)
-            } catch {
-                result.failed.append(FileIOFailureRecord(url: exactDestination, reason: error.localizedDescription))
-            }
-        case .skip:
-            result.skipped.append(source)
-        case .cancel:
-            result.isCancelled = true
-            result.skipped.append(source)
+        beforeWriteFile?(exactDestination, true)
+        try fileManager.moveItem(at: exactDestination, to: displacedURL)
+        do {
+            try fileManager.moveItem(at: stagedDir, to: exactDestination)
+            stagedDirCommitted = true
+        } catch {
+            try? fileManager.moveItem(at: displacedURL, to: exactDestination)
+            throw error
+        }
+        try? removeExistingItem(at: displacedURL)
+        result.succeeded.append(exactDestination)
+        let stagedBasePath = stagedDir.standardizedFileURL.path
+        let stagedPrefix = stagedBasePath.hasSuffix("/") ? stagedBasePath : stagedBasePath + "/"
+        for childURL in stagedResult.succeeded {
+            let childPath = childURL.standardizedFileURL.path
+            guard childPath.hasPrefix(stagedPrefix) else { continue }
+            let rel = String(childPath.dropFirst(stagedPrefix.count))
+            let committedURL = exactDestination.appendingPathComponent(rel)
+            result.succeeded.append(committedURL)
         }
     }
 
@@ -624,7 +682,18 @@ public final class FileIOEngine: @unchecked Sendable {
         var children: [(url: URL, isDir: Bool, isSymlink: Bool)] = []
         if let posixDir = opendir(sourceDir.path) {
             defer { closedir(posixDir) }
-            while let dp = readdir(posixDir) {
+            while true {
+                errno = 0
+                guard let dp = readdir(posixDir) else {
+                    let readErr = errno
+                    if readErr != 0 {
+                        result.failed.append(FileIOFailureRecord(
+                            url: sourceDir,
+                            reason: String(cString: strerror(readErr))
+                        ))
+                    }
+                    break
+                }
                 let name = withUnsafePointer(to: &dp.pointee.d_name) { ptr in
                     String(cString: UnsafeRawPointer(ptr).assumingMemoryBound(to: CChar.self))
                 }
@@ -815,9 +884,12 @@ public final class FileIOEngine: @unchecked Sendable {
         //    Keep the rollback backup in `temporaryDirectory` so it succeeds even when `parentDir` forbids sibling temps.
         let inPlaceBackupURL = fileManager.temporaryDirectory
             .appendingPathComponent(".totorox-backup-\(UUID().uuidString).tmp")
+        var retainInPlaceBackupOnExit = false
         defer {
-            _ = unlink(inPlaceBackupURL.path)
-            try? fileManager.removeItem(at: inPlaceBackupURL)
+            if !retainInPlaceBackupOnExit {
+                _ = unlink(inPlaceBackupURL.path)
+                try? fileManager.removeItem(at: inPlaceBackupURL)
+            }
         }
         var destinationStat = stat()
         let destinationExisted = targetExisted
@@ -825,29 +897,55 @@ public final class FileIOEngine: @unchecked Sendable {
             || lstat(destination.path, &destinationStat) == 0
         let hasInPlaceBackup = destinationExisted
             && ((try? posixCopyStream(from: destination.path, to: inPlaceBackupURL.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)) ?? false)
-        _ = chmod(destination.path, preservedMode | mode_t(S_IWUSR))
-        if try posixCopyStream(
-            from: source.path,
-            to: destination.path,
-            mode: preservedMode,
-            batchContext: batchContext,
-            syncAfterWrite: syncAfterWrite,
-            cancelCheck: cancelCheck,
-            itemName: itemName,
-            byteProgressHandler: byteProgressHandler
-        ) {
-            _ = chmod(destination.path, preservedMode)
-            if let protection {
-                try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
+
+        if !destinationExisted || hasInPlaceBackup {
+            _ = chmod(destination.path, preservedMode | mode_t(S_IWUSR))
+            do {
+                if try posixCopyStream(
+                    from: source.path,
+                    to: destination.path,
+                    mode: preservedMode,
+                    batchContext: batchContext,
+                    syncAfterWrite: syncAfterWrite,
+                    cancelCheck: cancelCheck,
+                    itemName: itemName,
+                    byteProgressHandler: byteProgressHandler
+                ) {
+                    _ = chmod(destination.path, preservedMode)
+                    if let protection {
+                        try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
+                    }
+                    return
+                }
+                if hasInPlaceBackup {
+                    let restored = (try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false, allowWhileTaskCancelled: true)) ?? false
+                    if !restored {
+                        retainInPlaceBackupOnExit = true
+                        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: destination.path])
+                    }
+                }
+            } catch {
+                if hasInPlaceBackup {
+                    let restored = (try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false, allowWhileTaskCancelled: true)) ?? false
+                    if !restored {
+                        retainInPlaceBackupOnExit = true
+                    }
+                }
+                throw error
             }
-            return
-        }
-        if hasInPlaceBackup {
-            _ = try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)
+        } else {
+            // Never truncate an existing destination without a verified rollback copy.
+            throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: destination.path])
         }
 
-        // 4. Direct Data read + POSIX write fallback (never deletes the destination first)
-        if let data = ContainerStore.readDataDirectly(atPath: source.path) ?? (try? Data(contentsOf: source)) {
+        // 4. Direct bounded Data read + POSIX write fallback (never unbounded in RAM, never destroys destination unbacked)
+        var sourceStat = stat()
+        let sourceWithinCap = lstat(source.path, &sourceStat) == 0
+            && (sourceStat.st_mode & S_IFMT) == S_IFREG
+            && sourceStat.st_size >= 0
+            && sourceStat.st_size <= 10_000_000
+        if sourceWithinCap,
+           let data = ContainerStore.readDataDirectly(atPath: source.path, maxBytes: 10_000_000) {
             if posixWriteData(data, to: stagingURL.path, mode: preservedMode),
                rename(stagingURL.path, destination.path) == 0 {
                 stagingCommitted = true
@@ -859,15 +957,21 @@ public final class FileIOEngine: @unchecked Sendable {
                 || lstat(destination.path, &fallbackStat) == 0
             let hasFallbackBackup = fallbackExisted
                 && ((try? posixCopyStream(from: destination.path, to: inPlaceBackupURL.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)) ?? false)
-            if posixWriteData(data, to: destination.path, mode: preservedMode) {
-                _ = chmod(destination.path, preservedMode)
-                if let protection {
-                    try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
+            if !fallbackExisted || hasFallbackBackup {
+                if posixWriteData(data, to: destination.path, mode: preservedMode) {
+                    _ = chmod(destination.path, preservedMode)
+                    if let protection {
+                        try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
+                    }
+                    return
                 }
-                return
-            }
-            if hasFallbackBackup {
-                _ = try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false)
+                if hasFallbackBackup {
+                    let restored = (try? posixCopyStream(from: inPlaceBackupURL.path, to: destination.path, mode: preservedMode, batchContext: batchContext, syncAfterWrite: false, allowWhileTaskCancelled: true)) ?? false
+                    if !restored {
+                        retainInPlaceBackupOnExit = true
+                        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: destination.path])
+                    }
+                }
             }
         }
 
@@ -883,13 +987,22 @@ public final class FileIOEngine: @unchecked Sendable {
         }
         if fileManager.fileExists(atPath: destination.path) {
             let backupURL = parentDir.appendingPathComponent(".totorox-backup-\(UUID().uuidString).tmp")
-            defer { try? fileManager.removeItem(at: backupURL) }
+            var retainBackupOnExit = false
+            defer {
+                if !retainBackupOnExit {
+                    try? fileManager.removeItem(at: backupURL)
+                }
+            }
             try fileManager.moveItem(at: destination, to: backupURL)
             do {
                 try fileManager.moveItem(at: foundationStagingURL, to: destination)
                 try? fileManager.removeItem(at: backupURL)
             } catch {
-                try? fileManager.moveItem(at: backupURL, to: destination)
+                do {
+                    try fileManager.moveItem(at: backupURL, to: destination)
+                } catch {
+                    retainBackupOnExit = true
+                }
                 throw error
             }
             return
@@ -905,8 +1018,12 @@ public final class FileIOEngine: @unchecked Sendable {
         syncAfterWrite: Bool = true,
         cancelCheck: (() -> Bool)? = nil,
         itemName: String = "",
-        byteProgressHandler: FileIOByteProgressHandler? = nil
+        byteProgressHandler: FileIOByteProgressHandler? = nil,
+        allowWhileTaskCancelled: Bool = false
     ) throws -> Bool {
+        if cancelCheck?() == true || (!allowWhileTaskCancelled && Task.isCancelled) {
+            throw CancellationError()
+        }
         let srcFD = open(sourcePath, O_RDONLY | O_CLOEXEC)
         guard srcFD >= 0 else { return false }
         defer { close(srcFD) }
@@ -946,7 +1063,7 @@ public final class FileIOEngine: @unchecked Sendable {
         }
 
         while true {
-            if cancelCheck?() == true || Task.isCancelled {
+            if cancelCheck?() == true || (!allowWhileTaskCancelled && Task.isCancelled) {
                 throw CancellationError()
             }
             let bytesRead = read(srcFD, buffer, bufferSize)
@@ -980,7 +1097,12 @@ public final class FileIOEngine: @unchecked Sendable {
         }
         _ = fchmod(dstFD, mode)
         if batchContext?.syncEachFile ?? syncAfterWrite {
-            _ = fsync(dstFD)
+            if fsync(dstFD) != 0 {
+                let syncErr = errno
+                if syncErr != EINVAL && syncErr != ENOTSUP {
+                    return false
+                }
+            }
         }
         return true
     }
@@ -1060,24 +1182,38 @@ public final class FileIOEngine: @unchecked Sendable {
             return true
         }
         if ok {
-            _ = fsync(fd)
+            if fsync(fd) != 0 {
+                let syncErr = errno
+                if syncErr != EINVAL && syncErr != ENOTSUP {
+                    return false
+                }
+            }
         }
         return ok
     }
 
     private func removeExistingItem(at url: URL) throws {
         _ = ContainerStore.ensureContainerAccess(for: url.path, requireWrite: true)
-        var isDir: ObjCBool = false
         var st = stat()
-        let exists = fileManager.fileExists(atPath: url.path, isDirectory: &isDir) || (lstat(url.path, &st) == 0)
-        if !fileManager.fileExists(atPath: url.path, isDirectory: &isDir) && exists {
+        let lstatOK = (lstat(url.path, &st) == 0)
+        if lstatOK, (st.st_mode & S_IFMT) == S_IFLNK {
+            // Never follow a directory symlink into `removeItem` recursion or `opendir`.
+            if unlink(url.path) != 0 {
+                try fileManager.removeItem(at: url)
+            }
+            return
+        }
+
+        var isDir: ObjCBool = false
+        let exists = lstatOK || fileManager.fileExists(atPath: url.path, isDirectory: &isDir)
+        if lstatOK {
             isDir = ObjCBool((st.st_mode & S_IFMT) == S_IFDIR)
         }
         guard exists else { return }
 
         if isDir.boolValue {
             try? fileManager.removeItem(at: url)
-            if fileManager.fileExists(atPath: url.path) || lstat(url.path, &st) == 0 {
+            if lstat(url.path, &st) == 0 {
                 posixRemoveDirectoryTree(at: url.path)
             }
         } else {
@@ -1211,16 +1347,20 @@ public final class FileIOEngine: @unchecked Sendable {
             try Self.validateNoSymbolicLinks(at: source, includeParent: true)
             try Self.validateNoSymbolicLinks(at: destination, includeParent: true)
 
-            // `rename(2)` silently replaces an existing file on POSIX. Refuse that here so a
-            // rename can never destroy an unrelated item; callers must pick a different name.
+            // `rename(2)` silently replaces an existing file on POSIX. Use atomic `RENAME_EXCL`
+            // so a race between existence check and rename cannot clobber another file.
             var destinationStat = stat()
             if self.fileManager.fileExists(atPath: destination.path)
                 || lstat(destination.path, &destinationStat) == 0 {
                 throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: destination.path])
             }
 
-            if Darwin.rename(source.path, destination.path) == 0 {
+            if Darwin.renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) == 0 {
                 return
+            }
+            let renameErr = errno
+            if renameErr == EEXIST {
+                throw CocoaError(.fileWriteFileExists, userInfo: [NSFilePathErrorKey: destination.path])
             }
             try self.fileManager.moveItem(at: source, to: destination)
         }.value

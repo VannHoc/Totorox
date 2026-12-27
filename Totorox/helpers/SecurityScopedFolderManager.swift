@@ -30,7 +30,10 @@ final class SecurityScopedFolderManager: ObservableObject {
     private let storageKey: String
     private let lock = NSLock()
     private var activeScopedURLs: [String: URL] = [:]
+    private var activeLeaseCounts: [String: Int] = [:]
+    private var deferredStopURLs: [String: [URL]] = [:]
     private var storedRecords: [StoredFolderBookmark] = []
+    private var publishRevision: UInt64 = 0
 
     init(
         defaults: UserDefaults = .standard,
@@ -43,8 +46,11 @@ final class SecurityScopedFolderManager: ObservableObject {
 
     deinit {
         lock.lock()
-        let urls = Array(activeScopedURLs.values)
+        var urls = Array(activeScopedURLs.values)
+        urls.append(contentsOf: deferredStopURLs.values.flatMap { $0 })
         activeScopedURLs.removeAll()
+        activeLeaseCounts.removeAll()
+        deferredStopURLs.removeAll()
         lock.unlock()
         for url in urls {
             url.stopAccessingSecurityScopedResource()
@@ -82,15 +88,21 @@ final class SecurityScopedFolderManager: ObservableObject {
             addedAt: now
         )
 
-        var previousScopeToStop: URL?
-        var evictedScopes: [URL] = []
+        var immediateStops: [URL] = []
 
         lock.lock()
         if accessed {
-            if let existing = activeScopedURLs[canonicalID], existing != url {
-                previousScopeToStop = existing
+            if let existing = activeScopedURLs[canonicalID] {
+                if existing == url {
+                    // `url` already held an active scope; balance the redundant start.
+                    immediateStops.append(url)
+                } else {
+                    stopOrDeferLocked(url: existing, key: canonicalID, immediateStops: &immediateStops)
+                    activeScopedURLs[canonicalID] = url
+                }
+            } else {
+                activeScopedURLs[canonicalID] = url
             }
-            activeScopedURLs[canonicalID] = url
         }
 
         storedRecords.removeAll { $0.id == canonicalID }
@@ -99,49 +111,70 @@ final class SecurityScopedFolderManager: ObservableObject {
             let overflow = storedRecords.suffix(from: Self.maxBookmarkedFolders)
             for dropped in overflow {
                 if let droppedURL = activeScopedURLs.removeValue(forKey: dropped.id) {
-                    evictedScopes.append(droppedURL)
+                    stopOrDeferLocked(url: droppedURL, key: dropped.id, immediateStops: &immediateStops)
                 }
             }
             storedRecords = Array(storedRecords.prefix(Self.maxBookmarkedFolders))
         }
         persistLocked()
+        publishRevision &+= 1
+        let revision = publishRevision
         let snapshot = buildFolderListLocked()
         lock.unlock()
 
-        previousScopeToStop?.stopAccessingSecurityScopedResource()
-        for evicted in evictedScopes {
-            evicted.stopAccessingSecurityScopedResource()
+        for urlToStop in immediateStops {
+            urlToStop.stopAccessingSecurityScopedResource()
         }
 
-        publish(snapshot)
+        publish(snapshot, revision: revision)
         return entry
     }
 
     func removeFolder(id: String) {
         let canonicalID = Self.canonicalPath(id)
+        var immediateStops: [URL] = []
         lock.lock()
-        let stoppedURL = activeScopedURLs.removeValue(forKey: canonicalID)
+        if let stoppedURL = activeScopedURLs.removeValue(forKey: canonicalID) {
+            stopOrDeferLocked(url: stoppedURL, key: canonicalID, immediateStops: &immediateStops)
+        }
         storedRecords.removeAll { $0.id == canonicalID }
         persistLocked()
+        publishRevision &+= 1
+        let revision = publishRevision
         let snapshot = buildFolderListLocked()
         lock.unlock()
 
-        stoppedURL?.stopAccessingSecurityScopedResource()
-        publish(snapshot)
+        for urlToStop in immediateStops {
+            urlToStop.stopAccessingSecurityScopedResource()
+        }
+        publish(snapshot, revision: revision)
     }
 
     func clearAll() {
+        var immediateStops: [URL] = []
         lock.lock()
-        let urls = Array(activeScopedURLs.values)
+        for (key, url) in activeScopedURLs {
+            stopOrDeferLocked(url: url, key: key, immediateStops: &immediateStops)
+        }
         activeScopedURLs.removeAll()
         storedRecords.removeAll()
         defaults.removeObject(forKey: storageKey)
+        publishRevision &+= 1
+        let revision = publishRevision
         lock.unlock()
 
-        for url in urls {
+        for url in immediateStops {
             url.stopAccessingSecurityScopedResource()
         }
-        publish([])
+        publish([], revision: revision)
+    }
+
+    private func stopOrDeferLocked(url: URL, key: String, immediateStops: inout [URL]) {
+        if (activeLeaseCounts[key] ?? 0) > 0 {
+            deferredStopURLs[key, default: []].append(url)
+        } else {
+            immediateStops.append(url)
+        }
     }
 
     /// Returns the matching bookmarked folder if `path` is equal to or nested inside it.
@@ -164,11 +197,64 @@ final class SecurityScopedFolderManager: ObservableObject {
         return nil
     }
 
-    /// Ensures security-scoped access is active for `url` (or its enclosing bookmarked folder)
-    /// for the duration of `operation`.
+    private func acquireManagedLease(forPath path: String) -> String? {
+        let target = Self.canonicalPath(path)
+        lock.lock()
+        defer { lock.unlock() }
+        for root in activeScopedURLs.keys {
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            if target == root || target.hasPrefix(prefix) {
+                activeLeaseCounts[root, default: 0] += 1
+                return root
+            }
+        }
+        return nil
+    }
+
+    private func releaseManagedLease(root: String) {
+        var toStop: [URL] = []
+        lock.lock()
+        let next = (activeLeaseCounts[root] ?? 0) - 1
+        if next > 0 {
+            activeLeaseCounts[root] = next
+        } else {
+            activeLeaseCounts.removeValue(forKey: root)
+            toStop = deferredStopURLs.removeValue(forKey: root) ?? []
+        }
+        lock.unlock()
+        for url in toStop {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    struct ScopedAccessToken {
+        fileprivate let managedRoot: String?
+        fileprivate let localURL: URL?
+    }
+
+    func beginAsyncAccess(for url: URL) -> ScopedAccessToken {
+        if let leasedRoot = acquireManagedLease(forPath: url.path) {
+            return ScopedAccessToken(managedRoot: leasedRoot, localURL: nil)
+        }
+        let started = url.startAccessingSecurityScopedResource()
+        return ScopedAccessToken(managedRoot: nil, localURL: started ? url : nil)
+    }
+
+    func endAsyncAccess(_ token: ScopedAccessToken) {
+        if let root = token.managedRoot {
+            releaseManagedLease(root: root)
+        }
+        token.localURL?.stopAccessingSecurityScopedResource()
+    }
+
+    /// Ensures security-scoped access is active for `url` (or an active enclosing
+    /// bookmarked folder) for the duration of `operation`.
     func withScopedAccess<T>(for url: URL, perform operation: () throws -> T) rethrows -> T {
-        let alreadyManaged = matchingFolder(forPath: url.path) != nil
-        let localScope = alreadyManaged ? false : url.startAccessingSecurityScopedResource()
+        if let leasedRoot = acquireManagedLease(forPath: url.path) {
+            defer { releaseManagedLease(root: leasedRoot) }
+            return try operation()
+        }
+        let localScope = url.startAccessingSecurityScopedResource()
         defer {
             if localScope {
                 url.stopAccessingSecurityScopedResource()
@@ -223,49 +309,67 @@ final class SecurityScopedFolderManager: ObservableObject {
                 resolvedURL = URL(fileURLWithPath: record.fallbackPath, isDirectory: true)
             }
 
-            guard let finalURL = resolvedURL else { continue }
-            let standardized = finalURL.standardizedFileURL
-            let canonicalID = Self.canonicalPath(standardized.path)
-            guard seen.insert(canonicalID).inserted else {
-                if didStartScope {
-                    finalURL.stopAccessingSecurityScopedResource()
+            if let finalURL = resolvedURL {
+                let standardized = finalURL.standardizedFileURL
+                let canonicalID = Self.canonicalPath(standardized.path)
+                guard seen.insert(canonicalID).inserted else {
+                    if didStartScope {
+                        finalURL.stopAccessingSecurityScopedResource()
+                    }
+                    continue
                 }
-                continue
-            }
 
-            if didStartScope {
-                restoredScopes[canonicalID] = finalURL
+                if didStartScope {
+                    restoredScopes[canonicalID] = finalURL
+                }
+                restoredRecords.append(StoredFolderBookmark(
+                    id: canonicalID,
+                    displayName: record.displayName.isEmpty ? standardized.lastPathComponent : record.displayName,
+                    fallbackPath: standardized.path,
+                    bookmarkData: updatedBookmark,
+                    addedAt: record.addedAt
+                ))
+            } else if record.bookmarkData != nil {
+                // Keep bookmark-backed entries when a provider or external drive is temporarily offline.
+                let canonicalID = Self.canonicalPath(record.id.isEmpty ? record.fallbackPath : record.id)
+                guard !canonicalID.isEmpty, seen.insert(canonicalID).inserted else { continue }
+                restoredRecords.append(StoredFolderBookmark(
+                    id: canonicalID,
+                    displayName: record.displayName,
+                    fallbackPath: record.fallbackPath,
+                    bookmarkData: updatedBookmark,
+                    addedAt: record.addedAt
+                ))
             }
-            restoredRecords.append(StoredFolderBookmark(
-                id: canonicalID,
-                displayName: record.displayName.isEmpty ? standardized.lastPathComponent : record.displayName,
-                fallbackPath: standardized.path,
-                bookmarkData: updatedBookmark,
-                addedAt: record.addedAt
-            ))
         }
 
+        var immediateStops: [URL] = []
         lock.lock()
-        let oldScopes = Array(activeScopedURLs.values)
+        let oldEntries = activeScopedURLs
         let keptSet = Set(restoredRecords.prefix(Self.maxBookmarkedFolders).map(\.id))
         var droppedScopes: [URL] = []
         for (key, scopedURL) in restoredScopes where !keptSet.contains(key) {
             droppedScopes.append(scopedURL)
             restoredScopes.removeValue(forKey: key)
         }
+        for (key, oldURL) in oldEntries {
+            stopOrDeferLocked(url: oldURL, key: key, immediateStops: &immediateStops)
+        }
         activeScopedURLs = restoredScopes
         storedRecords = Array(restoredRecords.prefix(Self.maxBookmarkedFolders))
         persistLocked()
+        publishRevision &+= 1
+        let revision = publishRevision
         let snapshot = buildFolderListLocked()
         lock.unlock()
 
-        for old in oldScopes where !restoredScopes.values.contains(old) {
+        for old in immediateStops {
             old.stopAccessingSecurityScopedResource()
         }
         for dropped in droppedScopes {
             dropped.stopAccessingSecurityScopedResource()
         }
-        publish(snapshot)
+        publish(snapshot, revision: revision)
     }
 
     static func canonicalPath(_ path: String) -> String {
@@ -298,13 +402,18 @@ final class SecurityScopedFolderManager: ObservableObject {
         }
     }
 
-    private func publish(_ snapshot: [BookmarkedFolder]) {
+    private func publish(_ snapshot: [BookmarkedFolder], revision: UInt64) {
+        let apply = {
+            self.lock.lock()
+            let currentRevision = self.publishRevision
+            self.lock.unlock()
+            guard revision == currentRevision else { return }
+            self.folders = snapshot
+        }
         if Thread.isMainThread {
-            folders = snapshot
+            apply()
         } else {
-            DispatchQueue.main.async {
-                self.folders = snapshot
-            }
+            DispatchQueue.main.async(execute: apply)
         }
     }
 }

@@ -9,6 +9,8 @@ struct ContentView: View {
     @ObservedObject private var gateManager = CatalogLinkGateManager.shared
     @State private var showSettings: Bool = false
     @State private var showCommunity: Bool = false
+    @ObservedObject private var notificationManager = InAppNotificationManager.shared
+    @State private var showNotifications: Bool = false
     @State private var showLogs: Bool = false
     @State private var showRedeemSheet: Bool = false
     @State private var showLogoutConfirm: Bool = false
@@ -71,63 +73,82 @@ struct ContentView: View {
 
         return ZStack {
             if let vibrantPalette {
-                CatalogAmbientBackground(palette: vibrantPalette)
+                CatalogAmbientBackground(
+                    palette: vibrantPalette,
+                    showSparks: vibrantPalette != .crimsonRed
+                )
                     .transition(.opacity)
             } else {
                 TotoroxTheme.pageBackground
                     .ignoresSafeArea(.all)
             }
 
-            VStack(spacing: 0) {
-                TotoroxTopHeader(
-                    isOnVibrantBackground: isVibrant,
-                    showsSettingsBadge: !license.isDeviceVerified,
-                    onCommunityTapped: { showCommunity = true },
-                    onToggleTheme: { themeManager.toggle() },
-                    onSettingsTapped: { showSettings = true }
-                )
+            GeometryReader { screenProxy in
+                VStack(spacing: 0) {
+                    TotoroxTopHeader(
+                        isOnVibrantBackground: isVibrant,
+                        showsSettingsBadge: !license.isDeviceVerified,
+                        unreadNotificationsCount: notificationManager.unreadCount,
+                        onCommunityTapped: { showCommunity = true },
+                        onNotificationsTapped: { showNotifications = true },
+                        onToggleTheme: { themeManager.toggle() },
+                        onSettingsTapped: { showSettings = true }
+                    )
 
-            if !license.hasActivePackage {
-                AccountStatusBar(
-                    onRedeemTapped: { showRedeemSheet = true },
-                    onLogoutTapped: { showLogoutConfirm = true }
-                )
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-
-            if !license.isDeviceVerified {
-                DeviceVerificationCompactStrip {
-                    showDeviceVerifySheet = true
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 6)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay {
-                    ZStack {
-                        tabSlot(.overwrite) {
-                            OverwriteFileView()
-                        }
-                        tabSlot(.folders) {
-                            FolderExplorerView()
-                        }
-                        tabSlot(.patch) {
-                            PatchConverterView()
-                        }
-                        tabSlot(.catalog) {
-                            CatalogView()
-                        }
+                    if !license.hasActivePackage {
+                        AccountStatusBar(
+                            onRedeemTapped: { showRedeemSheet = true },
+                            onLogoutTapped: { showLogoutConfirm = true }
+                        )
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .clipped()
 
-            TotoroxTabBar(selectedTab: $navCoordinator.selectedTab)
+                    if !license.isDeviceVerified {
+                        DeviceVerificationCompactStrip {
+                            showDeviceVerifySheet = true
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay {
+                            ZStack {
+                                tabSlot(.overwrite) {
+                                    OverwriteFileView()
+                                }
+                                tabSlot(.folders) {
+                                    FolderExplorerView()
+                                }
+                                tabSlot(.patch) {
+                                    PatchConverterView()
+                                }
+                                tabSlot(.catalog) {
+                                    CatalogView()
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .clipped()
+
+                    TotoroxTabBar(selectedTab: $navCoordinator.selectedTab)
+                }
+                .frame(
+                    width: screenProxy.size.width > 0 ? screenProxy.size.width : nil,
+                    height: screenProxy.size.height > 0 ? screenProxy.size.height : nil
+                )
             }
         }
+        .effectsVisible(
+            !showCommunity
+                && !navCoordinator.isModStoreModalPresented
+                && !showSettings
+                && !showNotifications
+                && !showLogs
+                && !showRedeemSheet
+        )
         .animation(.easeInOut(duration: 0.25), value: vibrantPalette)
         .animation(.easeInOut(duration: 0.25), value: license.hasActivePackage)
         .animation(.easeInOut(duration: 0.25), value: license.isDeviceVerified)
@@ -136,21 +157,73 @@ struct ContentView: View {
                 showDeviceVerifySheet = false
             }
         }
+        .onChange(of: license.status.isAuthenticated) { authed in
+            if authed {
+                Task { await InAppNotificationManager.shared.refreshIfAuthenticated() }
+            } else {
+                InAppNotificationManager.shared.reset()
+            }
+        }
+        .onReceive(AppNavigationCoordinator.shared.$selectedTab.dropFirst()) { tab in
+            switch tab {
+            case .overwrite:
+                AppPopupManager.shared.trigger(placement: "overwrite_file")
+            case .patch:
+                AppPopupManager.shared.trigger(placement: "patch_converter")
+            case .merge:
+                AppPopupManager.shared.trigger(placement: "merge_plan")
+            case .mods:
+                AppPopupManager.shared.trigger(placement: "mod_store")
+            case .catalog:
+                switch AppNavigationCoordinator.shared.catalogRoute {
+                case .aovUpdateModSkin, .subFeature(_, .updateModSkin):
+                    AppPopupManager.shared.trigger(placement: "mod_updater")
+                case .aovMerge:
+                    AppPopupManager.shared.trigger(placement: "merge_plan")
+                case .aovModSkin:
+                    AppPopupManager.shared.trigger(placement: "mod_store")
+                case .root, .game, .subFeature:
+                    break
+                }
+            case .folders:
+                break
+            }
+        }
+        .onReceive(AppNavigationCoordinator.shared.$catalogRoute.dropFirst()) { route in
+            guard AppNavigationCoordinator.shared.selectedTab == .catalog else { return }
+            switch route {
+            case .aovUpdateModSkin, .subFeature(_, .updateModSkin):
+                AppPopupManager.shared.trigger(placement: "mod_updater")
+            case .aovMerge:
+                AppPopupManager.shared.trigger(placement: "merge_plan")
+            case .aovModSkin:
+                AppPopupManager.shared.trigger(placement: "mod_store")
+            case .root, .game, .subFeature:
+                break
+            }
+        }
+        .sheet(isPresented: $showNotifications) {
+            InAppNotificationsSheet()
+        }
         .sheet(isPresented: $showSettings) {
             SettingsView()
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .fullScreenCover(isPresented: $showCommunity) {
             CommunityView()
+                .environment(\.totoroxEffectsVisible, true)
                 .preferredColorScheme(themeManager.mode.colorScheme)
         }
         .sheet(isPresented: $showLogs) {
             LogView()
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .sheet(isPresented: $showRedeemSheet) {
             RedeemCodeSheet()
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .totoroxCenteredOverlay(
             isPresented: showDeviceVerifySheet,
@@ -215,6 +288,7 @@ struct ContentView: View {
     private func tabSlot<Content: View>(_ tab: TotoroxTab, @ViewBuilder content: () -> Content) -> some View {
         let isActive = (effectiveTab == tab)
         content()
+            .effectsVisible(isActive)
             .opacity(isActive ? 1 : 0)
             .allowsHitTesting(isActive)
             .accessibilityHidden(!isActive)

@@ -17,6 +17,9 @@ targets:
     deploymentTarget: "16.0"
     sources:
       - path: Totorox
+        excludes:
+          - Assets-xtool
+          - Info-xtool.plist
     info:
       path: Totorox/Info.plist
       properties:
@@ -90,7 +93,8 @@ targets:
         UIDeviceFamily:
           - 1
           - 2
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchScreenBg
         UIRequiredDeviceCapabilities:
           - arm64
         UISupportedInterfaceOrientations:
@@ -115,7 +119,6 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Totorox
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         SWIFT_OBJC_BRIDGING_HEADER: Totorox/Totorox-Bridging-Header.h

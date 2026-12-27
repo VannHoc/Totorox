@@ -1,3 +1,4 @@
+#import "exploit/hotd0g/Hotd0gShim.h"
 #import "exploit/worse_query.h"
 #import "exploit/mcm_bridge.h"
 #import "exploit/wallpaper_zip.h"

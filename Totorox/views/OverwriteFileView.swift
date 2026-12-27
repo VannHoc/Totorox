@@ -115,6 +115,7 @@ struct OverwriteFileView: View {
     @State private var selectedTargetFolder: String = "Documents"
     @State private var selectedPatchURL: URL? = nil
     @State private var transientPatchURL: URL? = nil
+    @State private var isPatchAntiLeakProtected: Bool = false
     @State private var patchFileSizeText: String = ""
     @State private var patchPassword: String = ""
     @State private var isPatchPasswordProtected: Bool = false
@@ -183,34 +184,40 @@ struct OverwriteFileView: View {
     
     var body: some View {
         ZStack {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 16) {
-                    // MARK: - Khối 1: Chọn ứng dụng mục tiêu
-                    targetAppCard
-                    
-                    // MARK: - Khối 2: Thư mục đích (Mặc định Documents & Library, ấn Đổi để tùy chọn)
-                    destinationFolderCard
-                    
-                    // MARK: - Khối 3: Gói tệp bản vá
-                    patchPackageCard
+            GeometryReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        // MARK: - Khối 1: Chọn ứng dụng mục tiêu
+                        targetAppCard
+                        
+                        // MARK: - Khối 2: Thư mục đích (Mặc định Documents & Library, ấn Đổi để tùy chọn)
+                        destinationFolderCard
+                        
+                        // MARK: - Khối 3: Gói tệp bản vá
+                        patchPackageCard
 
-                    // MARK: - Thanh tiến trình thực thi & nút Hủy
-                    if isExecuting {
-                        OverwriteProgressCard(progress: executionProgress, language: language)
-                            .transition(.opacity)
-                    }
-                    
-                    // MARK: - Nút Thực thi
-                    executeButton
+                        // MARK: - Thanh tiến trình thực thi & nút Hủy
+                        if isExecuting {
+                            OverwriteProgressCard(progress: executionProgress, language: language)
+                                .transition(.opacity)
+                        }
+                        
+                        // MARK: - Nút Thực thi
+                        executeButton
 
-                    // MARK: - Lịch sử ghi đè & Khôi phục về trước khi đè
-                    if !backupManager.sessions.isEmpty {
-                        overwriteHistorySection
+                        // MARK: - Lịch sử ghi đè & Khôi phục về trước khi đè
+                        if !backupManager.sessions.isEmpty {
+                            overwriteHistorySection
+                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 32)
+                    .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
+                    .clipped()
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
+                .scrollDismissesKeyboard(.interactively)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(TotoroxTheme.tabCanvasBackground)
             
@@ -230,10 +237,12 @@ struct OverwriteFileView: View {
         .sheet(isPresented: $showInstalledAppsSheet) {
             installedAppsPickerSheet
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .sheet(isPresented: $showCustomFolderSheet) {
             customFolderPickerSheet
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .sheet(isPresented: $showDocumentPicker) {
             DocumentPickerWrapper(
@@ -248,6 +257,7 @@ struct OverwriteFileView: View {
                 handleSelectedPatch(url: url)
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .totoroxCenteredOverlay(
             isPresented: showTotoConfirmDialog,
@@ -306,6 +316,7 @@ struct OverwriteFileView: View {
                 selectedHistorySession = nil
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .totoroxCenteredOverlay(
             isPresented: showClearAllBackupsConfirm,
@@ -433,8 +444,9 @@ struct OverwriteFileView: View {
                             .foregroundStyle(TotoroxTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     
-                    Spacer()
+                    Spacer(minLength: 0)
                 }
                 .padding(12)
                 .background(TotoroxTheme.searchBackground.opacity(0.6))
@@ -454,10 +466,11 @@ struct OverwriteFileView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(TotoroxTheme.mintAccent)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 38)
+                        .frame(height: 44)
                         .background(TotoroxTheme.mintAccent.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
                     
                     Button {
                         selectedApp = nil
@@ -466,10 +479,11 @@ struct OverwriteFileView: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(TotoroxTheme.textSecondary)
-                            .frame(width: 38, height: 38)
+                            .frame(width: 44, height: 44)
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
             } else {
                 // Chưa chọn app
@@ -493,6 +507,7 @@ struct OverwriteFileView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .shadow(color: TotoroxTheme.mintAccent.opacity(0.25), radius: 6, y: 3)
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
                     
                     // Quick manual Bundle ID input
                     HStack(spacing: 8) {
@@ -516,6 +531,7 @@ struct OverwriteFileView: View {
                             Button(language.text("overwrite.target_app.find")) {
                                 resolveManualBundleID()
                             }
+                            .buttonStyle(TotoroxPressScaleStyle())
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(TotoroxTheme.mintAccent)
                         }
@@ -564,47 +580,55 @@ struct OverwriteFileView: View {
                 }
                 .padding(.vertical, 4)
             } else {
-            // Selector Pills (Documents / Library / Đổi...)
-            HStack(spacing: 10) {
+            // Selector Pills (Documents / Library / Chọn thư mục)
+            HStack(spacing: 8) {
                 // Button 1: Documents
                 Button {
                     selectedTargetFolder = "Documents"
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         if selectedTargetFolder == "Documents" {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 11, weight: .bold))
                         }
                         Text("Documents")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .foregroundStyle(selectedTargetFolder == "Documents" ? .white : TotoroxTheme.textPrimary)
+                    .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity)
                     .frame(height: 38)
                     .background(selectedTargetFolder == "Documents" ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .buttonStyle(TotoroxPressScaleStyle())
                 
                 // Button 2: Library
                 Button {
                     selectedTargetFolder = "Library"
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
                         if selectedTargetFolder == "Library" {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 11, weight: .bold))
                         }
                         Text("Library")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .foregroundStyle(selectedTargetFolder == "Library" ? .white : TotoroxTheme.textPrimary)
+                    .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity)
                     .frame(height: 38)
                     .background(selectedTargetFolder == "Library" ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .buttonStyle(TotoroxPressScaleStyle())
                 
-                // Button 3: Đổi (Tuỳ chọn thư mục khác)
+                // Button 3: Chọn thư mục (Tuỳ chọn thư mục khác)
                 Button {
                     openCustomFolderPicker()
                 } label: {
@@ -612,11 +636,14 @@ struct OverwriteFileView: View {
                         Image(systemName: "slider.horizontal.3")
                             .font(.system(size: 11, weight: .bold))
                         Text(language.text("overwrite.dest_folder.change"))
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .foregroundStyle(selectedTargetFolder != "Documents" && selectedTargetFolder != "Library" ? .white : TotoroxTheme.mintAccent)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 10)
                     .frame(height: 38)
+                    .fixedSize(horizontal: true, vertical: false)
                     .background(
                         selectedTargetFolder != "Documents" && selectedTargetFolder != "Library"
                             ? TotoroxTheme.mintAccent
@@ -624,6 +651,8 @@ struct OverwriteFileView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .buttonStyle(TotoroxPressScaleStyle())
+                .layoutPriority(1)
             }
             }
             
@@ -699,11 +728,30 @@ struct OverwriteFileView: View {
                     
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(patch.lastPathComponent)
+                            Text(Self.breakableFileName(patch.lastPathComponent))
                                 .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textPrimary)
+                                .lineLimit(2)
+                                .truncationMode(.middle)
+                                .minimumScaleFactor(0.88)
+                                .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                             
+                            if isPatchAntiLeakProtected {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "shield.lefthalf.filled")
+                                        .font(.system(size: 9))
+                                    Text(language.text("overwrite.patch.protected_badge"))
+                                        .font(.system(size: 10, weight: .bold))
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.15))
+                                .foregroundStyle(Color.orange)
+                                .clipShape(Capsule())
+                                .fixedSize()
+                            }
+
                             if isPatchPasswordProtected {
                                 HStack(spacing: 3) {
                                     Image(systemName: "lock.fill")
@@ -716,6 +764,7 @@ struct OverwriteFileView: View {
                                 .background(Color.orange.opacity(0.15))
                                 .foregroundStyle(Color.orange)
                                 .clipShape(Capsule())
+                                .fixedSize()
                             }
                         }
                         
@@ -723,8 +772,9 @@ struct OverwriteFileView: View {
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(TotoroxTheme.textSecondary)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     
-                    Spacer()
+                    Spacer(minLength: 0)
                 }
                 .padding(10)
                 .background(TotoroxTheme.searchBackground.opacity(0.6))
@@ -798,6 +848,7 @@ struct OverwriteFileView: View {
                                 .font(.system(size: 13))
                                 .foregroundStyle(TotoroxTheme.textSecondary)
                         }
+                        .buttonStyle(TotoroxPressScaleStyle())
                         
                         if !patchPassword.isEmpty {
                             Button {
@@ -807,6 +858,7 @@ struct OverwriteFileView: View {
                                     .font(.system(size: 13))
                                     .foregroundStyle(TotoroxTheme.textSecondary)
                             }
+                            .buttonStyle(TotoroxPressScaleStyle())
                         }
                     }
                     .padding(.horizontal, 12)
@@ -851,6 +903,7 @@ struct OverwriteFileView: View {
                         .background(TotoroxTheme.mintAccent.opacity(0.12))
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
                     
                     Button {
                         passwordDetectTask?.cancel()
@@ -872,6 +925,7 @@ struct OverwriteFileView: View {
                             .background(TotoroxTheme.searchBackground)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
             } else {
                 // Chưa chọn tệp
@@ -890,6 +944,7 @@ struct OverwriteFileView: View {
                     .background(TotoroxTheme.mintAccent.opacity(0.12))
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
+                .buttonStyle(TotoroxPressScaleStyle())
             }
         }
         .modifier(TotoroxCardModifier(cornerRadius: 16, padding: 16))
@@ -993,6 +1048,7 @@ struct OverwriteFileView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .shadow(color: isReadyToExecute ? TotoroxTheme.mintAccent.opacity(0.3) : Color.clear, radius: 8, y: 4)
         }
+        .buttonStyle(TotoroxPressScaleStyle())
         .disabled(!isReadyToExecute)
     }
 
@@ -1026,113 +1082,93 @@ struct OverwriteFileView: View {
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.red.opacity(0.85))
-                .buttonStyle(.plain)
+                .buttonStyle(TotoroxPressScaleStyle())
             }
 
             VStack(spacing: 8) {
                 ForEach(backupManager.sessions) { session in
+                    let backupText = ByteCountFormatter.string(fromByteCount: session.totalBackupBytes, countStyle: .file)
+                    let accent = session.isRestored ? Color.blue : TotoroxTheme.mintAccent
                     Button {
                         selectedHistorySession = session
                     } label: {
-                        HStack(spacing: 12) {
+                        HStack(alignment: .center, spacing: 12) {
                             ZStack {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill((session.isRestored ? Color.blue : TotoroxTheme.mintAccent).opacity(0.14))
-                                    .frame(width: 40, height: 40)
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(accent.opacity(0.14))
+                                    .frame(width: 42, height: 42)
                                 Image(systemName: session.isRestored ? "checkmark.circle.fill" : "arrow.uturn.backward.circle.fill")
                                     .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(session.isRestored ? Color.blue : TotoroxTheme.mintAccent)
+                                    .foregroundStyle(accent)
                             }
 
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text(session.patchName)
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundStyle(TotoroxTheme.textPrimary)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(Self.breakableFileName(session.patchName))
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundStyle(TotoroxTheme.textPrimary)
+                                    .lineLimit(2)
+                                    .truncationMode(.middle)
+                                    .minimumScaleFactor(0.88)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
 
-                                    Text(language.text(session.isRestored ? "overwrite.backup.badge_restored" : "overwrite.backup.badge_ready"))
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundStyle(session.isRestored ? Color.blue : TotoroxTheme.mintAccent)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background((session.isRestored ? Color.blue : TotoroxTheme.mintAccent).opacity(0.12))
-                                        .clipShape(Capsule())
-                                }
-
-                                Text("\(session.appName) • \(session.targetSubfolder.isEmpty ? "Container" : session.targetSubfolder) • \(Self.formatHistoryDate(session.createdAt))")
-                                    .font(.system(size: 11.5, weight: .medium))
+                                Text(session.appName)
+                                    .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(TotoroxTheme.textSecondary)
                                     .lineLimit(1)
-                                    .truncationMode(.tail)
 
-                                let backupText = ByteCountFormatter.string(fromByteCount: session.totalBackupBytes, countStyle: .file)
-                                Text(language.text(
-                                    "overwrite.backup.session_meta",
-                                    session.totalFilesCount,
-                                    session.overwrittenCount,
-                                    session.addedCount,
-                                    backupText
-                                ))
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-                                .lineLimit(1)
+                                HStack(spacing: 6) {
+                                    Text(backupText)
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(accent)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2.5)
+                                        .background(accent.opacity(0.11))
+                                        .clipShape(Capsule())
+
+                                    if session.isRestored {
+                                        Text(language.text("overwrite.backup.badge_restored"))
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(Color.blue)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2.5)
+                                            .background(Color.blue.opacity(0.12))
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                                .padding(.top, 1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
 
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
+                                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.55))
                         }
-                        .modifier(TotoroxCardModifier(cornerRadius: 14, padding: 12))
+                        .modifier(TotoroxCardModifier(cornerRadius: 14, padding: 13))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
                 }
             }
         }
     }
 
-    private static func formatHistoryDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "dd/MM HH:mm"
-        return formatter.string(from: date)
+    /// Cho phép xuống dòng mượt sau dấu `_`, `-`, `.` để tên tệp dài không có dấu cách vẫn hiển thị đủ 2 dòng.
+    private static func breakableFileName(_ name: String) -> String {
+        name
+            .replacingOccurrences(of: "_", with: "_\u{200B}")
+            .replacingOccurrences(of: "-", with: "-\u{200B}")
+            .replacingOccurrences(of: ".", with: ".\u{200B}")
     }
     
     // MARK: - Modal Sheet: Chọn ứng dụng đã cài đặt
     private var installedAppsPickerSheet: some View {
         NavigationView {
             VStack(spacing: 0) {
-                // Search Bar
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundColor(TotoroxTheme.textSecondary)
-                    TextField(
-                        "",
-                        text: $appSearchQuery,
-                        prompt: Text(language.text("overwrite.apps_sheet.search_placeholder"))
-                            .foregroundColor(TotoroxTheme.textSecondary)
-                    )
-                    .font(.system(size: 14))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .tint(TotoroxTheme.mintAccent)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-                    
-                    if !appSearchQuery.isEmpty {
-                        Button {
-                            appSearchQuery = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundColor(TotoroxTheme.textSecondary)
-                        }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 42)
-                .background(TotoroxTheme.searchBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, 16)
+                TotoroxSearchBar(
+                    text: $appSearchQuery,
+                    placeholder: language.text("overwrite.apps_sheet.search_placeholder")
+                )
+                .textInputAutocapitalization(.never)
                 .padding(.vertical, 10)
 
                 ContainerScanProgressBanner(language: language)
@@ -1142,24 +1178,33 @@ struct OverwriteFileView: View {
                 // Apps List
                 let filteredApps = filteredInstalledApps
                 if filteredApps.isEmpty {
-                    VStack(spacing: 12) {
-                        Spacer()
-                        if scanner.isLoading {
-                            ProgressView()
-                                .tint(TotoroxTheme.mintAccent)
-                            Text(language.text("overwrite.apps_sheet.scanning"))
-                                .font(.system(size: 14))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-                        } else {
-                            Image(systemName: "app.badge.questionmark")
-                                .font(.system(size: 40))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-                            Text(language.text("overwrite.apps_sheet.empty"))
-                                .font(.system(size: 14))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            if scanner.isLoading {
+                                ProgressView()
+                                    .tint(TotoroxTheme.mintAccent)
+                                Text(language.text("overwrite.apps_sheet.scanning"))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                            } else {
+                                Image(systemName: "app.badge.questionmark")
+                                    .font(.system(size: 40))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                Text(language.text("overwrite.apps_sheet.empty"))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                if !appSearchQuery.isEmpty {
+                                    TotoroxSearchReset(title: language.text("modstore.search.clear")) {
+                                        appSearchQuery = ""
+                                        dismissPickerKeyboard()
+                                    }
+                                }
+                            }
                         }
-                        Spacer()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 48)
                     }
+                    .scrollDismissesKeyboard(.interactively)
                 } else {
                     List {
                         ForEach(filteredApps) { app in
@@ -1195,12 +1240,14 @@ struct OverwriteFileView: View {
                                     }
                                 }
                                 .padding(.vertical, 4)
+                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
                             .listRowBackground(TotoroxTheme.cardBackground)
                             .listRowSeparatorTint(TotoroxTheme.dividerColor)
                         }
                     }
+                    .scrollDismissesKeyboard(.interactively)
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .background(TotoroxTheme.pageBackground)
@@ -1226,6 +1273,7 @@ struct OverwriteFileView: View {
                         Image(systemName: "arrow.clockwise")
                             .foregroundColor(TotoroxTheme.mintAccent)
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
                 }
             }
             .onAppear {
@@ -1289,7 +1337,7 @@ struct OverwriteFileView: View {
                                 .background(TotoroxTheme.searchBackground)
                                 .clipShape(Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                             .disabled(!canNavigateBack)
 
                             ScrollViewReader { crumbProxy in
@@ -1313,7 +1361,7 @@ struct OverwriteFileView: View {
                                             .foregroundColor(segments.isEmpty ? .white : TotoroxTheme.textPrimary)
                                             .clipShape(Capsule())
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(TotoroxPressScaleStyle())
                                         .id(0)
 
                                         ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
@@ -1339,7 +1387,7 @@ struct OverwriteFileView: View {
                                                     .foregroundColor(isLast ? .white : TotoroxTheme.textPrimary)
                                                     .clipShape(Capsule())
                                             }
-                                            .buttonStyle(.plain)
+                                            .buttonStyle(TotoroxPressScaleStyle())
                                             .id(index + 1)
                                         }
                                     }
@@ -1379,35 +1427,13 @@ struct OverwriteFileView: View {
 
                     // Hàng Thanh tìm kiếm + Nút bật/tắt nhập đường dẫn tùy chỉnh (icon bút chì)
                     HStack(spacing: 8) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-
-                            TextField(
-                                selectedApp.map { language.text("overwrite.folder.search_in_app", $0.bundleID) }
-                                    ?? language.text("overwrite.folder.search_placeholder"),
-                                text: $folderSearchQuery
-                            )
-                            .font(.system(size: 15))
-                            .foregroundStyle(TotoroxTheme.textPrimary)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled(true)
-
-                            if !folderSearchQuery.isEmpty {
-                                Button {
-                                    folderSearchQuery = ""
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 15))
-                                        .foregroundStyle(TotoroxTheme.textSecondary)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 11)
-                        .background(TotoroxTheme.searchBackground)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        TotoroxSearchBar(
+                            text: $folderSearchQuery,
+                            placeholder: selectedApp.map { language.text("overwrite.folder.search_in_app", $0.bundleID) }
+                                ?? language.text("overwrite.folder.search_placeholder"),
+                            horizontalInset: 0
+                        )
+                        .textInputAutocapitalization(.never)
 
                         Button {
                             withAnimation(.easeInOut(duration: 0.18)) {
@@ -1417,11 +1443,11 @@ struct OverwriteFileView: View {
                             Image(systemName: "pencil")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(showCustomPathInput ? .white : TotoroxTheme.mintAccent)
-                                .frame(width: 40, height: 40)
+                                .frame(width: 44, height: 44)
                                 .background(showCustomPathInput ? TotoroxTheme.mintAccent : TotoroxTheme.searchBackground)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle())
                         .accessibilityLabel(language.text("overwrite.folder.custom_input_a11y"))
                     }
                     .padding(.horizontal, 14)
@@ -1453,6 +1479,7 @@ struct OverwriteFileView: View {
                                         .font(.system(size: 14))
                                         .foregroundStyle(TotoroxTheme.textSecondary)
                                 }
+                                .buttonStyle(TotoroxPressScaleStyle())
                             }
                         }
                         .padding(.horizontal, 12)
@@ -1493,6 +1520,12 @@ struct OverwriteFileView: View {
                                     .font(.system(size: 14))
                                     .foregroundStyle(TotoroxTheme.textSecondary)
                                     .multilineTextAlignment(.center)
+                                if !folderSearchQuery.isEmpty {
+                                    TotoroxSearchReset(title: language.text("modstore.search.clear")) {
+                                        folderSearchQuery = ""
+                                        dismissPickerKeyboard()
+                                    }
+                                }
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.top, 52)
@@ -1523,8 +1556,8 @@ struct OverwriteFileView: View {
                                                 Text(folder.title)
                                                     .font(.system(size: 14.5, weight: .bold))
                                                     .foregroundStyle(TotoroxTheme.textPrimary)
-                                                    .lineLimit(1)
-                                                    .truncationMode(.tail)
+                                                    .lineLimit(2)
+                                                    .fixedSize(horizontal: false, vertical: true)
 
                                                 HStack(spacing: 4) {
                                                     Text(language.text("folders.folder_type"))
@@ -1546,7 +1579,7 @@ struct OverwriteFileView: View {
                                         }
                                         .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
 
                                     Button {
                                         dismissPickerKeyboard()
@@ -1558,7 +1591,7 @@ struct OverwriteFileView: View {
                                             .foregroundStyle(isSelected ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary.opacity(0.35))
                                             .frame(width: 30, height: 30)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(TotoroxPressScaleStyle())
                                 }
                                 .totoroxCard(cornerRadius: 14, padding: 12)
                                 .overlay(
@@ -1572,6 +1605,7 @@ struct OverwriteFileView: View {
                     .padding(.top, 10)
                     .padding(.bottom, 20)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .background(TotoroxTheme.pageBackground)
 
                 // Nút Xác nhận màu xanh ghim dưới cùng (chỉ hiển thị tên ngắn gọn của thư mục)
@@ -1599,6 +1633,7 @@ struct OverwriteFileView: View {
                             Text(shortFolderTitle)
                                 .font(.system(size: 15, weight: .bold))
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.76)
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -1606,6 +1641,7 @@ struct OverwriteFileView: View {
                         .background(candidatePath != nil ? TotoroxTheme.mintAccent : TotoroxTheme.mintAccent.opacity(0.45))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
+                    .buttonStyle(TotoroxPressScaleStyle())
                     .disabled(candidatePath == nil)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
@@ -1764,12 +1800,14 @@ struct OverwriteFileView: View {
         guard let pendingURL = navCoordinator.pendingOverwritePatchURL else { return }
         let targetBundle = navCoordinator.pendingOverwriteBundleID
         let isTransient = navCoordinator.pendingOverwritePatchIsTransient
+        let isProtected = navCoordinator.pendingOverwritePatchIsProtected
         navCoordinator.pendingOverwritePatchURL = nil
         navCoordinator.pendingOverwritePatchIsTransient = false
+        navCoordinator.pendingOverwritePatchIsProtected = false
         navCoordinator.pendingOverwriteBundleID = nil
 
         selectedTargetFolder = "Documents"
-        handleSelectedPatch(url: pendingURL, transient: isTransient)
+        handleSelectedPatch(url: pendingURL, transient: isTransient, isAntiLeakProtected: isProtected)
 
         if let bid = targetBundle, !bid.isEmpty {
             targetBundleIDInput = bid
@@ -1787,12 +1825,13 @@ struct OverwriteFileView: View {
         }
     }
 
-    private func handleSelectedPatch(url: URL, transient: Bool = false) {
+    private func handleSelectedPatch(url: URL, transient: Bool = false, isAntiLeakProtected: Bool = false) {
         if let previousTransient = transientPatchURL, previousTransient != url {
             try? FileManager.default.removeItem(at: previousTransient)
         }
         transientPatchURL = transient ? url : nil
         selectedPatchURL = url
+        isPatchAntiLeakProtected = isAntiLeakProtected || ModStoreCache.shared.isProtectedURL(url)
         patchPassword = ""
         isPatchPasswordProtected = false
         isShowPassword = false
@@ -1838,6 +1877,7 @@ struct OverwriteFileView: View {
                 isProtected = PatchZipConverter.shared.isZipPasswordProtected(url: url)
             }
             await MainActor.run {
+                guard self.selectedPatchURL == url else { return }
                 self.patchFileSizeText = sizeText
                 self.isPatchPasswordProtected = isProtected
                 self.totoPreview = inspectedToto
@@ -1845,9 +1885,10 @@ struct OverwriteFileView: View {
                 log("overwrite: selected patch \(url.lastPathComponent) (\(sizeText)) isProtected=\(isProtected)")
             }
             if let bid = autoBundleID {
-                let hasTarget = await MainActor.run { self.selectedApp != nil }
-                if !hasTarget, let resolved = await self.scanner.resolveContainer(bundleID: bid) {
+                let isStillSelected = await MainActor.run { self.selectedPatchURL == url && self.selectedApp == nil }
+                if isStillSelected, let resolved = await self.scanner.resolveContainer(bundleID: bid) {
                     await MainActor.run {
+                        guard self.selectedPatchURL == url && self.selectedApp == nil else { return }
                         self.selectApp(resolved)
                     }
                 }
@@ -1880,10 +1921,13 @@ struct OverwriteFileView: View {
                 return
             }
             guard !Task.isCancelled else { return }
-            let hasTarget = await MainActor.run { self.selectedApp != nil }
-            if !hasTarget, let resolved = await self.scanner.resolveContainer(bundleID: bid) {
+            let isStillValid = await MainActor.run {
+                self.selectedPatchURL == url && self.selectedApp == nil
+            }
+            if isStillValid, let resolved = await self.scanner.resolveContainer(bundleID: bid) {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
+                    guard self.selectedPatchURL == url && self.selectedApp == nil else { return }
                     self.selectApp(resolved)
                     log("overwrite: auto-detected app \(bid) after unlocking with password")
                 }
@@ -2087,6 +2131,11 @@ struct OverwriteFileView: View {
                     allReasons.append(versionWarning)
                 }
                 await MainActor.run {
+                    guard self.selectedPatchURL == patchURL,
+                          self.selectedApp?.bundleID == targetApp.bundleID,
+                          !self.isExecuting else {
+                        return
+                    }
                     if !allReasons.isEmpty {
                         self.totoConfirmHasElevatedPolicy = !policyReasons.isEmpty
                         self.totoPendingRiskReasons = allReasons
@@ -2218,7 +2267,8 @@ struct OverwriteFileView: View {
                             archiveURL: zipOutput,
                             into: payloadDir,
                             shouldCancel: { Task.isCancelled },
-                            progressHandler: { extracted, total, entryName in
+                            progressHandler: { [throttle = FileProgressThrottle()] extracted, total, entryName in
+                                guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                 Task { @MainActor in
                                     progressModel.update(
                                         stage: activeLanguage.text("overwrite.progress.extracting"),
@@ -2285,7 +2335,8 @@ struct OverwriteFileView: View {
                                     password: currentPassword,
                                     stripMetadataEntries: false,
                                     shouldCancel: { Task.isCancelled },
-                                    progressHandler: { extracted, total, lastName in
+                                    progressHandler: { [throttle = FileProgressThrottle()] extracted, total, lastName in
+                                        guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                         Task { @MainActor in
                                             progressModel.update(
                                                 stage: activeLanguage.text("overwrite.progress.extracting"),
@@ -2308,7 +2359,8 @@ struct OverwriteFileView: View {
                                     archiveURL: patchURL,
                                     into: extractedDir,
                                     shouldCancel: { Task.isCancelled },
-                                    progressHandler: { extracted, total, entryName in
+                                    progressHandler: { [throttle = FileProgressThrottle()] extracted, total, entryName in
+                                        guard throttle.shouldPublish(completed: extracted, total: total) else { return }
                                         Task { @MainActor in
                                             progressModel.update(
                                                 stage: activeLanguage.text("overwrite.progress.extracting"),
@@ -2504,8 +2556,8 @@ struct OverwriteFileView: View {
                 mappings,
                 from: rawExtractedRoot,
                 to: destinationDir,
-                progressHandler: { completed, currentName in
-                    if completed == 1 || completed == totalMappings || completed % 4 == 0 {
+                progressHandler: { [throttle = FileProgressThrottle()] completed, currentName in
+                    if throttle.shouldPublish(completed: completed, total: totalMappings) {
                         Task { @MainActor in
                             progressModel.update(
                                 stage: activeLanguage.text("overwrite.progress.writing"),
@@ -2538,7 +2590,11 @@ struct OverwriteFileView: View {
                 )
             }
 
-            let recordedSession = recorder.finalize(succeededURLs: result.succeeded)
+            let recordedSession = recorder.finalize(
+                succeededURLs: result.succeeded,
+                failedURLs: result.failed.map(\.url),
+                wasCancelled: result.isCancelled
+            )
 
             await MainActor.run {
                 progressModel.finish()
@@ -2546,6 +2602,8 @@ struct OverwriteFileView: View {
                 if let session = recordedSession {
                     backupManagerRef.saveSession(session)
                     log("overwrite-backup: saved session \(session.id.uuidString) files=\(session.totalFilesCount) overwritten=\(session.overwrittenCount) added=\(session.addedCount) backupBytes=\(session.totalBackupBytes)")
+                } else {
+                    backupManagerRef.finishRecorder(id: recorder.sessionID)
                 }
                 ContainerMetadataCache.shared.invalidate(path: cacheInvalidationPath)
                 self.outcomeResult = FileIOResultWrapper(result: result)
@@ -2754,31 +2812,17 @@ private struct OverwriteBackupDetailSheet: View {
                     // MARK: - Card Hành động: Khôi phục & Xóa bản sao lưu
                     VStack(spacing: 12) {
                         if isRestoring {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    ProgressView()
-                                        .scaleEffect(0.85)
-                                        .tint(TotoroxTheme.mintAccent)
-                                    Text(language.text("overwrite.backup.restoring_progress", restoreCompleted, max(restoreTotal, 1)))
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(TotoroxTheme.textPrimary)
-                                    Spacer()
-                                }
-                                if restoreTotal > 0 {
-                                    ProgressView(value: Double(restoreCompleted), total: Double(restoreTotal))
-                                        .tint(TotoroxTheme.mintAccent)
-                                }
-                                if !restoreCurrentName.isEmpty {
-                                    Text(restoreCurrentName)
-                                        .font(.system(size: 11, design: .monospaced))
-                                        .foregroundStyle(TotoroxTheme.textSecondary)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                }
-                            }
-                            .padding(12)
-                            .background(TotoroxTheme.searchBackground)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            let restoreFraction: Double? = restoreTotal > 0
+                                ? min(max(Double(restoreCompleted) / Double(restoreTotal), 0), 1)
+                                : nil
+                            TotoroxProgressCard(
+                                title: language.text("overwrite.backup.restoring_progress", restoreCompleted, max(restoreTotal, 1)),
+                                detailText: restoreCurrentName,
+                                fraction: restoreFraction,
+                                backgroundColor: TotoroxTheme.searchBackground,
+                                borderColor: TotoroxTheme.mintAccent.opacity(0.25),
+                                cornerRadius: 13
+                            )
                         }
 
                         // Nút Khôi phục về trước khi đè
@@ -2797,6 +2841,7 @@ private struct OverwriteBackupDetailSheet: View {
                             .background(isRestoring ? TotoroxTheme.disabledBackground : TotoroxTheme.mintAccent)
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
+                        .buttonStyle(TotoroxPressScaleStyle())
                         .disabled(isRestoring || liveSession.isRestored)
 
                         // Nút Xóa bản sao lưu này
@@ -2815,6 +2860,7 @@ private struct OverwriteBackupDetailSheet: View {
                             .background(Color.red.opacity(0.10))
                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
+                        .buttonStyle(TotoroxPressScaleStyle())
                         .disabled(isRestoring)
                     }
                     .padding(16)
@@ -2829,6 +2875,7 @@ private struct OverwriteBackupDetailSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 16)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(TotoroxTheme.pageBackground)
             .navigationTitle(language.text("overwrite.backup.detail_title"))
             .navigationBarTitleDisplayMode(.inline)

@@ -80,6 +80,7 @@ private struct ConverterShareURLItem: Identifiable {
 
 struct PatchConverterView: View {
     @Environment(\.appLanguage) private var language
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var license = LicenseManager.shared
     @ObservedObject private var themeManager = ThemeManager.shared
     @State private var sourceFormat: ConverterFormat = .zip
@@ -102,7 +103,7 @@ struct PatchConverterView: View {
     @State private var isConverting: Bool = false
     @State private var isCancellingConversion: Bool = false
     @State private var conversionProgressText: String = ""
-    @State private var conversionProgressFraction: Double = 0.0
+    @State private var conversionProgressFraction: Double? = nil
     @State private var conversionTask: Task<Void, Never>? = nil
     @State private var errorPresentation: AppErrorPresentation? = nil
     @State private var convertedFileURL: URL? = nil
@@ -133,6 +134,12 @@ struct PatchConverterView: View {
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .multilineTextAlignment(.center)
 
+                    if license.isFeatureUnlocked(sourceFormat == .toto ? "toto_converter" : "patch_converter") {
+                        FeatureActiveStatusBanner(
+                            featureKey: sourceFormat == .toto ? "toto_converter" : "patch_converter"
+                        )
+                    }
+
                     // Source ➔ Target Format Switcher (.zip ⇄ .3105, và .toto ➔ .zip / .3105)
                     VStack(spacing: 10) {
                         HStack(spacing: 8) {
@@ -150,7 +157,7 @@ struct PatchConverterView: View {
                                         showTotoUnlockSheet = true
                                         return
                                     }
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
                                         if sourceFormat != fmt {
                                             sourceFormat = fmt
                                             switch fmt {
@@ -174,31 +181,36 @@ struct PatchConverterView: View {
                                         }
                                     }
                                 } label: {
-                                    if fmt == .toto {
-                                        DynamicGoldTotoPill(
-                                            label: fmt.label,
-                                            isSelected: isSelected,
-                                            isLocked: !totoUnlocked
-                                        )
-                                    } else {
-                                        Text(fmt.label)
-                                            .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .monospaced))
-                                            .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 8)
-                                            .background {
-                                                if isSelected {
-                                                    Capsule()
-                                                        .fill(TotoroxTheme.mintAccent)
-                                                        .matchedGeometryEffect(id: "converterSourcePill", in: sourcePillNamespace)
-                                                } else {
-                                                    Capsule()
-                                                        .fill(TotoroxTheme.searchBackground)
+                                    Group {
+                                        if fmt == .toto {
+                                            DynamicGoldTotoPill(
+                                                label: fmt.label,
+                                                isSelected: isSelected,
+                                                isLocked: !totoUnlocked
+                                            )
+                                        } else {
+                                            Text(fmt.label)
+                                                .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .monospaced))
+                                                .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 8)
+                                                .background {
+                                                    if isSelected {
+                                                        Capsule()
+                                                            .fill(TotoroxTheme.mintAccent)
+                                                            .matchedGeometryEffect(id: "converterSourcePill", in: sourcePillNamespace)
+                                                    } else {
+                                                        Capsule()
+                                                            .fill(TotoroxTheme.searchBackground)
+                                                    }
                                                 }
-                                            }
+                                        }
                                     }
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
                             }
                         }
 
@@ -212,7 +224,7 @@ struct PatchConverterView: View {
                                 let isSelected = (targetFormat == fmt)
                                 Button {
                                     TotoroxHaptics.lightTap()
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
                                         if sourceFormat == .toto {
                                             targetFormat = fmt
                                         } else if (sourceFormat == .zip && fmt == .zip) || (sourceFormat == .patch3105 && fmt == .patch3105) {
@@ -248,8 +260,11 @@ struct PatchConverterView: View {
                                                     .fill(TotoroxTheme.searchBackground)
                                             }
                                         }
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
                             }
                         }
                     }
@@ -293,6 +308,7 @@ struct PatchConverterView: View {
                                 Button(language.text("converter.button.change_file")) {
                                     showFilePicker = true
                                 }
+                                .buttonStyle(TotoroxPressScaleStyle())
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(TotoroxTheme.mintAccent)
                                 .fixedSize(horizontal: true, vertical: false)
@@ -355,7 +371,7 @@ struct PatchConverterView: View {
                             )
                             .shadow(color: TotoroxTheme.shadowColor, radius: 8, x: 0, y: 3)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
                     }
 
                     // Source Unlock Password Field (only shown when input file is password-protected)
@@ -418,7 +434,7 @@ struct PatchConverterView: View {
                                     }
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(TotoroxTheme.mintAccent)
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(TotoroxPressScaleStyle())
                                 }
 
                                 Button {
@@ -428,7 +444,7 @@ struct PatchConverterView: View {
                                         .font(.system(size: 14))
                                         .foregroundStyle(TotoroxTheme.textSecondary)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(TotoroxPressScaleStyle())
                             }
                             .padding(.horizontal, 14)
                             .frame(height: 44)
@@ -486,7 +502,7 @@ struct PatchConverterView: View {
                                                 .font(.system(size: 14))
                                                 .foregroundStyle(TotoroxTheme.textSecondary)
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(TotoroxPressScaleStyle())
                                     }
 
                                     Text(".\(targetFormat.fileExtension)")
@@ -546,7 +562,7 @@ struct PatchConverterView: View {
                                             .font(.system(size: 14))
                                             .foregroundStyle(TotoroxTheme.textSecondary)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(TotoroxPressScaleStyle())
                                 }
                                 .padding(.horizontal, 12)
                                 .frame(height: 44)
@@ -631,7 +647,7 @@ struct PatchConverterView: View {
                                 .foregroundColor(.white)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(TotoroxPressScaleStyle())
                         }
                         .totoroxCard()
                     }
@@ -645,17 +661,31 @@ struct PatchConverterView: View {
 
                             VStack(spacing: 8) {
                                 ForEach(history) { item in
-                                    HStack(spacing: 10) {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text("\(item.sourceName) ➔ \(item.targetName)")
-                                                .font(.system(size: 13, weight: .semibold))
+                                    HStack(alignment: .center, spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(Self.breakableFileName(item.targetName))
+                                                .font(.system(size: 14, weight: .bold, design: .rounded))
                                                 .foregroundStyle(TotoroxTheme.textPrimary)
-                                                .lineLimit(1)
+                                                .lineLimit(2)
                                                 .truncationMode(.middle)
-                                            Text(item.fileSizeText)
-                                                .font(.system(size: 11, design: .monospaced))
+                                                .minimumScaleFactor(0.88)
+                                                .multilineTextAlignment(.leading)
+                                                .fixedSize(horizontal: false, vertical: true)
+
+                                            Text(item.sourceName)
+                                                .font(.system(size: 12, weight: .medium))
                                                 .foregroundStyle(TotoroxTheme.textSecondary)
                                                 .lineLimit(1)
+                                                .truncationMode(.middle)
+
+                                            Text(item.fileSizeText)
+                                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(TotoroxTheme.mintAccent)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 2.5)
+                                                .background(TotoroxTheme.mintAccent.opacity(0.11))
+                                                .clipShape(Capsule())
+                                                .padding(.top, 1)
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -674,7 +704,7 @@ struct PatchConverterView: View {
                                                 .background(TotoroxTheme.mintAccent.opacity(0.12))
                                                 .clipShape(Circle())
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(TotoroxPressScaleStyle())
                                     }
                                     .totoroxCard(cornerRadius: 14, padding: 12)
                                 }
@@ -688,6 +718,7 @@ struct PatchConverterView: View {
                 .padding(.bottom, 28)
                 .frame(width: proxy.size.width > 0 ? proxy.size.width : nil)
             }
+            .scrollDismissesKeyboard(.interactively)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(TotoroxTheme.tabCanvasBackground)
@@ -702,6 +733,7 @@ struct PatchConverterView: View {
                 inspectSourceFile(picked, keepCustomInputs: false)
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .sheet(isPresented: $showTotoUnlockSheet) {
             NavigationStack {
@@ -714,11 +746,12 @@ struct PatchConverterView: View {
                     )
                     .padding(16)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .background(TotoroxTheme.tabCanvasBackground.ignoresSafeArea())
                 .navigationTitle(language.text("converter.toto_unlock.title"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Button(language.text("common.done")) {
                             showTotoUnlockSheet = false
                         }
@@ -728,7 +761,7 @@ struct PatchConverterView: View {
             .onChange(of: license.unlockedFeaturesKey) { _ in
                 if license.isFeatureUnlocked("toto_converter") && showTotoUnlockSheet {
                     showTotoUnlockSheet = false
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
                         sourceFormat = .toto
                         inspectGeneration = UUID()
                         selectedSourceURL = nil
@@ -743,10 +776,12 @@ struct PatchConverterView: View {
                 }
             }
             .preferredColorScheme(themeManager.mode.colorScheme)
+            .totoroxSheetChrome()
         }
         .sheet(item: $activeShareItem) { item in
             ActivityViewControllerWrapper(activityItems: [item.url])
                 .preferredColorScheme(themeManager.mode.colorScheme)
+                .totoroxSheetChrome()
         }
         .totoroxErrorPopup(error: $errorPresentation)
     }
@@ -800,6 +835,19 @@ struct PatchConverterView: View {
             let attrs = (try? fm.attributesOfItem(atPath: url.path)) ?? [:]
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
             let sizeStr = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+
+            if ModStoreCache.shared.isProtectedFile(at: url) {
+                await MainActor.run {
+                    guard self.inspectGeneration == inspectionToken,
+                          self.selectedSourceURL == url,
+                          self.sourceFormat == currentSourceFormat else { return }
+                    self.sourceFileSizeText = sizeStr
+                    self.sourceMetadataSummary = activeLanguage.text("converter.error.protected_no_convert")
+                    self.isSourceValid = false
+                    self.isSourcePasswordProtected = false
+                }
+                return
+            }
 
             var detectedProtected = false
             var detectedValid = false
@@ -929,6 +977,14 @@ struct PatchConverterView: View {
             )
             return
         }
+        if ModStoreCache.shared.isProtectedFile(at: source) {
+            errorPresentation = AppErrorPresentation.message(
+                language.text("converter.error.protected_no_convert"),
+                action: "patch_convert",
+                endpoint: "local/converter"
+            )
+            return
+        }
         if srcFormat == .toto && !license.isFeatureUnlocked("toto_converter") {
             showTotoUnlockSheet = true
             return
@@ -959,7 +1015,7 @@ struct PatchConverterView: View {
         isConverting = true
         isCancellingConversion = false
         conversionProgressText = source.lastPathComponent
-        conversionProgressFraction = 0.05
+        conversionProgressFraction = nil
         errorPresentation = nil
         convertedFileURL = nil
 
@@ -987,7 +1043,7 @@ struct PatchConverterView: View {
                 let onProgress: @Sendable (String, Double) -> Void = { stage, frac in
                     Task { @MainActor in
                         self.conversionProgressText = stage
-                        self.conversionProgressFraction = frac
+                        self.conversionProgressFraction = frac >= 0 ? frac : nil
                     }
                 }
                 switch (srcFormat, dstFormat) {
@@ -1103,6 +1159,13 @@ struct PatchConverterView: View {
             UserDefaults.standard.set(data, forKey: Self.historyStorageKey)
         }
     }
+
+    private static func breakableFileName(_ name: String) -> String {
+        name
+            .replacingOccurrences(of: "_", with: "_\u{200B}")
+            .replacingOccurrences(of: "-", with: "-\u{200B}")
+            .replacingOccurrences(of: ".", with: ".\u{200B}")
+    }
 }
 
 private struct DynamicGoldTotoPill: View {
@@ -1138,14 +1201,13 @@ private struct DynamicGoldTotoPill: View {
                 LinearGradient(
                     colors: [
                         .clear,
-                        brightGold.opacity(isSelected ? 0.72 : 0.48),
-                        Color.white.opacity(isSelected ? 0.36 : 0.22),
+                        brightGold.opacity(isSelected ? 0.66 : 0.42),
+                        Color.white.opacity(isSelected ? 0.30 : 0.18),
                         .clear
                     ],
                     startPoint: UnitPoint(x: -0.7 + shimmerPhase * 1.6, y: 0.0),
                     endPoint: UnitPoint(x: 0.3 + shimmerPhase * 1.6, y: 1.0)
                 )
-                .blur(radius: 3)
             }
             .clipShape(Capsule())
         }
@@ -1161,11 +1223,6 @@ private struct DynamicGoldTotoPill: View {
                 )
         )
         .shadow(color: midGold.opacity(isSelected ? 0.45 : 0.22), radius: isSelected ? 7 : 3, x: 0, y: 2)
-        .onAppear {
-            shimmerPhase = 0
-            withAnimation(.linear(duration: 2.2).repeatForever(autoreverses: false)) {
-                shimmerPhase = 1
-            }
-        }
+        .repeatingEffect($shimmerPhase, from: 0, to: 1, animation: .linear(duration: 2.2), autoreverses: false)
     }
 }

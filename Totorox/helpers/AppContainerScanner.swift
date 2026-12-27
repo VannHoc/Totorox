@@ -79,65 +79,139 @@ struct AppContainerInfo: Identifiable, Hashable, Sendable {
 
 // MARK: - App Icon Avatar View (Used for App Selection Sheet)
 
-/// App picker avatar. Every scanned app uses the same flag icon, regardless of
-/// its own icon or bundle ID.
+/// App picker avatar. Displays the real app icon when available, falls back to
+/// bundled game artwork for supported titles, and otherwise renders a calm,
+/// deterministic pastel monogram badge instead of a placeholder flag.
 struct AppIconAvatarView: View {
+    let icon: UIImage?
+    let title: String
+    let bundleID: String
     let size: CGFloat
 
     init(info: AppContainerInfo, size: CGFloat = 48) {
+        self.icon = info.appIcon
+        self.title = info.appName
+        self.bundleID = info.bundleID
         self.size = size
     }
 
     init(icon: UIImage?, title: String, bundleID: String = "", size: CGFloat = 48) {
-        _ = icon
-        _ = title
-        _ = bundleID
+        self.icon = icon
+        self.title = title
+        self.bundleID = bundleID
         self.size = size
     }
 
-    var body: some View {
-        VietnamFlagIcon()
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                    .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
-            )
-            .accessibilityHidden(true)
+    private var knownGameAssetName: String? {
+        let key = "\(bundleID) \(title)".lowercased()
+        if key.contains("kgvn") || key.contains("kgtw") || key.contains("allstar")
+            || key.contains("liên quân") || key.contains("lien quan") || key.contains("aov") {
+            return "GameLogoAOV"
+        }
+        if key.contains("pubg") || key.contains("tencent.ig") {
+            return "GameLogoPUBG"
+        }
+        if key.contains("freefire") || key.contains("free fire") {
+            return "GameLogoFreeFire"
+        }
+        return nil
     }
-}
 
-private struct VietnamFlagIcon: View {
+    private var monogramText: String {
+        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = cleaned.split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == "_" })
+        if words.count >= 2,
+           let first = words[0].first, first.isLetter,
+           let second = words[1].first, second.isLetter {
+            return "\(first)\(second)".uppercased()
+        }
+        if let first = cleaned.first, first.isLetter || first.isNumber {
+            return String(first).uppercased()
+        }
+        let bidPart = bundleID.split(separator: ".").last.map(String.init) ?? bundleID
+        if let first = bidPart.first, first.isLetter || first.isNumber {
+            return String(first).uppercased()
+        }
+        return ""
+    }
+
+    private var isLikelyGame: Bool {
+        let key = "\(bundleID) \(title)".lowercased()
+        return key.contains("game") || key.contains("garena") || key.contains("mihoyo")
+            || key.contains("hoyoverse") || key.contains("tencent") || key.contains("riot")
+            || key.contains("supercell") || key.contains("moonton") || key.contains("vng")
+    }
+
+    private var palettePair: (Color, Color) {
+        let palettes: [(Color, Color)] = [
+            (Color(red: 0.34, green: 0.75, blue: 0.67), Color(red: 0.21, green: 0.59, blue: 0.55)), // Mint
+            (Color(red: 0.38, green: 0.65, blue: 0.94), Color(red: 0.24, green: 0.47, blue: 0.84)), // Sky
+            (Color(red: 0.53, green: 0.51, blue: 0.93), Color(red: 0.39, green: 0.36, blue: 0.82)), // Indigo
+            (Color(red: 0.96, green: 0.54, blue: 0.43), Color(red: 0.85, green: 0.39, blue: 0.31)), // Peach
+            (Color(red: 0.93, green: 0.67, blue: 0.33), Color(red: 0.80, green: 0.51, blue: 0.20)), // Amber
+            (Color(red: 0.36, green: 0.72, blue: 0.53), Color(red: 0.22, green: 0.57, blue: 0.41)), // Sage
+        ]
+        let seedString = bundleID.isEmpty ? title : bundleID
+        var hash: UInt64 = 5381
+        for byte in seedString.utf8 {
+            hash = ((hash &<< 5) &+ hash) &+ UInt64(byte)
+        }
+        return palettes[Int(hash % UInt64(palettes.count))]
+    }
+
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color(red: 0.86, green: 0.13, blue: 0.14)
-                FivePointStar()
-                    .fill(Color(red: 1.0, green: 0.85, blue: 0.12))
-                    .frame(width: geo.size.width * 0.54,
-                           height: geo.size.height * 0.54)
+        let radius = size * 0.22
+        Group {
+            if let icon {
+                Image(uiImage: icon)
+                    .resizable()
+                    .scaledToFill()
+            } else if let assetName = knownGameAssetName, UIImage(named: assetName) != nil {
+                Image(assetName)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                let colors = palettePair
+                ZStack {
+                    LinearGradient(
+                        colors: [colors.0, colors.1],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+
+                    Circle()
+                        .fill(Color.white.opacity(0.18))
+                        .frame(width: size * 0.92, height: size * 0.92)
+                        .offset(x: -size * 0.28, y: -size * 0.34)
+
+                    if !monogramText.isEmpty {
+                        Text(monogramText)
+                            .font(.system(
+                                size: monogramText.count > 1 ? size * 0.34 : size * 0.42,
+                                weight: .bold,
+                                design: .rounded
+                            ))
+                            .foregroundStyle(.white)
+                            .shadow(color: Color.black.opacity(0.14), radius: 1.5, x: 0, y: 1)
+                    } else {
+                        Image(systemName: isLikelyGame ? "gamecontroller.fill" : "app.fill")
+                            .font(.system(size: size * 0.42, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                }
             }
         }
-    }
-}
-
-private struct FivePointStar: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let outer = min(rect.width, rect.height) / 2
-        let inner = outer * 0.382
-        for i in 0..<10 {
-            let angle = -Double.pi / 2 + Double(i) * Double.pi / 5
-            let radius = i.isMultiple(of: 2) ? outer : inner
-            let point = CGPoint(
-                x: center.x + CGFloat(cos(angle)) * radius,
-                y: center.y + CGFloat(sin(angle)) * radius
-            )
-            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
-        }
-        path.closeSubpath()
-        return path
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(Color.white.opacity(0.22), lineWidth: 0.6)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
+        )
+        .accessibilityHidden(true)
     }
 }
 
@@ -284,9 +358,11 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
 
     /// iOS 16–18: UI có thể gọi scan/validation ngay cả khi early-init đã hoãn
     /// prewarm. Chờ kernel exploit hoàn tất trước khi đọc root/csstore.
+    /// Khi `hotd0g` khả dụng (iOS 15–18 và 27.3 beta 2–27.3 RC) không cần chờ kernel exploit.
     private func waitForPrivilegesIfNeeded() async {
         let v = AppInfo.versionTuple
         guard v.major < 26,
+              !Hotd0g.isActiveRoute,
               KernelExploit.isApplicable(major: v.major, minor: v.minor,
                                          patch: v.patch, build: AppInfo.osBuild) else { return }
         let deadline = Date().addingTimeInterval(45)
@@ -319,7 +395,7 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
                 let current = ContainerStore.launchServicesStoreIdentifiers()
                 if !current.isEmpty {
                     let savedSet = Set(snapshot.bundleIDs)
-                    let currentSet = Set(current)
+                    let currentSet = Set(ContainerMetadataCache.shared.rawLaunchServicesIDs ?? current)
                     if savedSet != currentSet {
                         log("browser: installed app set changed (csstore) \(savedSet.count) -> \(currentSet.count), rescanning")
                         AppScanCache.invalidate()
@@ -368,6 +444,14 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
     private(set) var hasCompletedFullScan: Bool = false
     private var hasCompletedFastPass: Bool = false
     private var activeScanTask: Task<[AppContainerInfo], Never>? = nil
+    private var scanGeneration: UInt64 = 0
+    private var pendingForceRefresh: Bool = false
+
+    private func withCacheLock<T>(_ body: () -> T) -> T {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return body()
+    }
 
     private init() {}
 
@@ -670,83 +754,165 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
 
     /// Scans all application containers on a background thread using a deduplicated two-stage pipeline.
     func scanAllContainers(forceRefresh: Bool = false) async -> [AppContainerInfo] {
-        cacheLock.lock()
-        // A scan already in flight answers both a plain and a forced request:
-        // it re-resolves every container it finds anyway. The iOS 27.0.1 log
-        // shows four overlapping scans (refresh button + app-list load + prewarm)
-        // paying 549 Tier-4 grants for 276 containers, with one scan stalled at
-        // 44.9s waiting on the same serialized grant session while the others
-        // were still resolving — the browser then looked like it was missing apps.
-        if let inFlight = activeScanTask {
-            cacheLock.unlock()
-            return await inFlight.value
+        enum PrecheckDecision {
+            case awaitTask(Task<[AppContainerInfo], Never>)
+            case returnCached([AppContainerInfo])
+            case tryDiskSnapshot(UInt64)
+            case startLiveScan
         }
-        if !forceRefresh && hasCompletedFullScan && !_cachedAppsSnapshot.isEmpty {
-            let existing = _cachedAppsSnapshot
-            cacheLock.unlock()
-            await MainActor.run {
-                if self.apps.isEmpty {
-                    self.apps = existing
+
+        var shouldForce = forceRefresh
+        while true {
+            let decision: PrecheckDecision = withCacheLock {
+                if let inFlight = activeScanTask {
+                    if shouldForce {
+                        pendingForceRefresh = true
+                    }
+                    return .awaitTask(inFlight)
                 }
-            }
-            return existing
-        }
-        // Snapshot từ lần chạy trước (WQ Files AppScanCache): dùng lại trong TTL
-        // để danh sách app hiện ngay, không đợi exploit/quét lại 300 container.
-        if !forceRefresh, let snapshot = AppScanCache.load() {
-            cacheLock.unlock()
-            for entry in snapshot.apps {
-                let info = AppContainerInfo(
-                    appName: entry.appName,
-                    bundleID: entry.bundleID,
-                    udid: entry.udid,
-                    dataPath: entry.dataPath,
-                    bundlePath: entry.bundlePath
-                )
-                storeInCache(info)
-            }
-            let restored = buildSortedSnapshotFromCache()
-            cacheLock.lock()
-            hasCompletedFullScan = true
-            activeScanTask = nil
-            cacheLock.unlock()
-            log("browser: restored \(restored.count) apps from persistent scan snapshot")
-            await MainActor.run {
-                self.apps = restored
-                self.scanCompleted = self.scanTotal
-                self.isScanning = false
-                self.isLoading = false
-                self.statusMessage = AppLanguage.current.text("scanner.found_apps", restored.count)
-                NotificationCenter.default.post(name: .totoroxContainersDidUpdate, object: nil)
-            }
-            validateSnapshotAndRescanIfNeeded(snapshot)
-            return restored
-        }
-        if forceRefresh {
-            // Retry the containers a previous pass could not name, so a
-            // transient token failure does not hide an app for the session.
-            ContainerMetadataCache.shared.retryUnresolvedContainers()
-            // Xóa cache csstore trong RAM để refresh thủ công luôn đọc lại app mới cài.
-            ContainerMetadataCache.shared.cachedLaunchServicesIDs = nil
-            ContainerMetadataCache.shared.cachedLSStore = nil
-            // Bỏ checkpoint + slot scan của lần trước (port WQFiles enumerate_invalidate).
-            ContainerScanCoordinator.invalidate()
-            SandboxGrantRouter.resetSessionState()
-            AppScanCache.invalidate()
-        }
-
-        let task = Task.detached(priority: .userInitiated) { [weak self] () -> [AppContainerInfo] in
-            guard let self = self else { return [] }
-
-            await MainActor.run {
-                self.isLoading = true
-                self.isScanning = true
-                self.scanCompleted = 0
-                self.scanTotal = 0
-                self.statusMessage = AppLanguage.current.text("scanner.scanning")
+                if !shouldForce && !pendingForceRefresh && hasCompletedFullScan && !_cachedAppsSnapshot.isEmpty {
+                    return .returnCached(_cachedAppsSnapshot)
+                }
+                if !shouldForce && !pendingForceRefresh {
+                    return .tryDiskSnapshot(scanGeneration)
+                }
+                return .startLiveScan
             }
 
-            await self.waitForPrivilegesIfNeeded()
+            switch decision {
+            case .awaitTask(let inFlight):
+                let result = await inFlight.value
+                if shouldForce {
+                    continue
+                }
+                return result
+            case .returnCached(let existing):
+                await MainActor.run {
+                    if self.apps.isEmpty {
+                        self.apps = existing
+                    }
+                }
+                return existing
+            case .tryDiskSnapshot(let snapshotGen):
+                if let snapshot = AppScanCache.load() {
+                    let entries = snapshot.apps.map {
+                        AppContainerInfo(
+                            appName: $0.appName,
+                            bundleID: $0.bundleID,
+                            udid: $0.udid,
+                            dataPath: $0.dataPath,
+                            bundlePath: $0.bundlePath
+                        )
+                    }
+                    let restored: [AppContainerInfo]? = withCacheLock {
+                        guard scanGeneration == snapshotGen,
+                              activeScanTask == nil,
+                              !pendingForceRefresh else {
+                            return nil
+                        }
+                        for info in entries where ContainerStore.isValidAppBundleID(info.bundleID, uuid: info.udid) {
+                            cacheByBundleID[info.bundleID] = info
+                            cacheByBundleID[info.bundleID.lowercased()] = info
+                            if !info.udid.isEmpty {
+                                cacheByUDID[info.udid.uppercased()] = info
+                                cacheByUDID[info.udid.lowercased()] = info
+                                cacheByUDID[info.udid] = info
+                            }
+                        }
+                        var uniqueByBundleID: [String: AppContainerInfo] = [:]
+                        for (k, v) in cacheByBundleID where k == v.bundleID {
+                            uniqueByBundleID[v.bundleID.lowercased()] = v
+                        }
+                        let sorted = Array(uniqueByBundleID.values).sorted { a, b in
+                            let aIsSystem = a.bundleID.hasPrefix("com.apple.")
+                            let bIsSystem = b.bundleID.hasPrefix("com.apple.")
+                            if aIsSystem != bIsSystem { return !aIsSystem }
+                            let cmp = a.appName.localizedCaseInsensitiveCompare(b.appName)
+                            if cmp != .orderedSame { return cmp == .orderedAscending }
+                            return a.bundleID.localizedCaseInsensitiveCompare(b.bundleID) == .orderedAscending
+                        }
+                        _cachedAppsSnapshot = sorted
+                        hasCompletedFullScan = true
+                        for info in sorted where !info.udid.isEmpty {
+                            let meta = AppContainerMetadata(
+                                uuid: info.udid,
+                                containerPath: info.dataPath,
+                                bundleID: info.bundleID,
+                                appName: info.appName,
+                                icon: info.appIcon,
+                                isUserApp: !info.bundleID.hasPrefix("com.apple."),
+                                modificationDate: nil
+                            )
+                            ContainerMetadataCache.shared.store(app: meta)
+                            ContainerStore.setCachedMapping(uuid: info.udid, bundleID: info.bundleID)
+                        }
+                        return sorted
+                    }
+                    guard let restored else { continue }
+                    if withCacheLock({ scanGeneration == snapshotGen }) {
+                        ContainerMetadataCache.shared.rebuildApplicationDirectoryListCache()
+                    }
+                    log("browser: restored \(restored.count) apps from persistent scan snapshot")
+                    await MainActor.run {
+                        guard self.withCacheLock({ self.scanGeneration == snapshotGen }) else { return }
+                        self.apps = restored
+                        self.scanCompleted = self.scanTotal
+                        self.isScanning = false
+                        self.isLoading = false
+                        self.statusMessage = AppLanguage.current.text("scanner.found_apps", restored.count)
+                        NotificationCenter.default.post(name: .totoroxContainersDidUpdate, object: nil)
+                    }
+                    validateSnapshotAndRescanIfNeeded(snapshot)
+                    return restored
+                }
+            case .startLiveScan:
+                break
+            }
+
+            let launchResult: (task: Task<[AppContainerInfo], Never>, waited: Bool) = withCacheLock {
+                if let inFlight = activeScanTask {
+                    if shouldForce {
+                        pendingForceRefresh = true
+                    }
+                    return (inFlight, true)
+                }
+                let performForced = shouldForce || pendingForceRefresh
+                pendingForceRefresh = false
+                shouldForce = false
+                scanGeneration &+= 1
+                let myGeneration = scanGeneration
+                if performForced {
+                    cacheByBundleID.removeAll()
+                    cacheByUDID.removeAll()
+                    _cachedAppsSnapshot.removeAll()
+                    hasCompletedFastPass = false
+                    hasCompletedFullScan = false
+                    // Retry the containers a previous pass could not name, so a
+                    // transient token failure does not hide an app for the session.
+                    ContainerMetadataCache.shared.clear()
+                    ContainerStore.clearUUIDMap()
+                    // Xóa cache csstore trong RAM để refresh thủ công luôn đọc lại app mới cài.
+                    ContainerMetadataCache.shared.cachedLaunchServicesIDs = nil
+                    ContainerMetadataCache.shared.rawLaunchServicesIDs = nil
+                    ContainerMetadataCache.shared.cachedLSStore = nil
+                    // Bỏ checkpoint + slot scan của lần trước (port WQFiles enumerate_invalidate).
+                    ContainerScanCoordinator.invalidate()
+                    SandboxGrantRouter.resetSessionState()
+                    AppScanCache.invalidate()
+                }
+
+                let task = Task.detached(priority: .userInitiated) { [weak self] () -> [AppContainerInfo] in
+                    guard let self = self else { return [] }
+
+                    await MainActor.run {
+                        self.isLoading = true
+                        self.isScanning = true
+                        self.scanCompleted = 0
+                        self.scanTotal = 0
+                        self.statusMessage = AppLanguage.current.text("scanner.scanning")
+                    }
+
+                    await self.waitForPrivilegesIfNeeded()
 
             // STAGE 1: Fast Pass (<100ms) — MCM + LaunchServices + Direct POSIX.
             // Không publish snapshot ở đây: chỉ hiện danh sách app khi quét full xong.
@@ -848,12 +1014,12 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             let canReadRawUUIDContainers = ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26
                 || KernelExploit.hasSandboxAccess()
                 || canOpenRootDirectly
+                || Hotd0g.isActiveRoute
+                || Hotd0g.isFallbackSupported
                 // worse_query grants traversal of the app-data root when an App Group
                 // is available, keeping raw UUID containers reachable on iOS 26+.
                 || (WorseQuery.grantGroup != nil)
-            self.cacheLock.lock()
-            let containerManagerDirs = self.mcmContainerPaths
-            self.cacheLock.unlock()
+            let containerManagerDirs = self.withCacheLock { self.mcmContainerPaths }
             // Guaranteed resolution for required apps: try direct MCM lookup
             // before the traversal pass, so an app like com.garena.game.kgvn is
             // named even if its container's metadata plist is denied.
@@ -918,7 +1084,8 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
                 let lsSet = Set(lsStoreCandidates)
                 let stage3Started = Date()
                 let stage2Total = prioritizedCandidates.count
-                await MainActor.run { self.scanTotal = stage2Total + dirs.count }
+                let stage3Total = dirs.count
+                await MainActor.run { self.scanTotal = stage2Total + stage3Total }
                 var stage3Inspected = 0
                 for dirPath in dirs {
                     let udid = (dirPath as NSString).lastPathComponent
@@ -996,36 +1163,55 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             log("browser: inventory scan done apps=\(finalSorted.count) " +
                 "unresolved=\(ContainerMetadataCache.shared.unresolvedContainerCount) " +
                 "tier=\(SandboxGrantRouter.lastBackend ?? "none")")
-            self.cacheLock.lock()
-            self.hasCompletedFullScan = true
-            self.activeScanTask = nil
-            self.cacheLock.unlock()
-            // Lưu kèm danh sách bundle ID (csstore) và container UUID (MCM) để lần mở
-            // sau khôi phục ngay lập tức và chỉ quét lại khi phát hiện app mới/gỡ app.
-            self.cacheLock.lock()
-            let mcmUUIDs = self.mcmContainerPaths.compactMap { path -> String? in
-                let uuid = (path as NSString).lastPathComponent.uppercased()
-                return UUID(uuidString: uuid) != nil ? uuid : nil
-            }
-            self.cacheLock.unlock()
-            AppScanCache.store(finalSorted,
-                               bundleIDs: ContainerMetadataCache.shared.cachedLaunchServicesIDs ?? [],
-                               containerUUIDs: mcmUUIDs)
+                let publishState = self.withCacheLock { () -> (isCurrent: Bool, shouldPersist: Bool, mcmUUIDs: [String]) in
+                    let isCurrent = (self.scanGeneration == myGeneration)
+                    if isCurrent {
+                        self.hasCompletedFullScan = true
+                    }
+                    let shouldPersist = isCurrent && !self.pendingForceRefresh
+                    let mcmUUIDs = self.mcmContainerPaths.compactMap { path -> String? in
+                        let uuid = (path as NSString).lastPathComponent.uppercased()
+                        return UUID(uuidString: uuid) != nil ? uuid : nil
+                    }
+                    return (isCurrent, shouldPersist, mcmUUIDs)
+                }
+                if publishState.shouldPersist {
+                    let lsSnapshotIDs = ContainerMetadataCache.shared.rawLaunchServicesIDs
+                        ?? ContainerMetadataCache.shared.cachedLaunchServicesIDs
+                        ?? []
+                    AppScanCache.store(finalSorted,
+                                       bundleIDs: lsSnapshotIDs,
+                                       containerUUIDs: publishState.mcmUUIDs)
+                }
 
-            await MainActor.run {
-                self.apps = finalSorted
-                self.scanCompleted = self.scanTotal
-                self.isScanning = false
-                self.isLoading = false
-                self.statusMessage = AppLanguage.current.text("scanner.found_apps", finalSorted.count)
-                NotificationCenter.default.post(name: .totoroxContainersDidUpdate, object: nil)
+                if publishState.isCurrent {
+                    await MainActor.run {
+                        guard self.withCacheLock({ self.scanGeneration == myGeneration }) else { return }
+                        self.apps = finalSorted
+                        self.scanCompleted = self.scanTotal
+                        self.isScanning = false
+                        self.isLoading = false
+                        self.statusMessage = AppLanguage.current.text("scanner.found_apps", finalSorted.count)
+                        NotificationCenter.default.post(name: .totoroxContainersDidUpdate, object: nil)
+                    }
+                }
+                self.withCacheLock {
+                    if self.scanGeneration == myGeneration {
+                        self.activeScanTask = nil
+                    }
+                }
+                return finalSorted
             }
-            return finalSorted
+
+            activeScanTask = task
+            return (task, false)
+            }
+            let result = await launchResult.task.value
+            if launchResult.waited && shouldForce {
+                continue
+            }
+            return result
         }
-
-        activeScanTask = task
-        cacheLock.unlock()
-        return await task.value
     }
 
     /// Resolves a container by Bundle ID strictly on a background thread (never blocking Main Thread).

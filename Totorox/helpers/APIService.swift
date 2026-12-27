@@ -22,7 +22,10 @@ enum APIServiceError: Error, Equatable, LocalizedError {
             if status == 401 {
                 if let message, !message.isEmpty,
                    message.localizedCaseInsensitiveContains("telegram") ||
-                   message.localizedCaseInsensitiveContains("đặt lại mật khẩu") {
+                   message.localizedCaseInsensitiveContains("đặt lại mật khẩu") ||
+                   message.localizedCaseInsensitiveContains("sai tên đăng nhập") ||
+                   message.localizedCaseInsensitiveContains("mật khẩu hiện tại") ||
+                   message.localizedCaseInsensitiveContains("khóa đăng nhập") {
                     return message
                 }
                 return lang.text("api.error.unauthorized")
@@ -34,6 +37,11 @@ enum APIServiceError: Error, Equatable, LocalizedError {
                 return lang.text("api.error.forbidden_plan")
             }
             if status == 429 || status == 503 {
+                if let message, !message.isEmpty,
+                   message.localizedCaseInsensitiveContains("khóa đăng nhập") ||
+                   message.localizedCaseInsensitiveContains("nhập sai") {
+                    return message
+                }
                 return lang.text("api.error.overloaded")
             }
             if status == 504 || status == 408 {
@@ -173,6 +181,18 @@ final class APIService {
         return d
     }()
 
+    static func resolveMediaURL(_ raw: String?) -> URL? {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix("/") {
+            return URL(string: trimmed, relativeTo: shared.baseURL)?.absoluteURL
+        }
+        if let direct = URL(string: trimmed), direct.scheme != nil {
+            return direct
+        }
+        return URL(string: trimmed, relativeTo: shared.baseURL)?.absoluteURL
+    }
+
     /// - Parameter baseURL: `nil` luôn trỏ cố định về `https://api.totorox.io.vn`.
     init(baseURL: URL? = nil, session: URLSession = APIService.defaultSession) {
         if baseURL == nil {
@@ -281,6 +301,8 @@ final class APIService {
 
     static let sessionUnauthorizedNotification = Notification.Name("totorox.api.sessionUnauthorized")
     static let userProfileUpdatedNotification = Notification.Name("totorox.api.userProfileUpdated")
+    static let featureAccessDeniedNotification = Notification.Name("totorox.api.featureAccessDenied")
+    static let featureUsageChangedNotification = Notification.Name("totorox.api.featureUsageChanged")
 
     // MARK: - Auth & Redeem Endpoints
 
@@ -510,9 +532,7 @@ final class APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 {
-                    notifyUnauthorized(msg)
-                }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
 
@@ -593,9 +613,7 @@ final class APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 {
-                    notifyUnauthorized(msg)
-                }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
 
@@ -624,6 +642,11 @@ final class APIService {
         case downloadingResult
     }
 
+    enum MergeTransferProgress: Sendable {
+        case uploading(sentBytes: Int64, totalBytes: Int64, chunkIndex: Int?, totalChunks: Int?)
+        case downloadingResult(receivedBytes: Int64, expectedBytes: Int64)
+    }
+
     /// Gửi tác vụ gộp vào hàng đợi bất đồng bộ trên server rồi poll trạng thái tới khi xong,
     /// giúp miễn nhiễm hoàn toàn giới hạn timeout 100s của Cloudflare và tải thẳng binary ZIP.
     /// Khi `config_bundle.zip` > 4 MiB, tự động chia thành các mảnh 4 MiB (upload trực tiếp từ Data,
@@ -634,6 +657,7 @@ final class APIService {
         token: String,
         hwid: String,
         gateID: String? = nil,
+        onTransferProgress: (@Sendable (MergeTransferProgress) -> Void)? = nil,
         onStage: @escaping @Sendable (MergeQueueStage) -> Void
     ) async -> Result<MergePlanExecutionResult, APIServiceError> {
         let submitPath = ObfuscatedStrings.mergePlanJobs
@@ -663,6 +687,14 @@ final class APIService {
                     uploadID: uploadID,
                     token: token,
                     hwid: hwid,
+                    onByteProgress: { sent, total, chunkIdx, totalChunks in
+                        onTransferProgress?(.uploading(
+                            sentBytes: sent,
+                            totalBytes: total,
+                            chunkIndex: chunkIdx,
+                            totalChunks: totalChunks
+                        ))
+                    },
                     onStage: onStage
                 ) {
                 case .success(let totalChunks):
@@ -695,7 +727,21 @@ final class APIService {
             submitReq.timeoutInterval = APIService.mergeTimeout
             signRequest(&submitReq)
 
-            let (submitData, submitResp) = try await upload(submitReq, body: body)
+            var trackedSubmitProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+            if attachedFileURL != nil, let transferHandler = onTransferProgress {
+                let capturedSize = fileSize
+                trackedSubmitProgress = { @Sendable sent, total in
+                    let effectiveTotal = total > 0 ? total : capturedSize
+                    transferHandler(.uploading(
+                        sentBytes: sent,
+                        totalBytes: effectiveTotal,
+                        chunkIndex: nil,
+                        totalChunks: nil
+                    ))
+                }
+            }
+
+            let (submitData, submitResp) = try await upload(submitReq, body: body, onProgress: trackedSubmitProgress)
             guard let submitHTTP = submitResp as? HTTPURLResponse else {
                 return .failure(.invalidResponse)
             }
@@ -709,9 +755,7 @@ final class APIService {
             }
             guard (200..<300).contains(submitHTTP.statusCode) else {
                 let msg = Self.errorMessage(from: submitData)
-                if submitHTTP.statusCode == 401 {
-                    notifyUnauthorized(msg)
-                }
+                handleHTTPErrorStatus(submitHTTP, message: msg)
                 return .failure(.serverRejected(status: submitHTTP.statusCode, message: msg))
             }
 
@@ -755,7 +799,17 @@ final class APIService {
                         var bundleData: Data? = nil
                         if statusBody.hasResultZip == true {
                             onStage(.downloadingResult)
-                            switch await downloadMergeJobResult(jobID: submitted.jobId, token: token, hwid: hwid) {
+                            switch await downloadMergeJobResult(
+                                jobID: submitted.jobId,
+                                token: token,
+                                hwid: hwid,
+                                onProgress: { received, expected in
+                                    onTransferProgress?(.downloadingResult(
+                                        receivedBytes: received,
+                                        expectedBytes: expected
+                                    ))
+                                }
+                            ) {
                             case .success(let raw):
                                 bundleData = raw
                             case .failure(let err):
@@ -817,9 +871,7 @@ final class APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 {
-                    notifyUnauthorized(msg)
-                }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(MergeJobStatusBody.self, from: data))
@@ -831,7 +883,8 @@ final class APIService {
     private func downloadMergeJobResult(
         jobID: String,
         token: String,
-        hwid: String
+        hwid: String,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async -> Result<Data, APIServiceError> {
         var components = URLComponents(
             url: baseURL.appendingPathComponent(ObfuscatedStrings.mergePlanJobResult),
@@ -848,22 +901,20 @@ final class APIService {
             applyAuthHeaders(to: &request, token: token, hwid: hwid)
             request.timeoutInterval = APIService.mergeTimeout
             signRequest(&request)
-            do {
-                let (data, response) = try await session.data(for: request)
-                guard let http = response as? HTTPURLResponse else {
-                    lastError = .invalidResponse
-                    continue
+            switch await downloadToTemporaryFile(request: request, expectedBytes: 0, onProgress: onProgress) {
+            case .success(let tempURL):
+                defer { try? FileManager.default.removeItem(at: tempURL) }
+                do {
+                    let data = try Data(contentsOf: tempURL)
+                    return .success(data)
+                } catch {
+                    return .failure(.ioFailure(error.localizedDescription))
                 }
-                guard (200..<300).contains(http.statusCode) else {
-                    let msg = Self.errorMessage(from: data)
-                    if http.statusCode == 401 {
-                        notifyUnauthorized(msg)
-                    }
-                    return .failure(.serverRejected(status: http.statusCode, message: msg))
+            case .failure(let err):
+                if case .serverRejected = err {
+                    return .failure(err)
                 }
-                return .success(data)
-            } catch {
-                lastError = Self.failure(from: error)
+                lastError = err
                 if attempt == 0 {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                 }
@@ -878,6 +929,7 @@ final class APIService {
         uploadID: String,
         token: String,
         hwid: String,
+        onByteProgress: (@Sendable (_ sentBytes: Int64, _ totalBytes: Int64, _ chunkIndex: Int, _ totalChunks: Int) -> Void)? = nil,
         onStage: @escaping @Sendable (MergeQueueStage) -> Void
     ) async -> Result<Int?, APIServiceError> {
         let chunkSize = APIService.mergeChunkBytes
@@ -898,6 +950,7 @@ final class APIService {
         defer { try? handle.close() }
 
         let chunksPath = ObfuscatedStrings.mergePlanChunks
+        var completedBytesBeforeChunk: Int64 = 0
         for index in 0..<totalChunks {
             let chunkData: Data
             do {
@@ -907,7 +960,10 @@ final class APIService {
             }
             guard !chunkData.isEmpty else { break }
 
+            let chunkByteLen = Int64(chunkData.count)
+            let baseBytes = completedBytesBeforeChunk
             onStage(.uploadingChunk(index: index + 1, total: totalChunks))
+            onByteProgress?(baseBytes, fileSize, index + 1, totalChunks)
 
             let boundary = "Totorox-\(UUID().uuidString)"
             var payload = Data()
@@ -934,10 +990,23 @@ final class APIService {
                 request.timeoutInterval = 180
                 signRequest(&request)
 
+                var chunkUploadProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+                if let reporter = onByteProgress {
+                    let capturedChunkIndex = index + 1
+                    chunkUploadProgress = { @Sendable chunkSent, chunkExpected in
+                        let frac = chunkExpected > 0
+                            ? min(max(Double(chunkSent) / Double(chunkExpected), 0.0), 1.0)
+                            : 0.0
+                        let mapped = min(fileSize, baseBytes + Int64(Double(chunkByteLen) * frac))
+                        reporter(mapped, fileSize, capturedChunkIndex, totalChunks)
+                    }
+                }
+
                 do {
                     let (data, response) = try await upload(
                         request,
-                        body: MultipartBody(boundary: boundary, fileURL: nil, data: payload)
+                        body: MultipartBody(boundary: boundary, fileURL: nil, data: payload),
+                        onProgress: chunkUploadProgress
                     )
                     guard let http = response as? HTTPURLResponse else {
                         lastError = .invalidResponse
@@ -966,6 +1035,8 @@ final class APIService {
             if !sent {
                 return .failure(lastError)
             }
+            completedBytesBeforeChunk = min(fileSize, baseBytes + chunkByteLen)
+            onByteProgress?(completedBytesBeforeChunk, fileSize, index + 1, totalChunks)
         }
         return .success(totalChunks)
     }
@@ -1036,7 +1107,7 @@ final class APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(Res.self, from: data))
@@ -1132,6 +1203,28 @@ final class APIService {
         request.setValue(timestamp, forHTTPHeaderField: "X-Timestamp")
         request.setValue(nonce, forHTTPHeaderField: "X-Nonce")
         request.setValue(signature, forHTTPHeaderField: "X-Signature")
+    }
+
+    private func handleHTTPErrorStatus(_ http: HTTPURLResponse, message: String?) {
+        if http.statusCode == 401 {
+            notifyUnauthorized(
+                message,
+                notice: http.value(forHTTPHeaderField: "X-Totorox-Session-Notice")
+            )
+            return
+        }
+        if http.statusCode == 403,
+           let lockedKey = http.value(forHTTPHeaderField: "X-Totorox-Feature-Locked"),
+           !lockedKey.isEmpty {
+            let reason = http.value(forHTTPHeaderField: "X-Totorox-Feature-Reason") ?? ""
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(
+                    name: APIService.featureAccessDeniedNotification,
+                    object: lockedKey,
+                    userInfo: ["reason": reason, "message": message ?? ""]
+                )
+            }
+        }
     }
 
     private func notifyUnauthorized(_ message: String?, notice: String? = nil) {
@@ -1240,11 +1333,72 @@ final class APIService {
         }
     }
 
+    /// Throttles high-frequency CFNetwork byte progress callbacks (~60ms cadence)
+    /// while guaranteeing monotonic byte counts and final completion notifications.
+    private final class TransferByteThrottle: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lastEmitNs: UInt64 = 0
+        private var maxCompleted: Int64 = 0
+        private let minIntervalNs: UInt64 = 65_000_000
+        private let callback: @Sendable (Int64, Int64) -> Void
+
+        init(callback: @escaping @Sendable (Int64, Int64) -> Void) {
+            self.callback = callback
+        }
+
+        func report(completed rawCompleted: Int64, total rawTotal: Int64) {
+            let now = DispatchTime.now().uptimeNanoseconds
+            let completed = max(0, rawCompleted)
+            let total = max(0, rawTotal)
+
+            lock.lock()
+            let monotonicCompleted = max(maxCompleted, completed)
+            let isDone = total > 0 && monotonicCompleted >= total
+            let isFirst = lastEmitNs == 0 && monotonicCompleted > 0
+            let elapsedOK = now >= lastEmitNs && (now - lastEmitNs) >= minIntervalNs
+            let bytesAdvanced = monotonicCompleted > maxCompleted
+            guard isFirst || isDone || (bytesAdvanced && elapsedOK) else {
+                if monotonicCompleted > maxCompleted {
+                    maxCompleted = monotonicCompleted
+                }
+                lock.unlock()
+                return
+            }
+            maxCompleted = monotonicCompleted
+            lastEmitNs = now
+            lock.unlock()
+
+            callback(monotonicCompleted, total)
+        }
+    }
+
+    /// Lightweight per-task delegate for live upload byte callbacks.
+    /// Does not implement authentication challenge methods so SSL pinning on `session.delegate` remains active.
+    private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        private let throttle: TransferByteThrottle
+
+        init(onProgress: @escaping @Sendable (Int64, Int64) -> Void) {
+            self.throttle = TransferByteThrottle(callback: onProgress)
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            didSendBodyData bytesSent: Int64,
+            totalBytesSent: Int64,
+            totalBytesExpectedToSend: Int64
+        ) {
+            let expected = totalBytesExpectedToSend > 0 ? totalBytesExpectedToSend : 0
+            throttle.report(completed: totalBytesSent, total: expected)
+        }
+    }
+
     /// Gửi body multipart (stream từ tệp tạm, fallback bộ nhớ).
     /// Tệp tạm chỉ bị xoá trong `defer`, tức sau khi `upload` chạy xong.
     private func upload(
         _ request: URLRequest,
-        body: MultipartBody
+        body: MultipartBody,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async throws -> (Data, URLResponse) {
         defer {
             if let fileURL = body.fileURL {
@@ -1257,15 +1411,17 @@ final class APIService {
             tunedRequest.assumesHTTP3Capable = false
         }
 
+        let taskDelegate: URLSessionTaskDelegate? = onProgress.map { UploadProgressDelegate(onProgress: $0) }
+
         if let fileURL = body.fileURL {
             let fileSize = Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             if fileSize > 0, fileSize <= APIService.directMemoryUploadLimit,
                let memData = try? Data(contentsOf: fileURL) {
-                return try await session.upload(for: tunedRequest, from: memData)
+                return try await session.upload(for: tunedRequest, from: memData, delegate: taskDelegate)
             }
-            return try await session.upload(for: tunedRequest, fromFile: fileURL)
+            return try await session.upload(for: tunedRequest, fromFile: fileURL, delegate: taskDelegate)
         }
-        return try await session.upload(for: tunedRequest, from: body.data)
+        return try await session.upload(for: tunedRequest, from: body.data, delegate: taskDelegate)
     }
 
     // MARK: - Kho Mod Skin Trực Tuyến
@@ -1366,6 +1522,7 @@ final class APIService {
     }
 
     func fetchPurchasedMods(
+        category: String = "",
         token: String,
         hwid: String
     ) async -> Result<[ModCatalogItem], APIServiceError> {
@@ -1375,9 +1532,17 @@ final class APIService {
         ) else {
             return .failure(.invalidConfiguration)
         }
+        var queryItems: [URLQueryItem] = []
         let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanHWID.isEmpty {
-            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+            queryItems.append(URLQueryItem(name: "udid", value: cleanHWID))
+        }
+        let cleanCat = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanCat.isEmpty {
+            queryItems.append(URLQueryItem(name: "category", value: cleanCat))
+        }
+        if !queryItems.isEmpty {
+            components.queryItems = queryItems
         }
         guard let url = components.url else {
             return .failure(.invalidConfiguration)
@@ -1438,17 +1603,17 @@ final class APIService {
     private final class DownloadTaskBox: @unchecked Sendable {
         private let lock = NSLock()
         private var task: URLSessionDownloadTask?
-        private var observation: NSKeyValueObservation?
+        private var observations: [NSKeyValueObservation] = []
         private var isCancelled = false
 
-        func attach(_ newTask: URLSessionDownloadTask, observation obs: NSKeyValueObservation?) {
+        func attach(_ newTask: URLSessionDownloadTask, observations obs: [NSKeyValueObservation]) {
             lock.lock()
             self.task = newTask
-            self.observation = obs
+            self.observations = obs
             let shouldCancel = self.isCancelled
             lock.unlock()
             if shouldCancel {
-                obs?.invalidate()
+                obs.forEach { $0.invalidate() }
                 newTask.cancel()
             } else {
                 newTask.resume()
@@ -1459,19 +1624,19 @@ final class APIService {
             lock.lock()
             isCancelled = true
             let activeTask = task
-            let obs = observation
-            observation = nil
+            let obs = observations
+            observations.removeAll()
             lock.unlock()
-            obs?.invalidate()
+            obs.forEach { $0.invalidate() }
             activeTask?.cancel()
         }
 
-        func invalidateObservation() {
+        func invalidateObservations() {
             lock.lock()
-            let obs = observation
-            observation = nil
+            let obs = observations
+            observations.removeAll()
             lock.unlock()
-            obs?.invalidate()
+            obs.forEach { $0.invalidate() }
         }
     }
 
@@ -1484,32 +1649,60 @@ final class APIService {
         gateID: String? = nil,
         onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
     ) async -> Result<URL, APIServiceError> {
-        var request = URLRequest(url: baseURL.appendingPathComponent(ObfuscatedStrings.modsDownload))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/zip, application/octet-stream, application/json", forHTTPHeaderField: "Accept")
-        applyAuthHeaders(to: &request, token: token, hwid: hwid)
-        if let cleanGate = gateID?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanGate.isEmpty {
-            request.setValue(cleanGate, forHTTPHeaderField: "X-Catalog-Gate")
-        }
-        request.timeoutInterval = APIService.mergeTimeout
-        signRequest(&request)
-
         let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
         var payload: [String: Any] = ["mod_id": modId]
         if !cleanHWID.isEmpty {
             payload["udid"] = cleanHWID
         }
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
-            return .failure(.invalidConfiguration)
-        }
-        request.httpBody = bodyData
+        return await performArchiveDownload(
+            path: ObfuscatedStrings.modsDownload,
+            payload: payload,
+            fileName: fileName,
+            expectedBytes: expectedBytes,
+            token: token,
+            hwid: cleanHWID,
+            gateID: gateID,
+            onProgress: onProgress
+        )
+    }
 
+    func downloadCustomSkinPurchase(
+        purchaseID: Int,
+        fileName: String,
+        expectedBytes: Int64 = 0,
+        token: String,
+        hwid: String,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+    ) async -> Result<URL, APIServiceError> {
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        var payload: [String: Any] = ["purchase_id": purchaseID]
+        if !cleanHWID.isEmpty {
+            payload["udid"] = cleanHWID
+        }
+        return await performArchiveDownload(
+            path: "api/v1/custom-skins/download",
+            payload: payload,
+            fileName: fileName,
+            expectedBytes: expectedBytes,
+            token: token,
+            hwid: cleanHWID,
+            gateID: nil,
+            onProgress: onProgress
+        )
+    }
+
+    /// Shared tracked download helper returning a temporary file URL moved out of CFNetwork's ephemeral temp location.
+    /// Caller owns and must remove the returned temporary file URL.
+    private func downloadToTemporaryFile(
+        request: URLRequest,
+        expectedBytes: Int64 = 0,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+    ) async -> Result<URL, APIServiceError> {
         let box = DownloadTaskBox()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 let task = self.session.downloadTask(with: request) { [weak self] tempURL, response, error in
-                    box.invalidateObservation()
+                    box.invalidateObservations()
                     if let error {
                         if let urlErr = error as? URLError, urlErr.code == .cancelled {
                             continuation.resume(returning: .failure(.transport(AppLanguage.current.text("modstore.cancelled"))))
@@ -1527,36 +1720,105 @@ final class APIService {
                         let errData = (try? Data(contentsOf: tempURL, options: .mappedIfSafe)) ?? Data()
                         try? FileManager.default.removeItem(at: tempURL)
                         let msg = errData.count <= 65_536 ? Self.errorMessage(from: errData) : nil
-                        if http.statusCode == 401 {
-                            self?.notifyUnauthorized(msg)
-                        }
+                        self?.handleHTTPErrorStatus(http, message: msg)
                         continuation.resume(returning: .failure(.serverRejected(status: http.statusCode, message: msg)))
                         return
                     }
 
+                    let fm = FileManager.default
+                    let stableTemp = fm.temporaryDirectory
+                        .appendingPathComponent("totorox-dl-\(UUID().uuidString).tmp")
                     do {
-                        let destURL = try Self.stageModDownload(from: tempURL, fileName: fileName)
-                        continuation.resume(returning: .success(destURL))
+                        try fm.moveItem(at: tempURL, to: stableTemp)
+                        let finalSize = Int64((try? stableTemp.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                        if finalSize > 0 {
+                            onProgress?(finalSize, finalSize)
+                        }
+                        continuation.resume(returning: .success(stableTemp))
                     } catch {
-                        try? FileManager.default.removeItem(at: tempURL)
+                        try? fm.removeItem(at: tempURL)
                         continuation.resume(returning: .failure(.ioFailure(error.localizedDescription)))
                     }
                 }
 
-                let obs: NSKeyValueObservation?
+                var obs: [NSKeyValueObservation] = []
                 if let onProgress {
-                    obs = task.progress.observe(\.completedUnitCount, options: [.new]) { progress, _ in
-                        let completed = max(0, progress.completedUnitCount)
-                        let total = progress.totalUnitCount > 0 ? progress.totalUnitCount : max(0, expectedBytes)
-                        onProgress(completed, total)
+                    let throttle = TransferByteThrottle(callback: onProgress)
+                    let emitCurrent: @Sendable (URLSessionDownloadTask) -> Void = { t in
+                        let completed = max(
+                            max(0, t.countOfBytesReceived),
+                            max(0, t.progress.completedUnitCount)
+                        )
+                        let expectedFromTask = t.countOfBytesExpectedToReceive > 0 ? t.countOfBytesExpectedToReceive : 0
+                        let expectedFromProgress = t.progress.totalUnitCount > 0 ? t.progress.totalUnitCount : 0
+                        let resolvedTotal: Int64
+                        if expectedFromTask > 0 {
+                            resolvedTotal = expectedFromTask
+                        } else if expectedFromProgress > 0 {
+                            resolvedTotal = expectedFromProgress
+                        } else {
+                            resolvedTotal = max(0, expectedBytes)
+                        }
+                        throttle.report(completed: completed, total: resolvedTotal)
                     }
-                } else {
-                    obs = nil
+                    obs.append(task.observe(\.countOfBytesReceived, options: [.new]) { t, _ in
+                        emitCurrent(t)
+                    })
+                    obs.append(task.progress.observe(\.completedUnitCount, options: [.new]) { _, _ in
+                        emitCurrent(task)
+                    })
                 }
-                box.attach(task, observation: obs)
+                box.attach(task, observations: obs)
             }
         } onCancel: {
             box.cancel()
+        }
+    }
+
+    private func performArchiveDownload(
+        path: String,
+        payload: [String: Any],
+        fileName: String,
+        expectedBytes: Int64 = 0,
+        token: String,
+        hwid: String,
+        gateID: String? = nil,
+        onProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+    ) async -> Result<URL, APIServiceError> {
+        var request = URLRequest(url: baseURL.appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/zip, application/octet-stream, application/json", forHTTPHeaderField: "Accept")
+        applyAuthHeaders(to: &request, token: token, hwid: hwid)
+        if let cleanGate = gateID?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanGate.isEmpty {
+            request.setValue(cleanGate, forHTTPHeaderField: "X-Catalog-Gate")
+        }
+        request.timeoutInterval = APIService.mergeTimeout
+        signRequest(&request)
+
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
+            return .failure(.invalidConfiguration)
+        }
+        request.httpBody = bodyData
+
+        switch await downloadToTemporaryFile(
+            request: request,
+            expectedBytes: expectedBytes,
+            onProgress: onProgress
+        ) {
+        case .success(let tempURL):
+            do {
+                let destURL = try Self.stageModDownload(from: tempURL, fileName: fileName)
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: APIService.featureUsageChangedNotification, object: nil)
+                }
+                return .success(destURL)
+            } catch {
+                try? FileManager.default.removeItem(at: tempURL)
+                return .failure(.ioFailure(error.localizedDescription))
+            }
+        case .failure(let err):
+            return .failure(err)
         }
     }
 
@@ -2190,6 +2452,9 @@ struct NextMembershipTierSummary: Codable, Equatable, Sendable {
     let name: String
     let minTopupVnd: Int
     let modPriceVnd: Int?
+    let modAllPriceVnd: Int?
+    let customPickBasePriceVnd: Int?
+    let customPickStepPriceVnd: Int?
     let allow3sSkins: Bool
     let remainingTopupVnd: Int
 
@@ -2197,6 +2462,9 @@ struct NextMembershipTierSummary: Codable, Equatable, Sendable {
         case id, name
         case minTopupVnd = "min_topup_vnd"
         case modPriceVnd = "mod_price_vnd"
+        case modAllPriceVnd = "mod_all_price_vnd"
+        case customPickBasePriceVnd = "custom_pick_base_price_vnd"
+        case customPickStepPriceVnd = "custom_pick_step_price_vnd"
         case allow3sSkins = "allow_3s_skins"
         case remainingTopupVnd = "remaining_topup_vnd"
     }
@@ -2209,6 +2477,9 @@ struct MembershipTierSummary: Codable, Equatable, Sendable {
     let totalTopupVnd: Int
     let minTopupVnd: Int
     let modPriceVnd: Int?
+    let modAllPriceVnd: Int?
+    let customPickBasePriceVnd: Int?
+    let customPickStepPriceVnd: Int?
     let allow3sSkins: Bool
     let min3sTopupVnd: Int?
     let nextTier: NextMembershipTierSummary?
@@ -2220,6 +2491,9 @@ struct MembershipTierSummary: Codable, Equatable, Sendable {
         case totalTopupVnd = "total_topup_vnd"
         case minTopupVnd = "min_topup_vnd"
         case modPriceVnd = "mod_price_vnd"
+        case modAllPriceVnd = "mod_all_price_vnd"
+        case customPickBasePriceVnd = "custom_pick_base_price_vnd"
+        case customPickStepPriceVnd = "custom_pick_step_price_vnd"
         case allow3sSkins = "allow_3s_skins"
         case min3sTopupVnd = "min_3s_topup_vnd"
         case nextTier = "next_tier"
@@ -2242,6 +2516,8 @@ struct UserProfile: Codable, Equatable, Sendable {
     let isBanned: Bool?
     let totalTopupVnd: Int?
     let balanceVnd: Int?
+    var realBalanceVnd: Int? = nil
+    var bonusBalanceVnd: Int? = nil
     let unlockedFeatures: [String]?
     let leaderboardAnonymous: Bool?
     let equippedFrameId: Int?
@@ -2254,6 +2530,7 @@ struct UserProfile: Codable, Equatable, Sendable {
     let isWalletLocked: Bool?
     let lastPasswordResetNoticeAt: Int?
     let lastPasswordResetSource: String?
+    let serverNow: Int?
 
     init(
         id: Int,
@@ -2271,6 +2548,8 @@ struct UserProfile: Codable, Equatable, Sendable {
         isBanned: Bool?,
         totalTopupVnd: Int? = nil,
         balanceVnd: Int? = nil,
+        realBalanceVnd: Int? = nil,
+        bonusBalanceVnd: Int? = nil,
         unlockedFeatures: [String]? = nil,
         leaderboardAnonymous: Bool? = nil,
         equippedFrameId: Int? = nil,
@@ -2282,7 +2561,8 @@ struct UserProfile: Codable, Equatable, Sendable {
         walletLockedUntil: Int? = nil,
         isWalletLocked: Bool? = nil,
         lastPasswordResetNoticeAt: Int? = nil,
-        lastPasswordResetSource: String? = nil
+        lastPasswordResetSource: String? = nil,
+        serverNow: Int? = nil
     ) {
         self.id = id
         self.username = username
@@ -2299,6 +2579,8 @@ struct UserProfile: Codable, Equatable, Sendable {
         self.isBanned = isBanned
         self.totalTopupVnd = totalTopupVnd
         self.balanceVnd = balanceVnd
+        self.realBalanceVnd = realBalanceVnd
+        self.bonusBalanceVnd = bonusBalanceVnd
         self.unlockedFeatures = unlockedFeatures
         self.leaderboardAnonymous = leaderboardAnonymous
         self.equippedFrameId = equippedFrameId
@@ -2311,6 +2593,7 @@ struct UserProfile: Codable, Equatable, Sendable {
         self.isWalletLocked = isWalletLocked
         self.lastPasswordResetNoticeAt = lastPasswordResetNoticeAt
         self.lastPasswordResetSource = lastPasswordResetSource
+        self.serverNow = serverNow
     }
 
     enum CodingKeys: String, CodingKey {
@@ -2326,6 +2609,8 @@ struct UserProfile: Codable, Equatable, Sendable {
         case isBanned = "is_banned"
         case totalTopupVnd = "total_topup_vnd"
         case balanceVnd = "balance_vnd"
+        case realBalanceVnd = "real_balance_vnd"
+        case bonusBalanceVnd = "bonus_balance_vnd"
         case unlockedFeatures = "unlocked_features"
         case leaderboardAnonymous = "leaderboard_anonymous"
         case equippedFrameId = "equipped_frame_id"
@@ -2338,6 +2623,7 @@ struct UserProfile: Codable, Equatable, Sendable {
         case isWalletLocked = "is_wallet_locked"
         case lastPasswordResetNoticeAt = "last_password_reset_notice_at"
         case lastPasswordResetSource = "last_password_reset_source"
+        case serverNow = "server_now"
     }
 
     var isTelegramLinked: Bool {
@@ -2371,6 +2657,21 @@ struct UserProfile: Codable, Equatable, Sendable {
         hasActivePlan && (maxUses == -1 || remainingUses == -1)
     }
 
+    var resolvedBalanceVnd: Int {
+        max(0, balanceVnd ?? 0)
+    }
+
+    var resolvedBonusBalanceVnd: Int {
+        max(0, min(resolvedBalanceVnd, bonusBalanceVnd ?? 0))
+    }
+
+    var resolvedRealBalanceVnd: Int {
+        if let realBalanceVnd {
+            return max(0, realBalanceVnd)
+        }
+        return max(0, resolvedBalanceVnd - resolvedBonusBalanceVnd)
+    }
+
     func withVerifiedUDID(_ verifiedUDID: String) -> UserProfile {
         UserProfile(
             id: id,
@@ -2388,11 +2689,21 @@ struct UserProfile: Codable, Equatable, Sendable {
             isBanned: isBanned,
             totalTopupVnd: totalTopupVnd,
             balanceVnd: balanceVnd,
+            realBalanceVnd: realBalanceVnd,
+            bonusBalanceVnd: bonusBalanceVnd,
             unlockedFeatures: unlockedFeatures,
             leaderboardAnonymous: leaderboardAnonymous,
             equippedFrameId: equippedFrameId,
             avatarUrl: avatarUrl,
-            membershipTier: membershipTier
+            membershipTier: membershipTier,
+            telegramLinked: telegramLinked,
+            telegramUsername: telegramUsername,
+            telegramLinkedAt: telegramLinkedAt,
+            walletLockedUntil: walletLockedUntil,
+            isWalletLocked: isWalletLocked,
+            lastPasswordResetNoticeAt: lastPasswordResetNoticeAt,
+            lastPasswordResetSource: lastPasswordResetSource,
+            serverNow: serverNow
         )
     }
 }
@@ -2403,23 +2714,78 @@ struct FeaturePricingItem: Decodable, Identifiable, Equatable, Sendable {
     let name: String
     let description: String
     let priceVnd: Int
+    let basePriceVnd: Int?
+    let maxUsesPerPurchase: Int?
     let isActive: Bool
     let isFree: Bool
     let isUnlocked: Bool
     let unlockedAt: Int?
+    let saleMode: String?
+    let batchId: Int?
+    let batchTitle: String?
+    let batchStartsAt: Int?
+    let batchEndsAt: Int?
+    let batchIsActive: Bool?
+    let batchStatus: String?
+    let expiresAt: Int?
+    let maxUses: Int?
+    let usedCount: Int?
+    let remainingUses: Int?
+    let isExhausted: Bool?
+    let canPurchase: Bool?
+    let lockReason: String?
+    let hasPermanentOverride: Bool?
     let sortOrder: Int
     let updatedAt: Int?
+    let serverNow: Int?
+
+    var isBatchMode: Bool {
+        (saleMode ?? "permanent").lowercased() == "batch"
+    }
+
+    var effectiveMaxUses: Int {
+        maxUses ?? maxUsesPerPurchase ?? -1
+    }
+
+    var effectiveRemainingUses: Int {
+        remainingUses ?? effectiveMaxUses
+    }
+
+    var effectiveExpiresTimestamp: Int? {
+        if hasPermanentOverride == true {
+            return expiresAt
+        }
+        return expiresAt ?? batchEndsAt
+    }
 
     enum CodingKeys: String, CodingKey {
         case name, description
         case featureKey = "feature_key"
         case priceVnd = "price_vnd"
+        case basePriceVnd = "base_price_vnd"
+        case maxUsesPerPurchase = "max_uses_per_purchase"
         case isActive = "is_active"
         case isFree = "is_free"
         case isUnlocked = "is_unlocked"
         case unlockedAt = "unlocked_at"
+        case saleMode = "sale_mode"
+        case batchId = "batch_id"
+        case batchTitle = "batch_title"
+        case batchStartsAt = "batch_starts_at"
+        case batchEndsAt = "batch_ends_at"
+        case batchIsActive = "batch_is_active"
+        case batchStatus = "batch_status"
+        case expiresAt = "expires_at"
+        case maxUses = "max_uses"
+        case usedCount = "used_count"
+        case remainingUses = "remaining_uses"
+        case isExhausted = "is_exhausted"
+        case canPurchase = "can_purchase"
+        case lockReason = "lock_reason"
+        case hasPermanentOverride = "has_permanent_override"
         case sortOrder = "sort_order"
         case updatedAt = "updated_at"
+        case serverNow = "server_now"
     }
 }
 
@@ -2428,11 +2794,13 @@ struct FeaturesCatalogResponse: Decodable, Equatable, Sendable {
     let balanceVnd: Int
     let unlockedFeatures: [String]
     let features: [FeaturePricingItem]
+    let serverNow: Int?
 
     enum CodingKeys: String, CodingKey {
         case ok, features
         case balanceVnd = "balance_vnd"
         case unlockedFeatures = "unlocked_features"
+        case serverNow = "server_now"
     }
 }
 
@@ -2443,10 +2811,12 @@ struct UnlockFeatureResponse: Decodable, Equatable, Sendable {
     let feature: FeaturePricingItem
     let alreadyUnlocked: Bool?
     let features: [FeaturePricingItem]
+    let serverNow: Int?
 
     enum CodingKeys: String, CodingKey {
         case ok, message, user, feature, features
         case alreadyUnlocked = "already_unlocked"
+        case serverNow = "server_now"
     }
 }
 
@@ -2461,16 +2831,19 @@ struct UserMeResponse: Decodable, Equatable, Sendable {
     let ok: Bool
     let user: UserProfile
     let storePlans: [StorePlanOption]?
+    let serverNow: Int?
 
-    init(ok: Bool, user: UserProfile, storePlans: [StorePlanOption]? = nil) {
+    init(ok: Bool, user: UserProfile, storePlans: [StorePlanOption]? = nil, serverNow: Int? = nil) {
         self.ok = ok
         self.user = user
         self.storePlans = storePlans
+        self.serverNow = serverNow
     }
 
     private enum CodingKeys: String, CodingKey {
         case ok, user
         case storePlans = "store_plans"
+        case serverNow = "server_now"
     }
 }
 
@@ -2491,6 +2864,7 @@ struct PurchasePlanResponse: Decodable, Equatable, Sendable {
     let packageId: String
     let packageName: String
     let paidVnd: Int
+    var bonusVnd: Int? = nil
     let daysAdded: Int
 
     private enum CodingKeys: String, CodingKey {
@@ -2498,6 +2872,7 @@ struct PurchasePlanResponse: Decodable, Equatable, Sendable {
         case packageId = "package_id"
         case packageName = "package_name"
         case paidVnd = "paid_vnd"
+        case bonusVnd = "bonus_vnd"
         case daysAdded = "days_added"
     }
 }
@@ -2799,6 +3174,10 @@ struct AOVHeroCatalogItem: Identifiable, Codable, Equatable, Sendable {
 
     var id: Int { heroID }
 
+    var resolvedIconURL: URL? {
+        APIService.resolveMediaURL(iconURL)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case heroID = "hero_id"
         case name
@@ -2824,6 +3203,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     var frameEffect: String? = nil
     var priceVnd: Int? = nil
     var basePriceVnd: Int? = nil
+    var protectNoExport: Bool? = nil
+    var previewVideoURL: String? = nil
+    var description: String? = nil
+    var purchaseStorageDays: Int? = nil
     var requires3sTier: Bool? = nil
     var isLockedByTier: Bool? = nil
     var requiredTopupVnd: Int? = nil
@@ -2837,6 +3220,8 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     let sha256: String
     var downloadCount: Int
     let createdAt: Int
+    var purchaseCount: Int? = nil
+    var pricePaidVnd: Int? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -2850,6 +3235,10 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case frameEffect = "frame_effect"
         case priceVnd = "price_vnd"
         case basePriceVnd = "base_price_vnd"
+        case protectNoExport = "protect_no_export"
+        case previewVideoURL = "preview_video_url"
+        case description
+        case purchaseStorageDays = "purchase_storage_days"
         case requires3sTier = "requires_3s_tier"
         case isLockedByTier = "is_locked_by_tier"
         case requiredTopupVnd = "required_topup_vnd"
@@ -2862,7 +3251,41 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         case fileSize = "file_size"
         case sha256
         case downloadCount = "download_count"
+        case purchaseCount = "purchase_count"
+        case pricePaidVnd = "price_paid_vnd"
         case createdAt = "created_at"
+    }
+
+    var isProtectedNoExport: Bool {
+        protectNoExport == true
+    }
+
+    var resolvedPreviewVideoURL: URL? {
+        let raw = (previewVideoURL ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return url
+    }
+
+    var resolvedDescription: String {
+        (description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var resolvedStorageDays: Int {
+        max(0, purchaseStorageDays ?? 3)
+    }
+
+    var isPermanentPurchase: Bool {
+        guard isPurchased == true else { return false }
+        return purchaseExpiresAt == 0
+    }
+
+    var resolvedPurchaseCount: Int {
+        max(0, max(purchaseCount ?? 0, downloadCount))
     }
 
     var isTierLocked: Bool {
@@ -2878,13 +3301,14 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     var isPurchasedActive: Bool {
         guard isPurchased == true else { return false }
         if let exp = purchaseExpiresAt {
+            if exp == 0 { return true }
             return Double(exp) > Date().timeIntervalSince1970
         }
         return true
     }
 
     var purchaseRemainingSeconds: TimeInterval? {
-        guard isPurchasedActive, let exp = purchaseExpiresAt else { return nil }
+        guard isPurchasedActive, let exp = purchaseExpiresAt, exp > 0 else { return nil }
         return max(0, Double(exp) - Date().timeIntervalSince1970)
     }
 
@@ -2893,6 +3317,14 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
     var effectiveSkinIconURL: String? {
         let primary = skinIconURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return primary.isEmpty ? nil : primary
+    }
+
+    var resolvedSkinIconURL: URL? {
+        APIService.resolveMediaURL(effectiveSkinIconURL)
+    }
+
+    var rawCategoryKey: String {
+        category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     var normalizedCategory: String {
@@ -3124,7 +3556,7 @@ extension APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(ModUpdaterResourcesStatusResponse.self, from: data))
@@ -3138,6 +3570,7 @@ extension APIService {
         sha256: String,
         token: String,
         hwid: String,
+        onUploadBytes: (@Sendable (Int64, Int64) -> Void)? = nil,
         onChunkProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async -> Result<ModUpdaterResourcesStatusResponse, APIServiceError> {
         let fileSize = Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
@@ -3156,7 +3589,10 @@ extension APIService {
                 fileSize: fileSize,
                 uploadID: uploadID,
                 token: token,
-                hwid: hwid
+                hwid: hwid,
+                onByteProgress: { sent, total, _, _ in
+                    onUploadBytes?(sent, total)
+                }
             ) { stage in
                 if case .uploadingChunk(let idx, let total) = stage {
                     onChunkProgress?(idx, total)
@@ -3187,13 +3623,21 @@ extension APIService {
             request.timeoutInterval = APIService.mergeTimeout
             signRequest(&request)
 
-            let (data, response) = try await upload(request, body: body)
+            var directProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+            if !sendFiles.isEmpty, let uploadBytesHandler = onUploadBytes {
+                let capturedSize = fileSize
+                directProgress = { @Sendable sent, total in
+                    uploadBytesHandler(sent, total > 0 ? total : capturedSize)
+                }
+            }
+
+            let (data, response) = try await upload(request, body: body, onProgress: directProgress)
             guard let http = response as? HTTPURLResponse else {
                 return .failure(.invalidResponse)
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(ModUpdaterResourcesStatusResponse.self, from: data))
@@ -3261,7 +3705,7 @@ extension APIService {
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             let decoded = try parseJSON(ModUpdaterInspectionResponse.self, from: data)
@@ -3283,6 +3727,9 @@ extension APIService {
         token: String,
         hwid: String,
         gateID: String? = nil,
+        onUploadBytes: (@Sendable (Int64, Int64) -> Void)? = nil,
+        onServerCompiling: (@Sendable () -> Void)? = nil,
+        onDownloadBytes: (@Sendable (Int64, Int64) -> Void)? = nil,
         onChunkProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async -> Result<ModUpdaterUpdateResponse, APIServiceError> {
         let fileSize = Int64((try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
@@ -3305,7 +3752,10 @@ extension APIService {
                 fileSize: fileSize,
                 uploadID: uploadID,
                 token: token,
-                hwid: hwid
+                hwid: hwid,
+                onByteProgress: { sent, total, _, _ in
+                    onUploadBytes?(sent, total)
+                }
             ) { stage in
                 if case .uploadingChunk(let idx, let total) = stage {
                     onChunkProgress?(idx, total)
@@ -3335,13 +3785,28 @@ extension APIService {
             request.timeoutInterval = APIService.mergeTimeout
             signRequest(&request)
 
-            let (data, response) = try await upload(request, body: body)
+            var directProgress: (@Sendable (Int64, Int64) -> Void)? = nil
+            if !sendFiles.isEmpty, let uploadBytesHandler = onUploadBytes {
+                let capturedSize = fileSize
+                let compilingHandler = onServerCompiling
+                directProgress = { @Sendable sent, total in
+                    uploadBytesHandler(sent, total > 0 ? total : capturedSize)
+                    if total > 0 && sent >= total {
+                        compilingHandler?()
+                    }
+                }
+            }
+
+            if sendFiles.isEmpty {
+                onServerCompiling?()
+            }
+            let (data, response) = try await upload(request, body: body, onProgress: directProgress)
             guard let http = response as? HTTPURLResponse else {
                 return .failure(.invalidResponse)
             }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             let decoded = try parseJSON(ModUpdaterUpdateResponse.self, from: data)
@@ -3368,32 +3833,33 @@ extension APIService {
                 applyAuthHeaders(to: &dlReq, token: token, hwid: hwid)
                 dlReq.timeoutInterval = APIService.mergeTimeout
                 signRequest(&dlReq)
-                do {
-                    let (tempDLURL, dlResp) = try await session.download(for: dlReq)
+                switch await downloadToTemporaryFile(
+                    request: dlReq,
+                    expectedBytes: decoded.sizeBytes,
+                    onProgress: onDownloadBytes
+                ) {
+                case .success(let tempDLURL):
                     defer { try? fm.removeItem(at: tempDLURL) }
-                    guard let dlHTTP = dlResp as? HTTPURLResponse else {
-                        lastDLError = .invalidResponse
-                        continue
+                    do {
+                        try? fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        if fm.fileExists(atPath: destinationURL.path) {
+                            try? fm.removeItem(at: destinationURL)
+                        }
+                        try fm.moveItem(at: tempDLURL, to: destinationURL)
+                        downloaded = true
+                    } catch {
+                        return .failure(.ioFailure(error.localizedDescription))
                     }
-                    guard (200..<300).contains(dlHTTP.statusCode) else {
-                        let errData = (try? Data(contentsOf: tempDLURL, options: .mappedIfSafe)) ?? Data()
-                        let msg = errData.count <= 65_536 ? Self.errorMessage(from: errData) : nil
-                        if dlHTTP.statusCode == 401 { notifyUnauthorized(msg) }
-                        return .failure(.serverRejected(status: dlHTTP.statusCode, message: msg))
+                case .failure(let err):
+                    if case .serverRejected = err {
+                        return .failure(err)
                     }
-                    try? fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    if fm.fileExists(atPath: destinationURL.path) {
-                        try? fm.removeItem(at: destinationURL)
-                    }
-                    try fm.moveItem(at: tempDLURL, to: destinationURL)
-                    downloaded = true
-                    break
-                } catch {
-                    lastDLError = Self.failure(from: error)
+                    lastDLError = err
                     if attempt == 0 {
                         try? await Task.sleep(nanoseconds: 1_000_000_000)
                     }
                 }
+                if downloaded { break }
             }
             guard downloaded else { return .failure(lastDLError) }
 
@@ -3586,6 +4052,28 @@ struct ForumPostSummary: Codable, Equatable, Identifiable, Sendable {
         case createdAt = "created_at"
         case createdAtVn = "created_at_vn"
         case updatedAt = "updated_at"
+    }
+}
+
+extension ForumPostSummary {
+    init(stubPostId: Int, title: String) {
+        self.init(
+            id: stubPostId,
+            userId: 0,
+            username: "",
+            avatarUrl: nil,
+            frame: nil,
+            title: title,
+            content: nil,
+            isPinned: false,
+            isLiked: false,
+            likeCount: 0,
+            commentCount: 0,
+            isMine: false,
+            createdAt: 0,
+            createdAtVn: "",
+            updatedAt: 0
+        )
     }
 }
 
@@ -4138,7 +4626,7 @@ extension APIService {
             guard let http = response as? HTTPURLResponse else { return .failure(.invalidResponse) }
             guard (200..<300).contains(http.statusCode) else {
                 let msg = Self.errorMessage(from: data)
-                if http.statusCode == 401 { notifyUnauthorized(msg) }
+                handleHTTPErrorStatus(http, message: msg)
                 return .failure(.serverRejected(status: http.statusCode, message: msg))
             }
             return .success(try parseJSON(FeaturesCatalogResponse.self, from: data))
@@ -4171,5 +4659,605 @@ extension APIService {
             notifyUserProfileUpdated(resp.user)
         }
         return res
+    }
+
+    // MARK: - Admin Popups & In-App Notifications (Part 1 & Part 2)
+
+    struct AdminPopupItem: Decodable, Identifiable, Equatable, Sendable {
+        let id: Int
+        let title: String
+        let content: String
+        let placements: [String]
+        let isActive: Bool
+        let contentHash: String
+        let createdAt: Int?
+        let updatedAt: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, title, content, placements
+            case isActive = "is_active"
+            case contentHash = "content_hash"
+            case createdAt = "created_at"
+            case updatedAt = "updated_at"
+        }
+    }
+
+    struct AppPopupsResponse: Decodable, Sendable {
+        let ok: Bool
+        let popups: [AdminPopupItem]
+        let serverNow: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok, popups
+            case serverNow = "server_now"
+        }
+    }
+
+    struct InAppNotificationItem: Decodable, Identifiable, Equatable, Sendable {
+        var id: String { "\(source)-\(itemId)" }
+        let itemId: Int
+        let source: String
+        let kind: String
+        let title: String
+        let body: String
+        let actorUsername: String?
+        let postId: Int?
+        let postTitle: String?
+        let commentId: Int?
+        var isRead: Bool
+        let createdAt: Int
+        let createdAtVn: String
+
+        private enum CodingKeys: String, CodingKey {
+            case source, kind, title, body
+            case itemId = "id"
+            case actorUsername = "actor_username"
+            case postId = "post_id"
+            case postTitle = "post_title"
+            case commentId = "comment_id"
+            case isRead = "is_read"
+            case createdAt = "created_at"
+            case createdAtVn = "created_at_vn"
+        }
+    }
+
+    struct NotificationsListResponse: Decodable, Sendable {
+        let ok: Bool
+        let notifications: [InAppNotificationItem]
+        let unreadCount: Int
+        let serverNow: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok, notifications
+            case unreadCount = "unread_count"
+            case serverNow = "server_now"
+        }
+    }
+
+    struct MarkNotificationsReadResponse: Decodable, Sendable {
+        let ok: Bool
+        let unreadCount: Int
+        let serverNow: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok
+            case unreadCount = "unread_count"
+            case serverNow = "server_now"
+        }
+    }
+
+    func fetchAdminPopups() async -> Result<AppPopupsResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent("api/v1/app-popups")
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 8
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+        request.setValue(build, forHTTPHeaderField: "X-App-Build")
+        if #available(iOS 14.5, *) {
+            request.assumesHTTP3Capable = false
+        }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return .failure(.invalidResponse)
+            }
+            return .success(try parseJSON(AppPopupsResponse.self, from: data))
+        } catch {
+            return .failure(Self.failure(from: error))
+        }
+    }
+
+    func fetchNotifications(
+        limit: Int = 40,
+        token: String,
+        hwid: String
+    ) async -> Result<NotificationsListResponse, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/notifications"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        components.queryItems = [URLQueryItem(name: "limit", value: String(max(1, min(limit, 100))))]
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        return await sendJSON(url: url, method: "GET", token: token, hwid: hwid)
+    }
+
+    func markNotificationsRead(
+        items: [(source: String, id: Int)] = [],
+        markAll: Bool = false,
+        token: String,
+        hwid: String
+    ) async -> Result<MarkNotificationsReadResponse, APIServiceError> {
+        struct Entry: Encodable {
+            let source: String
+            let id: Int
+        }
+        struct Body: Encodable {
+            let items: [Entry]
+            let markAll: Bool
+            private enum CodingKeys: String, CodingKey {
+                case items
+                case markAll = "mark_all"
+            }
+        }
+        let body = Body(items: items.map { Entry(source: $0.source, id: $0.id) }, markAll: markAll)
+        return await postJSON("api/v1/notifications/read", body: body, token: token, hwid: hwid)
+    }
+
+    // MARK: - On-Demand Custom Skin Override
+
+    struct HeroTargetSkinOption: Identifiable, Codable, Equatable, Hashable, Sendable {
+        let skinID: Int
+        let skinName: String
+        let isDefault: Bool
+        let iconURL: String?
+
+        var id: Int { skinID }
+
+        var resolvedIconURL: URL? {
+            APIService.resolveMediaURL(iconURL)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case skinID = "skin_id"
+            case skinName = "skin_name"
+            case isDefault = "is_default"
+            case iconURL = "icon_url"
+        }
+    }
+
+    struct CustomSkinPricing: Codable, Equatable, Sendable {
+        let modAllPriceVnd: Int
+        let customPickBasePriceVnd: Int
+        let customPickStepPriceVnd: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case modAllPriceVnd = "mod_all_price_vnd"
+            case customPickBasePriceVnd = "custom_pick_base_price_vnd"
+            case customPickStepPriceVnd = "custom_pick_step_price_vnd"
+        }
+
+        func totalPrice(mode: String, targetCount: Int) -> Int {
+            if mode == "all" {
+                return max(0, modAllPriceVnd)
+            }
+            return max(0, customPickBasePriceVnd) + max(0, targetCount) * max(0, customPickStepPriceVnd)
+        }
+    }
+
+    struct CustomSkinResourcesSummary: Codable, Equatable, Sendable {
+        let hasActive: Bool
+        let gameVersion: String?
+        var displayVersion: String? = nil
+
+        var effectiveVersion: String {
+            let d = (displayVersion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !d.isEmpty { return d }
+            return (gameVersion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case hasActive = "has_active"
+            case gameVersion = "game_version"
+            case displayVersion = "display_version"
+        }
+    }
+
+    struct CustomSkinCatalogItem: Identifiable, Codable, Equatable, Sendable {
+        let skinID: Int
+        let heroID: Int
+        let heroName: String
+        let skinName: String
+        let frameEffect: String
+        let skinIconURL: String?
+        let heroIconURL: String?
+        let requires3sTier: Bool
+        let isLockedByTier: Bool
+        let requiredTopupVnd: Int?
+        let modAllPriceVnd: Int
+        let customPickBasePriceVnd: Int
+        let customPickStepPriceVnd: Int
+        var purchaseCount: Int? = nil
+
+        var id: Int { skinID }
+
+        var isTierLocked: Bool {
+            isLockedByTier
+        }
+
+        var resolvedPurchaseCount: Int {
+            max(0, purchaseCount ?? 0)
+        }
+
+        var effectiveIconURL: String? {
+            if let s = skinIconURL?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                return s
+            }
+            if let h = heroIconURL?.trimmingCharacters(in: .whitespacesAndNewlines), !h.isEmpty {
+                return h
+            }
+            return nil
+        }
+
+        var resolvedIconURL: URL? {
+            APIService.resolveMediaURL(skinIconURL) ?? APIService.resolveMediaURL(heroIconURL)
+        }
+
+        var resolvedHeroIconURL: URL? {
+            APIService.resolveMediaURL(heroIconURL)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case skinID = "skin_id"
+            case heroID = "hero_id"
+            case heroName = "hero_name"
+            case skinName = "skin_name"
+            case frameEffect = "frame_effect"
+            case skinIconURL = "skin_icon_url"
+            case heroIconURL = "hero_icon_url"
+            case requires3sTier = "requires_3s_tier"
+            case isLockedByTier = "is_locked_by_tier"
+            case requiredTopupVnd = "required_topup_vnd"
+            case modAllPriceVnd = "mod_all_price_vnd"
+            case customPickBasePriceVnd = "custom_pick_base_price_vnd"
+            case customPickStepPriceVnd = "custom_pick_step_price_vnd"
+            case purchaseCount = "purchase_count"
+        }
+    }
+
+    struct CustomSkinsCatalogResponse: Decodable, Sendable {
+        let ok: Bool
+        let customSkins: [CustomSkinCatalogItem]
+        let heroTargetSkins: [String: [HeroTargetSkinOption]]
+        let pricing: CustomSkinPricing
+        let membershipTier: MembershipTierSummary?
+        let resources: CustomSkinResourcesSummary?
+        let storageDays: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok
+            case customSkins = "custom_skins"
+            case heroTargetSkins = "hero_target_skins"
+            case pricing
+            case membershipTier = "membership_tier"
+            case resources
+            case storageDays = "storage_days"
+        }
+    }
+
+    struct CustomSkinPurchaseItem: Identifiable, Codable, Equatable, Sendable {
+        let id: Int
+        let heroID: Int
+        let heroName: String
+        let sourceSkinID: Int
+        let sourceSkinName: String
+        let frameEffect: String?
+        let overrideMode: String
+        let targetSkinIDs: [Int]
+        let targetSummary: String
+        let resourceVersion: String
+        let pricePaidVnd: Int
+        let fileName: String
+        let fileSize: Int64
+        let sha256: String
+        let purchasedAt: Int
+        let expiresAt: Int
+
+        var isPurchasedActive: Bool {
+            Double(expiresAt) > Date().timeIntervalSince1970
+        }
+
+        var purchaseRemainingSeconds: TimeInterval? {
+            guard isPurchasedActive else { return nil }
+            return max(0, Double(expiresAt) - Date().timeIntervalSince1970)
+        }
+
+        var displayTitle: String {
+            let h = heroName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = sourceSkinName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !h.isEmpty && !s.isEmpty {
+                return "\(h) - \(s)"
+            }
+            return s.isEmpty ? (h.isEmpty ? "Custom Mod #\(sourceSkinID)" : h) : s
+        }
+
+        var isTotoPackage: Bool {
+            fileName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix(".toto")
+        }
+
+        var exportFileName: String {
+            let h = heroName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = sourceSkinName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let modeSuffix = overrideMode == "all" ? "ModAll" : "Pick\(max(1, targetSkinIDs.count))"
+            let title = (!h.isEmpty && !s.isEmpty) ? "\(h) - \(s) (\(modeSuffix))" : "\(displayTitle) (\(modeSuffix))"
+            let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:*?\"<>|"))
+            var stem = title.components(separatedBy: forbidden).joined(separator: "_")
+                .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            if stem.lowercased().hasSuffix(".zip") || stem.lowercased().hasSuffix(".toto") {
+                stem = String(stem.dropLast(stem.lowercased().hasSuffix(".toto") ? 5 : 4))
+            }
+            let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))
+            stem = stem.trimmingCharacters(in: trim)
+            while stem.utf8.count > 240 { stem.removeLast() }
+            stem = stem.trimmingCharacters(in: trim)
+            let ext = isTotoPackage ? "toto" : "zip"
+            return "\(stem.isEmpty ? "CustomMod" : stem).\(ext)"
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id
+            case heroID = "hero_id"
+            case heroName = "hero_name"
+            case sourceSkinID = "source_skin_id"
+            case sourceSkinName = "source_skin_name"
+            case frameEffect = "frame_effect"
+            case overrideMode = "override_mode"
+            case targetSkinIDs = "target_skin_ids"
+            case targetSummary = "target_summary"
+            case resourceVersion = "resource_version"
+            case pricePaidVnd = "price_paid_vnd"
+            case fileName = "file_name"
+            case fileSize = "file_size"
+            case sha256
+            case purchasedAt = "purchased_at"
+            case expiresAt = "expires_at"
+        }
+    }
+
+    struct CustomSkinOrderResponse: Decodable, Sendable {
+        let ok: Bool
+        let jobID: String?
+        let status: String
+        let alreadyOwned: Bool?
+        let purchase: CustomSkinPurchaseItem?
+        let user: UserProfile?
+        let pricePaidVnd: Int?
+        let estimatedPriceVnd: Int?
+        let message: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok
+            case jobID = "job_id"
+            case status
+            case alreadyOwned = "already_owned"
+            case purchase
+            case user
+            case pricePaidVnd = "price_paid_vnd"
+            case estimatedPriceVnd = "estimated_price_vnd"
+            case message
+        }
+    }
+
+    struct CustomSkinJobResponse: Decodable, Sendable {
+        let ok: Bool
+        let jobID: String?
+        let status: String
+        let error: String?
+        let alreadyOwned: Bool?
+        let purchase: CustomSkinPurchaseItem?
+        let user: UserProfile?
+        let pricePaidVnd: Int?
+        let message: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok
+            case jobID = "job_id"
+            case status
+            case error
+            case alreadyOwned = "already_owned"
+            case purchase
+            case user
+            case pricePaidVnd = "price_paid_vnd"
+            case message
+        }
+    }
+
+    struct CustomSkinPurchasesResponse: Decodable, Sendable {
+        let ok: Bool
+        let purchases: [CustomSkinPurchaseItem]
+        let storageDays: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case ok, purchases
+            case storageDays = "storage_days"
+        }
+    }
+
+    func fetchCustomSkinsCatalog(
+        token: String,
+        hwid: String
+    ) async -> Result<CustomSkinsCatalogResponse, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/custom-skins"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        return await sendJSON(url: url, method: "GET", token: token, hwid: cleanHWID)
+    }
+
+    func submitCustomSkinOrder(
+        heroID: Int,
+        sourceSkinID: Int,
+        overrideMode: String,
+        targetSkinIDs: [Int],
+        token: String,
+        hwid: String
+    ) async -> Result<CustomSkinOrderResponse, APIServiceError> {
+        struct OrderBody: Encodable {
+            let heroID: Int
+            let sourceSkinID: Int
+            let overrideMode: String
+            let targetSkinIDs: [Int]
+            let udid: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case heroID = "hero_id"
+                case sourceSkinID = "source_skin_id"
+                case overrideMode = "override_mode"
+                case targetSkinIDs = "target_skin_ids"
+                case udid
+            }
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = OrderBody(
+            heroID: heroID,
+            sourceSkinID: sourceSkinID,
+            overrideMode: overrideMode,
+            targetSkinIDs: targetSkinIDs,
+            udid: cleanHWID.isEmpty ? nil : cleanHWID
+        )
+        guard let bodyData = try? JSONEncoder().encode(body) else {
+            return .failure(.invalidConfiguration)
+        }
+        let url = baseURL.appendingPathComponent("api/v1/custom-skins/order")
+        let res: Result<CustomSkinOrderResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "POST",
+            token: token,
+            hwid: cleanHWID,
+            bodyData: bodyData,
+            timeout: 35
+        )
+        if case .success(let resp) = res, let user = resp.user {
+            notifyUserProfileUpdated(user)
+        }
+        return res
+    }
+
+    func fetchCustomSkinJob(
+        jobID: String,
+        token: String,
+        hwid: String
+    ) async -> Result<CustomSkinJobResponse, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/custom-skins/jobs"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        var items = [URLQueryItem(name: "job_id", value: jobID)]
+        if !cleanHWID.isEmpty {
+            items.append(URLQueryItem(name: "udid", value: cleanHWID))
+        }
+        components.queryItems = items
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        let res: Result<CustomSkinJobResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "GET",
+            token: token,
+            hwid: cleanHWID
+        )
+        if case .success(let resp) = res, let user = resp.user {
+            notifyUserProfileUpdated(user)
+        }
+        return res
+    }
+
+    func fetchCustomSkinPurchases(
+        token: String,
+        hwid: String
+    ) async -> Result<[CustomSkinPurchaseItem], APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/custom-skins/purchases"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        let res: Result<CustomSkinPurchasesResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "GET",
+            token: token,
+            hwid: cleanHWID
+        )
+        return res.map(\.purchases)
+    }
+
+    struct DeletePurchaseResponse: Decodable, Sendable {
+        let ok: Bool
+        let message: String?
+    }
+
+    func deleteCustomSkinPurchase(
+        purchaseID: Int,
+        token: String,
+        hwid: String
+    ) async -> Result<String, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/custom-skins/purchases/\(purchaseID)"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        let res: Result<DeletePurchaseResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "DELETE",
+            token: token,
+            hwid: cleanHWID
+        )
+        return res.map { $0.message ?? "" }
+    }
+
+    func deletePurchasedMod(
+        modID: Int,
+        token: String,
+        hwid: String
+    ) async -> Result<String, APIServiceError> {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/mods/purchases/\(modID)"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanHWID.isEmpty {
+            components.queryItems = [URLQueryItem(name: "udid", value: cleanHWID)]
+        }
+        guard let url = components.url else { return .failure(.invalidConfiguration) }
+        let res: Result<DeletePurchaseResponse, APIServiceError> = await sendJSON(
+            url: url,
+            method: "DELETE",
+            token: token,
+            hwid: cleanHWID
+        )
+        return res.map { $0.message ?? "" }
     }
 }

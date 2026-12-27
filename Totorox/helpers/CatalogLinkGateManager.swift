@@ -109,6 +109,12 @@ enum CatalogScreenPalette: Equatable, Sendable {
             : Color(red: 1.000, green: 1.000, blue: 1.000).opacity(0.94)
     }
 
+    func opaqueCardFill(isDark: Bool) -> Color {
+        isDark
+            ? Color(red: 0.106, green: 0.122, blue: 0.162)
+            : Color.white
+    }
+
     func glassCardBorder(isDark: Bool) -> Color {
         accent(isDark: isDark).opacity(isDark ? 0.38 : 0.28)
     }
@@ -134,14 +140,17 @@ enum CatalogScreenPalette: Equatable, Sendable {
 
 struct CatalogAmbientBackground: View {
     let palette: CatalogScreenPalette
+    var showSparks: Bool = true
 
     @ObservedObject private var themeManager = ThemeManager.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var activity = EffectActivity()
+    private var reduceMotion: Bool { activity.reduceMotion }
 
     var body: some View {
         let isDark = (themeManager.mode == .dark)
+        let frameInterval = showSparks ? (1.0 / 30.0) : (1.0 / 12.0)
 
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: frameInterval, paused: !activity.shouldAnimate)) { context in
             let t = reduceMotion ? 0.0 : context.date.timeIntervalSinceReferenceDate
 
             ZStack {
@@ -149,9 +158,12 @@ struct CatalogAmbientBackground: View {
 
                 Canvas { ctx, size in
                     drawAuroraOrbs(in: &ctx, size: size, time: t, isDark: isDark)
-                    drawFloatingSparks(in: &ctx, size: size, time: t, isDark: isDark)
+                    if showSparks {
+                        drawFloatingSparks(in: &ctx, size: size, time: t, isDark: isDark)
+                    }
                 }
             }
+            .drawingGroup(opaque: true)
         }
         .ignoresSafeArea(.all)
         .allowsHitTesting(false)
@@ -162,21 +174,24 @@ struct CatalogAmbientBackground: View {
         let primary = palette.accent(isDark: isDark)
         let secondary = palette.emberGlowColor
 
-        LinearGradient(
-            colors: isDark
-                ? [
-                    Color(red: 0.055, green: 0.065, blue: 0.095),
-                    primary.opacity(0.18),
-                    Color(red: 0.048, green: 0.058, blue: 0.086)
-                ]
-                : [
-                    primary.opacity(0.15),
-                    secondary.opacity(0.10),
-                    Color(red: 0.976, green: 0.982, blue: 0.994)
-                ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        ZStack {
+            TotoroxTheme.pageBackground
+            LinearGradient(
+                colors: isDark
+                    ? [
+                        Color(red: 0.055, green: 0.065, blue: 0.095),
+                        primary.opacity(0.18),
+                        Color(red: 0.048, green: 0.058, blue: 0.086)
+                    ]
+                    : [
+                        primary.opacity(0.15),
+                        secondary.opacity(0.10),
+                        Color(red: 0.976, green: 0.982, blue: 0.994)
+                    ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
     }
 
     private func drawAuroraOrbs(
@@ -339,9 +354,10 @@ extension View {
     }
 }
 
-/// Thẻ tiêu đề ngang gọn gàng (chiều cao cố định 78pt), viền sáng mảnh và quầng sáng dịu.
+/// Thẻ tiêu đề ngang gọn gàng (chiều cao cố định 66pt), viền sáng mảnh và quầng sáng dịu.
 struct VibrantHeroHeaderCard<TrailingContent: View>: View {
     let title: String
+    var subtitle: String? = nil
     let iconName: String
     let palette: CatalogScreenPalette
     @ViewBuilder let trailingContent: () -> TrailingContent
@@ -399,6 +415,8 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
                         endPoint: .bottom
                     )
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
             }
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .allowsHitTesting(false)
@@ -419,12 +437,22 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
                         .shadow(color: Color.black.opacity(0.25), radius: 2, x: 0, y: 1)
                 }
 
-                Text(title)
-                    .font(.system(size: 16.5, weight: .heavy))
-                    .foregroundStyle(Color.white)
-                    .shadow(color: Color.black.opacity(0.28), radius: 3, x: 0, y: 1)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16.5, weight: .heavy))
+                        .foregroundStyle(Color.white)
+                        .shadow(color: Color.black.opacity(0.28), radius: 3, x: 0, y: 1)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.86))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                }
 
                 Spacer(minLength: 6)
 
@@ -453,28 +481,7 @@ struct VibrantHeroHeaderCard<TrailingContent: View>: View {
             x: 0,
             y: 5
         )
-        .onAppear {
-            guard !reduceMotion else {
-                isBreathing = false
-                return
-            }
-            isBreathing = false
-            withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) {
-                isBreathing = true
-            }
-        }
-        .onChange(of: reduceMotion) { disabled in
-            if disabled {
-                withAnimation(.default) {
-                    isBreathing = false
-                }
-            } else {
-                isBreathing = false
-                withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) {
-                    isBreathing = true
-                }
-            }
-        }
+        .repeatingEffect($isBreathing, from: false, to: true, animation: .easeInOut(duration: 3.2))
     }
 }
 
@@ -486,6 +493,10 @@ struct ModStoreSectionConfig: Equatable, Sendable {
     let isAOVSkinCatalog: Bool
     let palette: CatalogScreenPalette
     let targetBundleID: String
+
+    var featureKey: String {
+        isAOVSkinCatalog ? "aov_skin" : serverCategoryQuery
+    }
 
     static let aovModSkin = ModStoreSectionConfig(
         titleKey: "catalog.aov.hero.mod_skin",

@@ -112,15 +112,34 @@
 "logs.empty_message" = "Key actions and system errors (if any) will appear concisely here.";
 "logs.count_fmt" = "%lld recent events";
 
-/* --- Onboarding --- */
+/* --- Launch Splash & Onboarding --- */
+"splash.tagline" = "Game Mod & Resource Companion";
+"onboarding.skip" = "Skip";
 "onboarding.language_title" = "Choose Your Language";
 "onboarding.language_subtitle" = "Choose your language for Totorox.";
+"onboarding.features_title" = "Awaken the Sovereign";
+"onboarding.features_subtitle" = "One decree shapes the realm. Every hero answers your call.";
+"onboarding.feature_catalog_title" = "Vault of Ten Thousand Forms";
+"onboarding.feature_catalog_desc" = "Ascend any skin — manifest in a single tap.";
+"onboarding.feature_merge_title" = "Arcane Fusion & Renewal";
+"onboarding.feature_merge_desc" = "Unite multiple mods, enduring through every update.";
+"onboarding.feature_files_title" = "Absolute File Dominion";
+"onboarding.feature_files_desc" = "Command .toto, .3105, and .zip at will.";
 "onboarding.versions_title" = "Supported iOS";
 "onboarding.versions_subtitle" = "Verified compatible versions.";
 "onboarding.full" = "Full";
 "onboarding.versions_footer" = "Requires a valid certificate for stable operation.";
+"onboarding.device_card_title" = "This Device";
+"onboarding.device_supported_badge" = "Supported";
+"onboarding.device_supported_desc" = "Your device is fully compatible with Totorox features.";
+"onboarding.device_unsupported_badge" = "Not Supported";
+"onboarding.device_unsupported_desc" = "%@ is outside the verified range (16.0 – 27.3 RC). Game container access will not work on this version.";
+"onboarding.device_missing_app_group" = "This signed build is missing an App Group in its certificate/profile, so game container read/write access may be restricted.";
+"onboarding.device_ios16_trollstore" = "On iOS 16, install via TrollStore to retain full MHA-C2 entitlements.";
+"onboarding.version_current_badge" = "Current";
 "onboarding.continue" = "Continue";
 "onboarding.get_started" = "Get Started";
+"onboarding.continue_limited" = "Continue with Limited Access";
 
 /* --- Exploit status --- */
 "status.not_attempted" = "Not attempted";
@@ -181,7 +200,14 @@
 "account.insufficient_balance_msg_fmt" = "To purchase %@ (%@), your wallet needs %@ more (current balance: %@).\nYou can top up via Web Store (VietQR PayOS, minimum 20,000đ).";
 "account.topup_web_button" = "Top Up on Web";
 "account.plan_purchase_success_title" = "Plan Activated";
+"account.real_wallet_balance_label" = "Top-Up Balance";
+"account.promo_balance_label" = "Bonus Balance (Skins Only)";
+"account.promo_balance_inline_fmt" = "🎁 Bonus (skins only): %@";
+"account.wallet_breakdown_fmt" = "Top-up: %@ • Bonus (skin): %@";
+"feature.unlock.promo_only_note_fmt" = "You have %@ in bonus credit (for Skins only, cannot unlock features).";
 "account.plan_purchase_success_fmt" = "Added +%lld days for %@ (paid %@ from wallet).";
+"account.plan_bonus_short_fmt" = "+ Bonus %@ wallet gift";
+"account.plan_bonus_line_fmt" = "🎁 Bonus +%@ credited to your wallet.";
 "account.plan_purchase_failed_title" = "Purchase Failed";
 "account.no_plan" = "No plan";
 "account.plan_expired" = "Expired";
@@ -487,6 +513,7 @@
 "folders.search_in_folder" = "Search in this folder...";
 "folders.empty_or_unreadable" = "Folder is empty";
 "folders.permission_denied" = "Cannot read this folder (permission denied). Pull to refresh to try again.";
+"folders.import_file" = "Import file";
 "folders.new_folder.title" = "New Folder";
 "folders.new_folder.placeholder" = "Folder name";
 "folders.new_folder.create_btn" = "Create";
@@ -591,7 +618,7 @@
 "modstore.header.subtitle" = "Download verified skin, button, and broadcast mod packs directly inside Totorox and send them straight to Overwrite or Merge.";
 "modstore.badge.total_mods" = "%lld mods";
 "modstore.badge.cached_count" = "%lld saved";
-"modstore.search.placeholder" = "Search hero, skin name, #ID...";
+"modstore.search.placeholder" = "Search hero or skin name...";
 "modstore.search.clear" = "Clear search";
 "modstore.hero.no_mods" = "No mods yet";
 "modstore.filter.all" = "All";
@@ -619,6 +646,10 @@
 "modstore.cancelled" = "Mod download cancelled.";
 "modstore.action.download_overwrite" = "Download & Overwrite Now";
 "modstore.action.cached_overwrite" = "Overwrite Now (Saved)";
+"modstore.action.download_save" = "Download & Save / Share";
+"modstore.action.cached_save" = "Save / Share (Saved)";
+"modstore.action.download_n_files" = "Download %lld Mods";
+"modstore.action.merge_and_download" = "Merge & Download %lld Mods";
 "modstore.action.download_short" = "Download";
 "modstore.download_complete" = "Download complete";
 "modstore.download_failed" = "Download failed";
@@ -633,7 +664,7 @@
 "modstore.action.cached_merge" = "Send %lld Saved Mods to Merge";
 "modstore.error.invalid_zip" = "Downloaded file is not a valid .zip archive.";
 "modstore.error.invalid_toto" = "Downloaded file is not a valid .toto package.";
-"modstore.error.toto_merge_unsupported" = "Signed .toto packages only support direct Overwrite and cannot be merged like .zip mods.";
+"modstore.error.toto_merge_unsupported" = "Cannot mix .toto and .zip files in the same merge. Please select files of the same format.";
 "modstore.error.checksum_mismatch" = "Downloaded file failed SHA-256 verification. Please retry.";
 
 /* --- Files Document Picker & Live Overwrite Progress --- */
@@ -689,6 +720,9 @@
 "catalog.status.free" = "Free";
 "catalog.status.purchased" = "Unlocked";
 "catalog.status.maintenance" = "Maintenance";
+"catalog.status.needs_key" = "Key Needed";
+"catalog.status.batch_closed" = "Batch Ended";
+"catalog.status.batch_upcoming" = "Upcoming";
 "catalog.updated_at" = "Updated: %@";
 "catalog.ready_hint" = "Ready to use";
 "catalog.maintenance.title" = "Feature Under Maintenance";
@@ -745,6 +779,11 @@
 "community.tab.forum" = "Forum";
 "forum.detail_title" = "Post";
 "forum.empty" = "No posts yet. Be the first to post!";
+"forum.search" = "Search posts or authors";
+"forum.no_matches" = "No matching posts.";
+"forum.like" = "Like";
+"forum.share" = "Share post";
+"forum.send" = "Send comment";
 "forum.comments" = "Comments";
 "forum.comments_empty" = "No comments yet. Be the first!";
 "forum.comment_placeholder" = "Write a comment...";
@@ -774,14 +813,34 @@
 
 /* --- Paid Feature Unlocks & Wallet --- */
 "account.wallet_balance_label" = "Wallet Balance";
-"feature.unlock.price_label" = "One-time Unlock Price";
+"feature.unlock.price_label" = "Unlock Price";
 "feature.unlock.free" = "Free";
 "feature.unlock.cta_fmt" = "Unlock Now (%@)";
+"feature.unlock.cta_rebuy_fmt" = "Buy More Uses (%@)";
 "feature.unlock.activate_free" = "Activate for Free";
 "feature.unlock.insufficient_fmt" = "Insufficient wallet balance (need %@ more). Top up your wallet or contact Admin.";
 "feature.unlock.refresh_balance" = "Refresh Balance";
 "feature.unlock.open_store" = "Top Up (Store)";
 "feature.unlock.disabled_notice" = "This feature is currently disabled for maintenance.";
+"feature.unlock.step1_title" = "Step 1: Key Activation Required";
+"feature.unlock.step1_desc" = "Your account needs an active Key before unlocking or purchasing this feature.";
+"feature.unlock.step1_cta" = "Activate Key Now";
+"feature.unlock.batch_badge" = "Batch Sale";
+"feature.unlock.batch_starts_fmt" = "Opens at: %@";
+"feature.unlock.batch_expires_fmt" = "Expires at: %@";
+"feature.unlock.batch_countdown_fmt" = "Time left: %@";
+"feature.unlock.batch_note" = "Access expires when the batch ends. You will need to buy again in the next batch.";
+"feature.unlock.batch_closed_no_batch" = "This feature uses batch sales and no batch is currently open.";
+"feature.unlock.batch_closed_upcoming" = "This batch opens soon. Please come back when the countdown ends.";
+"feature.unlock.batch_closed_ended" = "The previous batch has ended. Please wait for the next batch.";
+"feature.unlock.batch_closed_inactive" = "The current batch is temporarily paused.";
+"feature.unlock.quota_limit_fmt" = "Limit per purchase: %d creations (errors do not deduct uses)";
+"feature.unlock.quota_exhausted_fmt" = "You have used all %d/%d creations for this purchase.";
+"feature.unlock.quota_free_exhausted_fmt" = "You have used all %d/%d free creations in this batch.";
+"feature.unlock.refresh_status" = "Refresh Status";
+"feature.status.remaining_uses_fmt" = "%d/%d uses left";
+"feature.status.unlimited_uses" = "Unlimited uses";
+"feature.status.expires_at_fmt" = "Expires: %@";
 
 /* --- .toto v1 Packages --- */
 "toto.error.bad_magic" = "This file is not a valid .toto package.";
@@ -847,6 +906,8 @@
 "modstore.cart.empty" = "Your cart is empty. Tap the cart icon on any mod skin to add it.";
 "modstore.cart.total_label" = "Total";
 "modstore.cart.checkout_fmt" = "Buy %lld Mods (%@)";
+"modstore.cart.section_catalog" = "Store Mods";
+"modstore.cart.section_custom" = "Custom Skins";
 "modstore.purchased_badge" = "Owned";
 "modstore.tier.basic" = "Basic";
 "modstore.tier.price_fmt" = "Tier price: %@/skin";
@@ -862,6 +923,7 @@
 "modstore.purchased.expires_hours" = "%lldh left";
 "modstore.purchased.expires_soon" = "Expiring soon (< 1h)";
 "modstore.purchased.merge_selected_fmt" = "Download & Merge %lld";
+"modstore.purchased.share_selected_fmt" = "Download / Save %lld";
 "modstore.action.buy_short" = "Buy";
 "modstore.purchase.confirm_title" = "Confirm Mod Purchase";
 "modstore.purchase.confirm_action" = "Confirm Buy";
@@ -869,11 +931,11 @@
 "modstore.purchase.total_summary_fmt" = "Items: %lld • Total: %@";
 "modstore.purchase.insufficient_fmt" = "Insufficient wallet balance (%@ short). Top up or contact Admin.";
 
-/* --- Telegram Recovery & 24h Wallet Protection --- */
+/* --- Telegram Recovery & 1h Wallet Protection --- */
 "auth.session_evicted_title" = "Session Security Alert";
 "auth.forgot_password_button" = "Forgot password? (Telegram Bot)";
 "auth.forgot_password_unavailable" = "Telegram Bot URL is not available right now. Please try again later.";
-"account.wallet_lock_title" = "24h Wallet Protection Lock Active";
+"account.wallet_lock_title" = "1h Wallet Protection Lock Active";
 "account.wallet_lock_desc_fmt" = "After a password reset, wallet spending, gift codes, UDID changes, and Telegram link changes are locked until %@.";
 "account.telegram_button" = "Password Recovery Telegram";
 "account.telegram_linked" = "Linked";
@@ -889,3 +951,81 @@
 "telegram.create_link_button" = "Create Telegram Link";
 "telegram.confirm_unlink_button" = "Confirm Unlink";
 "telegram.unlinked_success" = "Telegram has been unlinked from your account.";
+
+/* --- Admin-Controlled Popups & In-App Notifications --- */
+"popup.badge_label" = "Notice";
+"popup.button.ok" = "OK";
+"popup.button.hide_1h" = "Hide for 1 hour";
+"notifications.title" = "Notifications";
+"notifications.mark_all" = "Mark all read";
+"notifications.empty" = "No notifications yet.";
+"notifications.login_required" = "Sign in to view system announcements and forum activity.";
+"notifications.filter.all" = "All";
+"notifications.filter.system" = "System";
+"notifications.filter.forum" = "Forum";
+"notifications.badge.system" = "System";
+
+/* --- On-Demand Custom Skin Override & EVO Frame --- */
+"modstore.tier.evo_badge" = "3S / EVO Tier";
+"modstore.custom.badge" = "Custom";
+"modstore.custom.mode_all" = "Override All";
+"modstore.custom.mode_pick" = "Custom Pick";
+"modstore.custom.sheet_title" = "Skin Override Options";
+"modstore.custom.mode_all_desc" = "Override this skin across all other skins for %@.";
+"modstore.custom.mode_pick_desc" = "Pick destination skins to override";
+"modstore.custom.entry_fee_label" = "Entry Fee";
+"modstore.custom.step_fee_fmt" = "+%@/skin picked";
+"modstore.custom.selected_count_fmt" = "%lld destination skins selected";
+"modstore.custom.default_slot_tag" = "Default";
+"modstore.custom.total_label" = "Total Price";
+"modstore.custom.already_owned_note" = "This exact setup is active in your 3-day History — open at 0đ.";
+"modstore.custom.open_from_history" = "Open in History (0đ)";
+"modstore.custom.confirm_build_fmt" = "Build Mod (%@)";
+"modstore.custom.confirm_build_free" = "Build Mod (Free)";
+"modstore.custom.build_now_fmt" = "Create & Get (%@)";
+"modstore.custom.build_now_free" = "Create & Get (Free)";
+"modstore.custom.add_to_cart" = "Add to Cart";
+"modstore.custom.in_cart_badge" = "In Cart";
+"modstore.custom.all_targets_short" = "All skins";
+"modstore.custom.building_cart_item_fmt" = "Building %lld/%lld: %@...";
+"modstore.custom.pick_hint_short" = "Custom Pick";
+"modstore.custom.building_status" = "Creating mod package...";
+"modstore.custom.no_charge_note" = "You are only charged when the mod package is created successfully.";
+"modstore.custom.pick_empty_error" = "Please select at least 1 destination skin.";
+"modstore.custom.section_kho" = "Precision Admin Skins";
+"modstore.custom.section_auto" = "Custom Skins";
+"modstore.custom.from_fmt" = "From: %@";
+"modstore.custom.timeout_error" = "Server build timed out. If it finished, please check your History tab.";
+"modstore.custom.free_price" = "Free";
+
+/* --- Anti-Leak Protection, Mod Detail & Preview Video --- */
+"modstore.badge.protected" = "Protected";
+"modstore.badge.video" = "Video";
+"modstore.purchased.permanent" = "Saved to account (no expiry)";
+"modstore.detail.title" = "Mod Details";
+"modstore.detail.watch_video" = "Watch Preview Video";
+"modstore.detail.description_title" = "Description";
+"modstore.detail.protected_notice" = "This mod is leak-protected: supports Buy, Download, Overwrite, and Merge inside the app; external export and format conversion are disabled.";
+"modstore.detail.storage_days_fmt" = "Saved to account for %lld days";
+"modstore.detail.storage_permanent" = "Saved to account until next update";
+"modstore.detail.buy_now_fmt" = "Buy Now (%@)";
+"modstore.detail.in_cart" = "In Cart";
+"modstore.detail.add_to_cart" = "Add to Cart";
+"modstore.detail.overwrite_now" = "Overwrite into Game";
+"modstore.detail.send_merge" = "Send to Merge";
+"modstore.detail.save_share" = "Save / Share File";
+"modstore.detail.no_video_hint" = "Tap to view details";
+"modstore.detail.has_video_hint" = "Preview video available • Tap for details";
+"modstore.action.detail_short" = "Details";
+"modstore.action.quick_select_short" = "Select";
+"modstore.action.selected_short" = "Selected";
+"modstore.action.quick_select_a11y" = "Quick select";
+"modstore.action.merge_tiny" = "Merge";
+"modstore.merge_queue.pill" = "Merge";
+"modstore.merge_queue.banner_fmt" = "%lld mod(s) queued for merge";
+"modstore.merge_queue.open" = "Open Merge";
+"modstore.detail.send_merge_with_count_fmt" = "Add to Merge (%lld queued)";
+"merge.badge.protected" = "Protected";
+"merge.result.protected_notice" = "Merged output includes a leak-protected mod — direct in-app Overwrite only; external sharing and conversion are disabled.";
+"overwrite.patch.protected_badge" = "Protected";
+"converter.error.protected_no_convert" = "This file is leak-protected and cannot be converted or extracted.";
