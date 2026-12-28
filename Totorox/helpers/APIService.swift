@@ -5439,7 +5439,6 @@ extension APIService {
                 fileURLs: [fileURL],
                 fileFieldName: "file"
             )
-            defer { try? FileManager.default.removeItem(at: multipart.fileURL) }
 
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
@@ -5449,7 +5448,7 @@ extension APIService {
             applyAuthHeaders(to: &request, token: token, hwid: cleanHWID)
             signRequest(&request)
 
-            let (data, response) = try await session.upload(for: request, fromFile: multipart.fileURL)
+            let (data, response) = try await upload(request, body: multipart)
             guard let http = response as? HTTPURLResponse else {
                 return .failure(.invalidResponse)
             }
