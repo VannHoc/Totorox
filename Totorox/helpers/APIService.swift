@@ -5458,7 +5458,7 @@ extension APIService {
                 return .success(decoded)
             }
             let detail = Self.parseErrorDetail(from: data) ?? "Không thể mở file để phân tích skin."
-            return .failure(.serverRejected(statusCode: http.statusCode, message: detail))
+            return .failure(.serverRejected(status: http.statusCode, message: detail))
         } catch let err as APIServiceError {
             return .failure(err)
         } catch {
@@ -5526,7 +5526,7 @@ extension APIService {
             }
             guard (200...299).contains(http.statusCode) else {
                 let detail = Self.parseErrorDetail(from: data) ?? "Không thể xuất file đa sắc."
-                return .failure(.serverRejected(statusCode: http.statusCode, message: detail))
+                return .failure(.serverRejected(status: http.statusCode, message: detail))
             }
 
             let rawHeaderName = http.value(forHTTPHeaderField: "X-Totorox-Filename")?

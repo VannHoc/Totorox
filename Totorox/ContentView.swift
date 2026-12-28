@@ -182,7 +182,7 @@ struct ContentView: View {
                     AppPopupManager.shared.trigger(placement: "merge_plan")
                 case .aovModSkin:
                     AppPopupManager.shared.trigger(placement: "mod_store")
-                case .root, .game, .subFeature:
+                case .root, .game, .subFeature, .allInOneBundle, .aovChromaSkin:
                     break
                 }
             case .folders:
@@ -198,7 +198,7 @@ struct ContentView: View {
                 AppPopupManager.shared.trigger(placement: "merge_plan")
             case .aovModSkin:
                 AppPopupManager.shared.trigger(placement: "mod_store")
-            case .root, .game, .subFeature:
+            case .root, .game, .subFeature, .allInOneBundle, .aovChromaSkin:
                 break
             }
         }
