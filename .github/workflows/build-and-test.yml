@@ -17,7 +17,7 @@ concurrency:
 jobs:
   test-and-build:
     name: Run Unit Tests & Build Unsigned IPA
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4

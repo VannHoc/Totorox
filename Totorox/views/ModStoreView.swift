@@ -5662,6 +5662,7 @@ private struct CustomSkinCatalogRow: View {
     }
 
     var body: some View {
+        let showStackedBuyAndDownload = !item.isTierLocked && purchasedAllOrder != nil && onDownloadPurchased != nil
         HStack(alignment: .center, spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -5774,27 +5775,75 @@ private struct CustomSkinCatalogRow: View {
 
                     Spacer(minLength: 4)
 
-                    Button {
-                        if !item.isTierLocked, let order = purchasedAllOrder, let onDownloadPurchased {
-                            onDownloadPurchased(order)
-                        } else {
+                    if !showStackedBuyAndDownload {
+                        Button {
                             onBuy()
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: item.isTierLocked ? "lock.fill" : "bag.fill")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                Text(language.text(item.isTierLocked ? "modstore.tier.locked_action" : "modstore.action.buy_short"))
+                                    .font(.system(size: 11, weight: .bold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .frame(height: 32)
+                            .background(palette.primaryButtonGradient)
+                            .clipShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+                            .frame(minHeight: 38)
+                            .contentShape(Rectangle())
                         }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .buttonStyle(TotoroxPressScaleStyle())
+                        .disabled(isDisabled)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if showStackedBuyAndDownload, let order = purchasedAllOrder, let onDownloadPurchased {
+                VStack(spacing: 5) {
+                    Button {
+                        onBuy()
                     } label: {
-                        let showDirectDownload = !item.isTierLocked && purchasedAllOrder != nil
-                        HStack(spacing: 3.5) {
-                            Image(systemName: item.isTierLocked ? "lock.fill" : (showDirectDownload ? "arrow.down.to.line" : "bag.fill"))
+                        HStack(spacing: 3) {
+                            Image(systemName: "bag.fill")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(language.text("modstore.action.buy_short"))
                                 .font(.system(size: 10.5, weight: .bold))
-                            Text(language.text(item.isTierLocked ? "modstore.tier.locked_action" : (showDirectDownload ? "modstore.action.download_short" : "modstore.action.buy_short")))
-                                .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(accentColor)
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 64, minHeight: 27, maxHeight: 27)
+                        .background(accentColor.opacity(isDark ? 0.22 : 0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                .strokeBorder(accentColor.opacity(0.42), lineWidth: 0.9)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .buttonStyle(TotoroxPressScaleStyle())
+                    .disabled(isDisabled)
+
+                    Button {
+                        onDownloadPurchased(order)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.down.to.line")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(language.text("modstore.action.download_short"))
+                                .font(.system(size: 10.5, weight: .bold))
                                 .lineLimit(1)
                         }
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .frame(height: 32)
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 64, minHeight: 27, maxHeight: 27)
                         .background(palette.primaryButtonGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
-                        .frame(minHeight: 38)
+                        .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -5802,7 +5851,6 @@ private struct CustomSkinCatalogRow: View {
                     .disabled(isDisabled)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(14)
         .modifier(
@@ -6300,6 +6348,15 @@ private struct CustomSkinOverrideSheet: View {
                     if let def = selectableTargets.first(where: \.isDefault) ?? selectableTargets.first {
                         selectedTargetIDs = [def.skinID]
                     }
+                }
+                let hasActiveAll = existingPurchases.contains {
+                    $0.isPurchasedActive
+                        && $0.heroID == skin.heroID
+                        && $0.sourceSkinID == skin.skinID
+                        && $0.overrideMode == "all"
+                }
+                if hasActiveAll {
+                    selectedMode = "pick"
                 }
             }
             .onDisappear {
