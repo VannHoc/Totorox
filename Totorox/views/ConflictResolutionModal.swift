@@ -289,6 +289,20 @@ struct OverwriteOutcomeView: View {
                     .font(.system(size: 14))
                     .foregroundStyle(TotoroxTheme.textSecondary)
                     .multilineTextAlignment(.center)
+
+                if !result.skippedUnchanged.isEmpty {
+                    HStack(spacing: 5) {
+                        Image(systemName: "bolt.horizontal.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(language.text("overwrite.outcome.skipped_unchanged", Int64(result.skippedUnchanged.count)))
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(TotoroxTheme.mintAccent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(TotoroxTheme.mintAccent.opacity(0.12))
+                    .clipShape(Capsule())
+                }
             }
 
             if !result.failed.isEmpty {

@@ -923,6 +923,33 @@ enum ContainerStore {
         return store.displayNameByBundleID[bundleID] ?? store.bundleNameByBundleID[bundleID]
     }
 
+    /// Đường dẫn `.app` từ csstore để đọc `Info.plist` / icon khi metadata container không có tên.
+    static func launchServicesBundlePath(for bundleID: String) -> String? {
+        guard !bundleID.isEmpty else { return nil }
+        return ContainerMetadataCache.shared.cachedLSStore?.bundlePathByBundleID[bundleID]
+    }
+
+    /// Đọc `CFBundleDisplayName` / `CFBundleName` trực tiếp từ một đường dẫn `.app` nếu truy cập được.
+    static func readBundleDisplayName(at bundlePath: String?, bundleID: String) -> String? {
+        guard let rawPath = bundlePath?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawPath.isEmpty else { return nil }
+        let infoPath = (rawPath as NSString).appendingPathComponent("Info.plist")
+        guard let data = readDataDirectly(atPath: infoPath, maxBytes: 2 * 1_024 * 1_024),
+              !data.isEmpty,
+              let meta = ApplicationBundleMetadataReader.metadata(
+                  from: data,
+                  localizedInfo: Bundle(path: rawPath)?.localizedInfoDictionary
+              ) else {
+            return nil
+        }
+        let resolved = meta.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !resolved.isEmpty,
+              resolved.caseInsensitiveCompare(bundleID) != .orderedSame else {
+            return nil
+        }
+        return resolved
+    }
+
     /// Group id của App Group container từ csstore.
     static func launchServicesGroupID(forContainerPath path: String) -> String? {
         let canonical = ContainerDiscoveryMerger.canonicalPath(path)

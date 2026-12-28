@@ -400,25 +400,36 @@ struct ForumBoardView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         return VStack(alignment: .leading, spacing: 0) {
-            // VÙNG 1: THÔNG TIN NGƯỜI ĐĂNG (Nền theo hiệu ứng khung + cụm Avatar/Danh hiệu thống nhất)
-            HStack(alignment: .center, spacing: 10) {
-                AvatarWithTitleClusterView(
+            // VÙNG 1: THÔNG TIN NGƯỜI ĐĂNG (Avatar cố định trục trái, Danh hiệu gọn ngay dưới tên)
+            HStack(alignment: .center, spacing: 11) {
+                TitleAvatarFrameView(
                     username: post.username,
                     frame: post.frame,
-                    avatarSize: 38,
+                    size: 40,
                     avatarUrl: post.avatarUrl,
                     animate: true
                 )
+                .frame(width: 44, height: 44)
 
-                Text(post.username)
-                    .font(.system(size: 14.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .lineLimit(1)
-                    .allowsTightening(true)
-                    .minimumScaleFactor(0.75)
-                    .offset(y: post.frame != nil ? -7 : 0)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(post.username)
+                        .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .lineLimit(1)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.78)
 
-                Spacer(minLength: 6)
+                    if let frame = post.frame {
+                        TitleBadgePillView(
+                            frame: frame,
+                            compact: true,
+                            animate: true,
+                            sizeScale: 0.76,
+                            maxWidth: 168
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(post.createdAtVn)
@@ -549,6 +560,7 @@ struct ForumBoardView: View {
 
 struct ForumPostDetailView: View {
     let summary: ForumPostSummary
+    var initialCommentId: Int? = nil
     var onChanged: (ForumPostDetail) -> Void
     var onDeleted: (Int) -> Void
 
@@ -559,6 +571,8 @@ struct ForumPostDetailView: View {
     @State private var post: ForumPostDetail? = nil
     @State private var isLoading: Bool = true
     @State private var errorText: String? = nil
+    @State private var highlightedCommentId: Int? = nil
+    @State private var didScrollToInitialComment: Bool = false
 
     @State private var likeBusy: Bool = false
     @State private var commentDraft: String = ""
@@ -766,26 +780,39 @@ struct ForumPostDetailView: View {
     }
 
     private func content(_ post: ForumPostDetail) -> some View {
+        ScrollViewReader { scrollProxy in
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                // Thẻ tác giả đóng khung riêng biệt
-                HStack(spacing: 10) {
-                    AvatarWithTitleClusterView(
+            VStack(alignment: .leading, spacing: 12) {
+                // Thẻ tác giả đóng khung riêng biệt (Avatar cố định trái, danh hiệu gọn dưới tên)
+                HStack(alignment: .center, spacing: 11) {
+                    TitleAvatarFrameView(
                         username: post.username,
                         frame: post.frame,
-                        avatarSize: 42,
+                        size: 42,
                         avatarUrl: post.avatarUrl,
                         animate: true
                     )
-                    Text(post.username)
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                        .lineLimit(1)
-                        .allowsTightening(true)
-                        .minimumScaleFactor(0.75)
-                        .offset(y: post.frame != nil ? -7 : 0)
+                    .frame(width: 46, height: 46)
 
-                    Spacer(minLength: 6)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(post.username)
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                            .lineLimit(1)
+                            .allowsTightening(true)
+                            .minimumScaleFactor(0.78)
+
+                        if let frame = post.frame {
+                            TitleBadgePillView(
+                                frame: frame,
+                                compact: true,
+                                animate: true,
+                                sizeScale: 0.78,
+                                maxWidth: 174
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     VStack(alignment: .trailing, spacing: 4) {
                         Text(post.createdAtVn)
@@ -875,13 +902,15 @@ struct ForumPostDetailView: View {
                     Text(language.text("forum.comments_empty"))
                         .font(.system(size: 13))
                         .foregroundStyle(TotoroxTheme.textSecondary)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 6)
                 } else {
-                    VStack(spacing: 10) {
+                    LazyVStack(spacing: 6) {
                         ForEach(post.comments) { comment in
                             commentRow(comment, isReply: false)
+                                .id("comment-\(comment.id)")
                             ForEach(comment.replies ?? []) { reply in
                                 commentRow(reply, isReply: true)
+                                    .id("comment-\(reply.id)")
                             }
                         }
                     }
@@ -893,7 +922,7 @@ struct ForumPostDetailView: View {
                         .foregroundStyle(likeHeartColor)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 14)
             .padding(.top, 8)
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -903,6 +932,35 @@ struct ForumPostDetailView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .onAppear {
+            scrollToTargetCommentIfNeeded(proxy: scrollProxy, post: post)
+        }
+        .onChange(of: post.comments.count) { _ in
+            scrollToTargetCommentIfNeeded(proxy: scrollProxy, post: post)
+        }
+        }
+    }
+
+    private func scrollToTargetCommentIfNeeded(proxy: ScrollViewProxy, post: ForumPostDetail) {
+        guard let targetId = initialCommentId, targetId > 0, !didScrollToInitialComment else { return }
+        let exists = post.comments.contains(where: { c in
+            c.id == targetId || (c.replies ?? []).contains(where: { $0.id == targetId })
+        })
+        guard exists else { return }
+        didScrollToInitialComment = true
+        highlightedCommentId = targetId
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            withAnimation(.easeInOut(duration: 0.35)) {
+                proxy.scrollTo("comment-\(targetId)", anchor: .center)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+            if highlightedCommentId == targetId {
+                withAnimation(.easeOut(duration: 0.35)) {
+                    highlightedCommentId = nil
+                }
+            }
+        }
     }
 
     private func postActions(_ post: ForumPostDetail) -> some View {
@@ -961,27 +1019,43 @@ struct ForumPostDetailView: View {
 
     private func commentRow(_ comment: ForumComment, isReply: Bool) -> some View {
         let isReplyingToThis = replyTarget?.id == comment.id
-        return HStack(alignment: .top, spacing: 10) {
-            AvatarWithTitleClusterView(
+        let isHighlighted = highlightedCommentId == comment.id
+        let avatarSz: CGFloat = isReply ? 26 : 30
+        let avatarSlot: CGFloat = isReply ? 28 : 32
+
+        return HStack(alignment: .top, spacing: 8) {
+            if isReply {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(TotoroxTheme.mintAccent.opacity(0.32))
+                    .frame(width: 2)
+                    .padding(.vertical, 2)
+            }
+
+            TitleAvatarFrameView(
                 username: comment.username,
                 frame: comment.frame,
-                avatarSize: isReply ? 30 : 34,
+                size: avatarSz,
                 avatarUrl: comment.avatarUrl,
                 animate: true
             )
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
+            .frame(width: avatarSlot, height: avatarSlot)
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .center, spacing: 6) {
                     Text(comment.username)
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
                         .foregroundStyle(TotoroxTheme.textPrimary)
                         .lineLimit(1)
                         .allowsTightening(true)
-                        .minimumScaleFactor(0.75)
+                        .minimumScaleFactor(0.8)
+
                     Spacer(minLength: 4)
+
                     Text(comment.createdAtVn)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.85))
                         .fixedSize(horizontal: true, vertical: false)
+
                     Menu {
                         Button(language.text("forum.reply")) {
                             replyTarget = comment
@@ -1002,61 +1076,68 @@ struct ForumPostDetailView: View {
                         }
                     } label: {
                         Image(systemName: "ellipsis")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(TotoroxTheme.textSecondary)
-                            .frame(width: 34, height: 28)
+                            .frame(width: 26, height: 22)
                             .contentShape(Rectangle())
                     }
+                }
+
+                if let frame = comment.frame {
+                    TitleBadgePillView(
+                        frame: frame,
+                        compact: true,
+                        animate: true,
+                        sizeScale: 0.62,
+                        maxWidth: 136
+                    )
                 }
 
                 Text(comment.content)
                     .font(.system(size: 13.5))
                     .foregroundStyle(TotoroxTheme.textPrimary)
-                    .lineSpacing(2.5)
+                    .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 1)
 
                 Button {
                     TotoroxHaptics.lightTap()
                     replyTarget = comment
                     isCommentFocused = true
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: "arrowshape.turn.up.left.fill")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                         Text(language.text("forum.reply"))
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 11.5, weight: .semibold))
                     }
                     .foregroundStyle(isReplyingToThis ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(
-                        isReplyingToThis
-                            ? TotoroxTheme.mintAccent.opacity(isDark ? 0.22 : 0.14)
-                            : TotoroxTheme.searchBackground
-                    )
-                    .clipShape(Capsule())
-                    .contentShape(Capsule())
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(TotoroxPressScaleStyle())
-                .padding(.top, 2)
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.vertical, 7)
         .background(
-            isReplyingToThis
-                ? TotoroxTheme.mintAccent.opacity(isDark ? 0.14 : 0.08)
-                : TotoroxTheme.cardBackground.opacity(0.65)
+            isHighlighted
+                ? TotoroxTheme.mintAccent.opacity(isDark ? 0.24 : 0.16)
+                : (isReplyingToThis
+                    ? TotoroxTheme.mintAccent.opacity(isDark ? 0.14 : 0.08)
+                    : TotoroxTheme.cardBackground.opacity(0.68))
         )
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(
-                    isReplyingToThis ? TotoroxTheme.mintAccent.opacity(0.45) : TotoroxTheme.cardBorderColor.opacity(0.6),
-                    lineWidth: isReplyingToThis ? 1.0 : 0.6
+                    isHighlighted
+                        ? TotoroxTheme.mintAccent
+                        : (isReplyingToThis ? TotoroxTheme.mintAccent.opacity(0.45) : TotoroxTheme.cardBorderColor.opacity(0.5)),
+                    lineWidth: isHighlighted ? 1.4 : (isReplyingToThis ? 1.0 : 0.5)
                 )
         )
-        .padding(.leading, isReply ? 26 : 0)
+        .padding(.leading, isReply ? 16 : 0)
     }
 
     private var commentComposer: some View {

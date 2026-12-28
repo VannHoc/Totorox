@@ -24,11 +24,11 @@ public enum TotoUTTypes {
     }
 
     public static var modMergePickerTypes: [UTType] {
-        [UTType.zip, UTType.archive, totoPackage]
+        [UTType.zip, UTType.archive, totoPackage, UTType.data, UTType.content]
     }
 
     public static var oldModPickerTypes: [UTType] {
-        [UTType.zip, UTType.archive, patch3105Package, totoPackage, UTType.data, UTType.content]
+        [UTType.zip, UTType.archive, totoPackage, UTType.data, UTType.content]
     }
 }
 
@@ -396,7 +396,7 @@ public enum TotoInstallWorkDir {
 }
 
 /// Serializes access to `TotoInstallWorkDir` so startup recovery and an immediate user install never race.
-private actor TotoWorkDirCoordinator {
+actor TotoWorkDirCoordinator {
     static let shared = TotoWorkDirCoordinator()
     private var inFlight = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -452,6 +452,15 @@ final class TotoInstallCoordinator: ObservableObject {
                 } catch {
                     let codeDesc = (error as? TotoError)?.code ?? "error"
                     log("toto: startup recover failed code=\(codeDesc)")
+                }
+                let reports = await OverwriteBackupManager.shared.recoverInterruptedTransactions()
+                if reports.contains(where: { $0.outcome == "rolled_back" }) {
+                    await MainActor.run {
+                        self.startupRollbackNotice = AppLanguage.current.text("toto.recover.rolled_back_notice")
+                    }
+                }
+                for report in reports where report.outcome == "failed" {
+                    log("overwrite-backup: recovery pending for \(report.sessionID)")
                 }
             }
         }
@@ -583,9 +592,9 @@ final class TotoInstallCoordinator: ObservableObject {
                 reader: reader,
                 destRoot: destRoot,
                 workDir: workDir,
-                onCommittedBackup: shouldCaptureRollback ? { record in
+                onPostCommitAdoptBackup: shouldCaptureRollback ? { record in
                     guard let root = backupsRoot else { return }
-                    capturedBackupSession = OverwriteBackupManager.createSessionFromTotoBackup(
+                    capturedBackupSession = OverwriteBackupManager.adoptTotoBackupAfterCommit(
                         backupsRoot: root,
                         record: record,
                         patchName: effectivePatchName,

@@ -159,20 +159,26 @@ enum LaunchServicesStoreParser {
         return out.isEmpty ? nil : out
     }
 
-    /// Tên Apple tối thiểu để nhận diện offset của field tên trong auto-layout.
-    private static let builtinNames: [String: String] = [
-        "com.apple.mobilesafari": "Safari",
-        "com.apple.Preferences": "Settings",
-        "com.apple.camera": "Camera",
-        "com.apple.mobilenotes": "Notes",
-        "com.apple.MobileSMS": "Messages",
-        "com.apple.mobilemail": "Mail",
-        "com.apple.weather": "Weather",
-        "com.apple.calculator": "Calculator",
-        "com.apple.Photos": "Photos",
-        "com.apple.AppStore": "App Store",
-        "com.apple.Music": "Music",
-        "com.apple.Clock": "Clock"
+    /// Tên Apple đa ngôn ngữ (EN/VI/ZH/JA) để nhận diện offset của field tên trong auto-layout
+    /// ngay cả khi thiết bị đang đặt Tiếng Việt hoặc ngôn ngữ khác Tiếng Anh.
+    private static let builtinNames: [String: Set<String>] = [
+        "com.apple.mobilesafari": ["Safari"],
+        "com.apple.Preferences": ["Settings", "Cài đặt", "设置", "設定"],
+        "com.apple.camera": ["Camera", "Máy ảnh", "相机", "相機", "カメラ"],
+        "com.apple.mobilenotes": ["Notes", "Ghi chú", "备忘录", "備忘錄", "メモ"],
+        "com.apple.MobileSMS": ["Messages", "Tin nhắn", "信息", "訊息", "メッセージ"],
+        "com.apple.mobilemail": ["Mail", "Thư", "邮件", "郵件", "メール"],
+        "com.apple.weather": ["Weather", "Thời tiết", "天气", "天氣", "天気"],
+        "com.apple.calculator": ["Calculator", "Máy tính", "计算器", "計算機", "計算機"],
+        "com.apple.Photos": ["Photos", "Ảnh", "照片", "写真"],
+        "com.apple.AppStore": ["App Store"],
+        "com.apple.Music": ["Music", "Nhạc", "音乐", "音樂", "ミュージック"],
+        "com.apple.Clock": ["Clock", "Đồng hồ", "时钟", "時鐘", "時計"],
+        "com.apple.facetime": ["FaceTime"],
+        "com.apple.Maps": ["Maps", "Bản đồ", "地图", "地圖", "マップ"],
+        "com.apple.Passbook": ["Wallet", "Ví", "钱包", "錢包", "ウォレット"],
+        "com.apple.Health": ["Health", "Sức khỏe", "健康", "ヘルスケア"],
+        "com.apple.podcasts": ["Podcasts", "Podcast", "播客"]
     ]
 
     // MARK: - Entry point
@@ -275,13 +281,15 @@ enum LaunchServicesStoreParser {
         }
 
         // Chạy autoLayout khi layout biết trước map thiếu đáng kể path (VD iOS 26.5.x
-        // có thêm record phụ hoặc đổi một phần cấu trúc dù extension đã chiếm >50%).
+        // có thêm record phụ hoặc đổi một phần cấu trúc dù extension đã chiếm >50%),
+        // hoặc khi layout cứng map được container nhưng sai offset field tên (display quá ít).
         let missingPaths = storePathCount - bestContainers.count
-        let knownFails = storePathCount >= 20 && (bestContainers.count * 2 < storePathCount || missingPaths >= 10)
+        let namesSeverelyMissing = bestContainers.count >= 20 && bestDisplay.count * 4 < bestContainers.count
+        let knownFails = storePathCount >= 20 && (bestContainers.count * 2 < storePathCount || missingPaths >= 10 || namesSeverelyMissing)
         var finalContainers = bestContainers
         var finalDisplay = bestDisplay
         let finalBundleName = bestBundleName
-        let finalBundlePaths = bestBundlePaths
+        var finalBundlePaths = bestBundlePaths
         var finalLayout = bestLayout
         if bestContainers.isEmpty || knownFails {
             if let auto = autoLayout(data, b, n, heap, refs) {
@@ -296,7 +304,21 @@ enum LaunchServicesStoreParser {
                         mergedDisplay[k] = v
                     }
                     finalDisplay = mergedDisplay
+                    var mergedBundlePaths = auto.bundlePaths
+                    for (k, v) in bestBundlePaths where mergedBundlePaths[k] == nil {
+                        mergedBundlePaths[k] = v
+                    }
+                    finalBundlePaths = mergedBundlePaths
                     finalLayout = auto.layout
+                } else if namesSeverelyMissing && auto.display.count > bestDisplay.count {
+                    var mergedDisplay = auto.display
+                    for (k, v) in bestDisplay where mergedDisplay[k] == nil {
+                        mergedDisplay[k] = v
+                    }
+                    finalDisplay = mergedDisplay
+                    for (k, v) in auto.bundlePaths where finalBundlePaths[k] == nil {
+                        finalBundlePaths[k] = v
+                    }
                 }
             } else if bestContainers.isEmpty {
                 return nil
@@ -312,7 +334,7 @@ enum LaunchServicesStoreParser {
             pathByBundleID[bid] = path
         }
 
-        let groupIDs = groupIDsFromStore(data)
+        let groupIDs = groupIDsFromStore(data, b)
         logOnce("launchservices: layout=\(finalLayout) paths=\(storePathCount) mapped=\(finalContainers.count) " +
                 "names=\(finalDisplay.count) groups=\(groupIDs.count)")
 
@@ -565,6 +587,7 @@ enum LaunchServicesStoreParser {
     private struct AutoResult {
         let containers: [String: String]
         let display: [String: String]
+        let bundlePaths: [String: String]
         let layout: String
         let conflictedPaths: Set<String>
     }
@@ -759,6 +782,8 @@ enum LaunchServicesStoreParser {
         guard containers.count * 2 >= pathCount else { return nil }
 
         var display: [String: String] = [:]
+        var autoBundlePaths: [String: String] = [:]
+        let appPaths = decoded.appPathStrings
         for result in results {
             var bestName: UInt32?
             var bestMatches = 0
@@ -772,19 +797,53 @@ enum LaunchServicesStoreParser {
                           let nref = u32(b, body + Int(nameOffset)) else { continue }
                     guard bref & 3 == 0, nref != 0, nref & 3 == 0 else { continue }
                     let bid = strings[NSNumber(value: bref >> 2)] ?? ""
-                    if let known = builtinNames[bid], strings[NSNumber(value: nref >> 2)] == known { matches += 1 }
+                    if let knownSet = builtinNames[bid],
+                       let candidate = safeName(strings[NSNumber(value: nref >> 2)]),
+                       knownSet.contains(candidate) {
+                        matches += 1
+                    }
                 }
                 if matches > bestMatches { bestMatches = matches; bestName = nameOffset }
             }
-            guard bestMatches >= 3, let chosenName = bestName else { continue }
-            for body in collected[result.index] {
-                guard let bref = u32(b, body + Int(result.bundleOffset)),
-                      let nref = u32(b, body + Int(chosenName)) else { continue }
-                guard bref & 3 == 0, nref != 0, nref & 3 == 0 else { continue }
-                guard let bid = strings[NSNumber(value: bref >> 2)],
-                      let name = safeName(strings[NSNumber(value: nref >> 2)]),
-                      looksLikeBundleID(bid), display[bid] == nil else { continue }
-                display[bid] = name
+            if bestMatches >= 2, let chosenName = bestName {
+                for body in collected[result.index] {
+                    guard let bref = u32(b, body + Int(result.bundleOffset)),
+                          let nref = u32(b, body + Int(chosenName)) else { continue }
+                    guard bref & 3 == 0, nref != 0, nref & 3 == 0 else { continue }
+                    guard let bid = strings[NSNumber(value: bref >> 2)],
+                          let name = safeName(strings[NSNumber(value: nref >> 2)]),
+                          looksLikeBundleID(bid), display[bid] == nil else { continue }
+                    display[bid] = name
+                }
+            }
+
+            // Đồng thời tìm offset chứa đường dẫn `.app` để fallback đọc Info.plist khi cần.
+            var bestAppPathOff: UInt32?
+            var bestAppPathHits = 0
+            var pathOff: UInt32 = 0
+            while pathOff + 4 <= result.size {
+                defer { pathOff += 4 }
+                if pathOff == result.bundleOffset || pathOff == result.containerOffset { continue }
+                var hits = 0
+                for body in collected[result.index] {
+                    guard let pref = u32(b, body + Int(pathOff)),
+                          pref != 0, pref & 3 == 0,
+                          appPaths[NSNumber(value: pref >> 2)] is String else { continue }
+                    hits += 1
+                }
+                if hits > bestAppPathHits { bestAppPathHits = hits; bestAppPathOff = pathOff }
+            }
+            if bestAppPathHits >= 3, let chosenPathOff = bestAppPathOff {
+                for body in collected[result.index] {
+                    guard let bref = u32(b, body + Int(result.bundleOffset)),
+                          let pref = u32(b, body + Int(chosenPathOff)),
+                          bref & 3 == 0, pref != 0, pref & 3 == 0,
+                          let bid = strings[NSNumber(value: bref >> 2)],
+                          looksLikeBundleID(bid),
+                          autoBundlePaths[bid] == nil,
+                          let appPath = appPaths[NSNumber(value: pref >> 2)] as? String else { continue }
+                    autoBundlePaths[bid] = cleanPath(appPath)
+                }
             }
         }
 
@@ -806,7 +865,7 @@ enum LaunchServicesStoreParser {
         listed = listed.filter { $0.value != "__UNLABELED__" }
 
         let parts = results.map { "0x\(String($0.size, radix: 16))@0x\(String($0.containerOffset, radix: 16))" }
-        return AutoResult(containers: listed, display: display, layout: "auto[\(parts.joined(separator: ","))]", conflictedPaths: allConflicted)
+        return AutoResult(containers: listed, display: display, bundlePaths: autoBundlePaths, layout: "auto[\(parts.joined(separator: ","))]", conflictedPaths: allConflicted)
     }
 
     private static func autoCollect(_ b: [UInt8], _ n: Int, _ heap: Int,
@@ -845,7 +904,7 @@ enum LaunchServicesStoreParser {
 
     // MARK: - App Group IDs từ plist nhúng
 
-    private static func groupIDsFromStore(_ data: Data) -> [String: String] {
+    private static func groupIDsFromStore(_ data: Data, _ bytes: [UInt8]) -> [String: String] {
         let needle = Data("/mobile/Containers/Shared/AppGroup/".utf8)
         let magic = Data("bplist00".utf8)
         var parsedOffsets: Set<Int> = []
@@ -867,7 +926,7 @@ enum LaunchServicesStoreParser {
             parsedOffsets.insert(start)
             var minimum = (hit - start) + needle.count
             for _ in 0..<8 {
-                guard let length = bplistLength(data, start, minimum) else { break }
+                guard let length = bplistLength(data, bytes, start, minimum) else { break }
                 guard start + length <= data.count else { break }
                 let slice = data.subdata(in: start..<(start + length))
                 if let plist = try? PropertyListSerialization.propertyList(from: slice, options: [], format: nil) {
@@ -883,24 +942,23 @@ enum LaunchServicesStoreParser {
         return result
     }
 
-    private static func bplistLength(_ data: Data, _ start: Int, _ minimum: Int) -> Int? {
+    private static func bplistLength(_ data: Data, _ bytes: [UInt8], _ start: Int, _ minimum: Int) -> Int? {
         let upperBound = min(65_536, data.count - start)
         var length = Swift.max(minimum, 40)
         while length <= upperBound {
             let trailer = start + length - 32
             if trailer < start { return nil }
-            if data[trailer] != 0 || data[trailer + 1] != 0 || data[trailer + 2] != 0 ||
-               data[trailer + 3] != 0 || data[trailer + 4] != 0 {
+            if bytes[trailer] != 0 || bytes[trailer + 1] != 0 || bytes[trailer + 2] != 0 ||
+               bytes[trailer + 3] != 0 || bytes[trailer + 4] != 0 {
                 length += 1
                 continue
             }
-            let offsetSize = Int(data[trailer + 6])
-            let refSize = Int(data[trailer + 7])
+            let offsetSize = Int(bytes[trailer + 6])
+            let refSize = Int(bytes[trailer + 7])
             guard offsetSize >= 1, offsetSize <= 8, refSize >= 1, refSize <= 8 else {
                 length += 1
                 continue
             }
-            let bytes = [UInt8](data)
             guard let objects = be64(bytes, trailer + 8),
                   let top = be64(bytes, trailer + 16),
                   let table = be64(bytes, trailer + 24) else { return nil }

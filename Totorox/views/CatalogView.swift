@@ -21,6 +21,7 @@ enum CatalogGenre: String, CaseIterable, Identifiable, Sendable {
 
 enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
     case aov
+    case allInOne
     case pubg
     case freeFire
 
@@ -28,7 +29,7 @@ enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var genre: CatalogGenre {
         switch self {
-        case .aov: return .moba
+        case .aov, .allInOne: return .moba
         case .pubg, .freeFire: return .battleRoyale
         }
     }
@@ -36,6 +37,7 @@ enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
     var assetLogoName: String {
         switch self {
         case .aov: return "GameLogoAOV"
+        case .allInOne: return ""
         case .pubg: return "GameLogoPUBG"
         case .freeFire: return "GameLogoFreeFire"
         }
@@ -43,7 +45,7 @@ enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var bundleCandidates: [String] {
         switch self {
-        case .aov:
+        case .aov, .allInOne:
             return ["com.garena.game.kgvn", "com.garena.game.kgtw", "com.ngame.allstar.eu"]
         case .pubg:
             return ["com.vng.pubgmobile", "com.tencent.ig"]
@@ -55,6 +57,7 @@ enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
     var fallbackSymbol: String {
         switch self {
         case .aov: return "shield.lefthalf.filled"
+        case .allInOne: return "shippingbox.fill"
         case .pubg: return "scope"
         case .freeFire: return "flame.fill"
         }
@@ -63,6 +66,7 @@ enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
     var symbolTint: Color {
         switch self {
         case .aov: return TotoroxTheme.mintAccent
+        case .allInOne: return Color(red: 0.14, green: 0.72, blue: 0.62)
         case .pubg: return Color(red: 0.91, green: 0.62, blue: 0.18)
         case .freeFire: return Color(red: 0.94, green: 0.39, blue: 0.31)
         }
@@ -70,7 +74,7 @@ enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var hasDedicatedTools: Bool {
         switch self {
-        case .aov: return true
+        case .aov, .allInOne: return true
         case .pubg, .freeFire: return false
         }
     }
@@ -78,6 +82,7 @@ enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
     func title(for language: AppLanguage) -> String {
         switch self {
         case .aov: return language.text("catalog.game.aov")
+        case .allInOne: return language == .vietnamese ? "File Tổng Hợp" : "All-in-One Packs"
         case .pubg: return language.text("catalog.game.pubg")
         case .freeFire: return language.text("catalog.game.freefire")
         }
@@ -90,6 +95,7 @@ enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
         }
         switch cleaned {
         case "aov", "lienquan", "kgvn": return .aov
+        case "allinone", "file_tong_hop", "tonghop": return .allInOne
         case "pubg", "pubgm": return .pubg
         case "freefire", "ff": return .freeFire
         default: return nil
@@ -100,11 +106,11 @@ enum CatalogGameID: String, CaseIterable, Identifiable, Hashable, Sendable {
 enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable {
     // Liên Quân Mobile secondary pills
     case hokSkin
+    case chromaSkin
     case updateModSkin
     case camXa
     case modMap
     case fixLag
-    case menuCheat
 
     // PUBG / Free Fire upcoming pills
     case brModSkin
@@ -115,11 +121,11 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
     var iconName: String {
         switch self {
         case .hokSkin: return "crown.fill"
+        case .chromaSkin: return "sparkles"
         case .updateModSkin: return "arrow.triangle.2.circlepath.circle.fill"
         case .camXa: return "viewfinder"
         case .modMap: return "map.fill"
         case .fixLag, .brFixLag: return "bolt.shield.fill"
-        case .menuCheat: return "gamecontroller.fill"
         case .brModSkin: return "sparkles"
         }
     }
@@ -133,6 +139,8 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
         switch self {
         case .hokSkin:
             return Color(red: 0.56, green: 0.30, blue: 0.94)
+        case .chromaSkin:
+            return Color(red: 0.90, green: 0.30, blue: 0.58)
         case .updateModSkin:
             return Color(red: 0.16, green: 0.56, blue: 0.96)
         case .camXa:
@@ -141,8 +149,6 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
             return TotoroxTheme.mintAccent
         case .fixLag, .brFixLag:
             return Color(red: 0.32, green: 0.76, blue: 0.52)
-        case .menuCheat:
-            return Color(red: 0.88, green: 0.30, blue: 0.56)
         case .brModSkin:
             return Color(red: 0.94, green: 0.50, blue: 0.24)
         }
@@ -151,11 +157,11 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
     func title(for language: AppLanguage) -> String {
         switch self {
         case .hokSkin: return language.text("catalog.sub.hok_skin")
+        case .chromaSkin: return language == .vietnamese ? "Đa sắc" : "Chroma Skins"
         case .updateModSkin: return language.text("catalog.sub.update_mod")
         case .camXa: return language.text("catalog.sub.cam_xa")
         case .modMap: return language.text("catalog.sub.mod_map")
         case .fixLag, .brFixLag: return language.text("catalog.sub.fix_lag")
-        case .menuCheat: return language.text("catalog.sub.menu_cheat")
         case .brModSkin: return language.text("catalog.sub.br_mod_skin")
         }
     }
@@ -163,7 +169,9 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
     static func pills(for game: CatalogGameID) -> [CatalogSubFeatureID] {
         switch selfGame(game) {
         case .aov:
-            return [.hokSkin, .updateModSkin, .camXa, .modMap, .fixLag, .menuCheat]
+            return [.hokSkin, .chromaSkin, .updateModSkin, .camXa, .modMap, .fixLag]
+        case .allInOne:
+            return []
         case .pubg, .freeFire:
             return [.brModSkin, .brFixLag]
         }
@@ -174,11 +182,11 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
     func featureKey(for game: CatalogGameID) -> String {
         switch self {
         case .hokSkin: return "hok_skin"
+        case .chromaSkin: return "da_sac"
         case .updateModSkin: return "mod_updater"
         case .camXa: return "cam_xa"
         case .modMap: return "mod_map"
         case .fixLag: return "fix_lag"
-        case .menuCheat: return "menu_cheat"
         case .brModSkin: return game == .pubg ? "pubg_skin" : "ff_skin"
         case .brFixLag: return game == .pubg ? "pubg_fix_lag" : "ff_fix_lag"
         }
@@ -188,8 +196,10 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
 enum CatalogRoute: Equatable, Hashable, Sendable {
     case root
     case game(CatalogGameID)
+    case allInOneBundle
     case aovModSkin
     case aovMerge
+    case aovChromaSkin
     case aovUpdateModSkin
     case subFeature(game: CatalogGameID, feature: CatalogSubFeatureID)
 }
@@ -496,11 +506,17 @@ struct CatalogView: View {
             case .game(let game):
                 gameDetailContent(for: game)
                     .transition(.opacity)
+            case .allInOneBundle:
+                allInOneBundleContent
+                    .transition(.opacity)
             case .aovModSkin:
                 aovModSkinContent
                     .transition(.opacity)
             case .aovMerge:
                 aovMergeContent
+                    .transition(.opacity)
+            case .aovChromaSkin:
+                aovChromaSkinContent
                     .transition(.opacity)
             case .aovUpdateModSkin:
                 aovUpdateModSkinContent
@@ -623,9 +639,15 @@ struct CatalogView: View {
 
     private func gameRowButton(for game: CatalogGameID) -> some View {
         Button {
-            TotoroxHaptics.lightTap()
-            withAnimation(.easeInOut(duration: 0.2)) {
-                navCoordinator.catalogRoute = .game(game)
+            if game == .allInOne {
+                openFeatureOrMaintenance(featureKey: "file_tong_hop", title: game.title(for: language)) {
+                    navCoordinator.catalogRoute = .allInOneBundle
+                }
+            } else {
+                TotoroxHaptics.lightTap()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    navCoordinator.catalogRoute = .game(game)
+                }
             }
         } label: {
             HStack(spacing: 12) {
@@ -655,7 +677,20 @@ struct CatalogView: View {
 
     @ViewBuilder
     private func statusPill(for game: CatalogGameID) -> some View {
-        if game.hasDedicatedTools {
+        if game == .allInOne {
+            HStack(spacing: 4) {
+                Image(systemName: "shippingbox.fill")
+                    .font(.system(size: 10, weight: .bold))
+                Text(language == .vietnamese ? "Tổng hợp" : "Packs")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(game.symbolTint)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(game.symbolTint.opacity(0.14))
+            .clipShape(Capsule())
+        } else if game.hasDedicatedTools {
             HStack(spacing: 4) {
                 Image(systemName: "flame.fill")
                     .font(.system(size: 10, weight: .bold))
@@ -773,6 +808,8 @@ struct CatalogView: View {
                             openFeatureOrMaintenance(featureKey: fKey, title: subTitle) {
                                 if game == .aov && subItem == .updateModSkin {
                                     navCoordinator.catalogRoute = .aovUpdateModSkin
+                                } else if game == .aov && subItem == .chromaSkin {
+                                    navCoordinator.catalogRoute = .aovChromaSkin
                                 } else {
                                     navCoordinator.catalogRoute = .subFeature(game: game, feature: subItem)
                                 }
@@ -790,6 +827,7 @@ struct CatalogView: View {
         action: @escaping () -> Void
     ) -> some View {
         let isHighlighted = item.isSemiHighlighted
+        let isChroma = (item == .chromaSkin)
         let isDark = (themeManager.mode == .dark)
         let fKey = item.featureKey(for: game)
         let badge = featureStatusBadge(for: fKey)
@@ -797,6 +835,39 @@ struct CatalogView: View {
             if case .maintenance = badge { return true }
             return false
         }()
+
+        let rainbowColors: [Color] = [
+            Color(red: 0.00, green: 0.88, blue: 1.00), // Cyan băng
+            Color(red: 0.31, green: 0.42, blue: 1.00), // Xanh điện
+            Color(red: 0.62, green: 0.30, blue: 1.00), // Tím hoàng gia
+            Color(red: 1.00, green: 0.24, blue: 0.67), // Hồng neon
+            Color(red: 1.00, green: 0.70, blue: 0.28), // Vàng hổ phách
+            Color(red: 0.00, green: 0.88, blue: 1.00)  // Khép vòng holographic
+        ]
+        let rainbowTextColors: [Color] = isDark
+            ? [
+                Color(red: 0.45, green: 0.94, blue: 1.00),
+                Color(red: 0.72, green: 0.56, blue: 1.00),
+                Color(red: 1.00, green: 0.54, blue: 0.82)
+            ]
+            : [
+                Color(red: 0.04, green: 0.44, blue: 0.82),
+                Color(red: 0.44, green: 0.18, blue: 0.84),
+                Color(red: 0.82, green: 0.14, blue: 0.48)
+            ]
+        let chromaSoftFill = LinearGradient(
+            colors: isDark
+                ? [
+                    Color(red: 0.10, green: 0.12, blue: 0.20).opacity(0.96),
+                    Color(red: 0.15, green: 0.11, blue: 0.24).opacity(0.96)
+                ]
+                : [
+                    Color(red: 0.96, green: 0.97, blue: 1.00).opacity(0.98),
+                    Color(red: 0.97, green: 0.95, blue: 1.00).opacity(0.98)
+                ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
 
         let royalFill = LinearGradient(
             colors: isDark
@@ -813,85 +884,164 @@ struct CatalogView: View {
         )
 
         return Button(action: action) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(
-                            isMaintenance
-                                ? Color.orange.opacity(0.14)
-                                : item.accentColor.opacity(isHighlighted ? (isDark ? 0.28 : 0.18) : 0.14)
-                        )
-                        .frame(width: 38, height: 38)
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isChroma || reduceMotion)) { timeline in
+                let spinDeg = isChroma && !reduceMotion
+                    ? (timeline.date.timeIntervalSinceReferenceDate * 42.0).truncatingRemainder(dividingBy: 360.0)
+                    : 0.0
 
-                    Image(systemName: isMaintenance ? "wrench.and.screwdriver.fill" : item.iconName)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(isMaintenance ? Color.orange : item.accentColor)
-                }
+                HStack(spacing: 12) {
+                    ZStack {
+                        if isChroma && !isMaintenance {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: isDark
+                                            ? [Color(red: 0.12, green: 0.14, blue: 0.24), Color(red: 0.20, green: 0.12, blue: 0.30)]
+                                            : [Color(red: 0.11, green: 0.13, blue: 0.22), Color(red: 0.22, green: 0.13, blue: 0.32)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .frame(width: 38, height: 38)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .strokeBorder(
+                                            LinearGradient(
+                                                colors: Array(rainbowColors.dropLast()),
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            ),
+                                            lineWidth: 1.2
+                                        )
+                                )
+                                .shadow(color: Color(red: 0.45, green: 0.35, blue: 1.00).opacity(0.28), radius: 5, y: 1.5)
 
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(item.title(for: language))
-                        .font(.system(size: 15, weight: isHighlighted ? .bold : .semibold))
-                        .foregroundStyle(
-                            isHighlighted
-                                ? (isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68))
-                                : TotoroxTheme.textPrimary
-                        )
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.82)
-                        .fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: item.iconName)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(
+                                    LinearGradient(
+                                        colors: [
+                                            Color(red: 0.30, green: 0.94, blue: 1.00),
+                                            Color(red: 0.78, green: 0.56, blue: 1.00),
+                                            Color(red: 1.00, green: 0.46, blue: 0.80)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                        } else {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(
+                                    isMaintenance
+                                        ? Color.orange.opacity(0.14)
+                                        : item.accentColor.opacity(isHighlighted ? (isDark ? 0.28 : 0.18) : 0.14)
+                                )
+                                .frame(width: 38, height: 38)
 
-                    HStack(spacing: 3.5) {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 9.5, weight: .semibold))
-                        Text(featureUpdatedSubtitle(for: fKey))
-                            .font(.system(size: 11, weight: .medium))
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: isMaintenance ? "wrench.and.screwdriver.fill" : item.iconName)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(isMaintenance ? Color.orange : item.accentColor)
+                        }
                     }
-                    .foregroundStyle(TotoroxTheme.textSecondary)
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        if isChroma && !isMaintenance {
+                            Text(item.title(for: language))
+                                .font(.system(size: 15, weight: .heavy))
+                                .foregroundStyle(
+                                    LinearGradient(
+                                        colors: rainbowTextColors,
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.82)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text(item.title(for: language))
+                                .font(.system(size: 15, weight: isHighlighted ? .bold : .semibold))
+                                .foregroundStyle(
+                                    isHighlighted
+                                        ? (isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68))
+                                        : TotoroxTheme.textPrimary
+                                )
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.82)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text(featureUpdatedSubtitle(for: fKey))
+                                .font(.system(size: 11, weight: .medium))
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    secondaryStatusBadgeView(badge)
+                        .fixedSize()
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(
+                            isChroma
+                                ? Color(red: 0.86, green: 0.30, blue: 0.64).opacity(0.85)
+                                : (isHighlighted
+                                    ? item.accentColor.opacity(0.85)
+                                    : TotoroxTheme.textSecondary.opacity(0.45))
+                        )
+                        .fixedSize()
                 }
-
-                Spacer(minLength: 4)
-
-                secondaryStatusBadgeView(badge)
-                    .fixedSize()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(
-                        isHighlighted
-                            ? item.accentColor.opacity(0.85)
-                            : TotoroxTheme.textSecondary.opacity(0.45)
-                    )
-                    .fixedSize()
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 15)
-            .frame(maxWidth: .infinity)
-            .background {
-                if isHighlighted {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(royalFill)
-                } else {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(TotoroxTheme.activeCardBackground)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 15)
+                .frame(maxWidth: .infinity)
+                .background {
+                    if isChroma && !isMaintenance {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(chromaSoftFill)
+                    } else if isHighlighted {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(royalFill)
+                    } else {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(TotoroxTheme.activeCardBackground)
+                    }
                 }
+                .overlay {
+                    if isChroma && !isMaintenance {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(
+                                AngularGradient(
+                                    gradient: Gradient(colors: rainbowColors),
+                                    center: .center,
+                                    angle: .degrees(spinDeg)
+                                ),
+                                lineWidth: 1.5
+                            )
+                    } else {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(
+                                isHighlighted
+                                    ? item.accentColor.opacity(isDark ? 0.4 : 0.32)
+                                    : TotoroxTheme.cardBorderColor,
+                                lineWidth: isHighlighted ? 1 : 0.6
+                            )
+                    }
+                }
+                .shadow(
+                    color: isChroma
+                        ? Color(red: 0.72, green: 0.32, blue: 0.98).opacity(isDark ? 0.24 : 0.15)
+                        : (isHighlighted ? item.accentColor.opacity(0.14) : TotoroxTheme.shadowColor),
+                    radius: isChroma ? 7 : (isHighlighted ? 6 : 4),
+                    x: 0,
+                    y: 2
+                )
+                .opacity(isMaintenance ? 0.84 : 1.0)
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(
-                        isHighlighted
-                            ? item.accentColor.opacity(isDark ? 0.4 : 0.32)
-                            : TotoroxTheme.cardBorderColor,
-                        lineWidth: isHighlighted ? 1 : 0.6
-                    )
-            )
-            .shadow(
-                color: isHighlighted ? item.accentColor.opacity(0.14) : TotoroxTheme.shadowColor,
-                radius: isHighlighted ? 6 : 4,
-                x: 0,
-                y: 2
-            )
-            .opacity(isMaintenance ? 0.84 : 1.0)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
     }
@@ -1054,6 +1204,35 @@ struct CatalogView: View {
         }
     }
 
+    private var aovChromaSkinContent: some View {
+        VStack(spacing: 0) {
+            compactSubheader(
+                backTitle: CatalogGameID.aov.title(for: language),
+                trailingGame: .aov
+            ) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    navCoordinator.catalogRoute = .game(.aov)
+                }
+            }
+
+            if license.isFeatureUnlocked("da_sac") {
+                ChromaSkinView(isEmbedded: true)
+            } else {
+                verticalConstrainedScroll(topPadding: 10, bottomPadding: 32) {
+                    FeatureUnlockGateView(
+                        featureKey: "da_sac",
+                        fallbackTitle: CatalogSubFeatureID.chromaSkin.title(for: language),
+                        fallbackDescription: language == .vietnamese
+                            ? "Ném file .toto / .zip vào để đổi màu skin theo dải RGB tự do."
+                            : "Drop a .toto or .zip mod to customize skin colors with free RGB.",
+                        accentColor: CatalogSubFeatureID.chromaSkin.accentColor,
+                        isOnVibrantBackground: false
+                    )
+                }
+            }
+        }
+    }
+
     private var aovUpdateModSkinContent: some View {
         VStack(spacing: 0) {
             compactSubheader(
@@ -1069,6 +1248,35 @@ struct CatalogView: View {
         }
     }
 
+    private var allInOneBundleContent: some View {
+        VStack(spacing: 0) {
+            compactSubheader(
+                backTitle: language.text("tab.catalog"),
+                trailingGame: .allInOne
+            ) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    navCoordinator.catalogRoute = .root
+                }
+            }
+
+            if license.isFeatureUnlocked("file_tong_hop") {
+                ModStoreView(isEmbedded: true, config: .allInOneBundle)
+            } else {
+                verticalConstrainedScroll(topPadding: 10, bottomPadding: 32) {
+                    FeatureUnlockGateView(
+                        featureKey: "file_tong_hop",
+                        fallbackTitle: CatalogGameID.allInOne.title(for: language),
+                        fallbackDescription: language == .vietnamese
+                            ? "Kho gói mod tổng hợp sẵn nhiều tướng, cài nhanh 1 chạm."
+                            : "Curated multi-hero mod packs ready for 1-tap install.",
+                        accentColor: CatalogGameID.allInOne.symbolTint,
+                        isOnVibrantBackground: false
+                    )
+                }
+            }
+        }
+    }
+
     private func subFeatureDetailContent(
         game: CatalogGameID,
         feature: CatalogSubFeatureID
@@ -1079,10 +1287,10 @@ struct CatalogView: View {
             if game == .aov {
                 switch feature {
                 case .hokSkin: return .hokSkin
+                case .chromaSkin: return .chromaSkin
                 case .camXa: return .camXa
                 case .modMap: return .modMap
                 case .fixLag: return .fixLag
-                case .menuCheat: return .menuCheat
                 default: return .aovModSkin
                 }
             }

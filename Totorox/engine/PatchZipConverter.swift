@@ -604,6 +604,22 @@ public final class PatchZipConverter {
             throw PatchZipConverterError.ioFailure(AppLanguage.current.text("error.patch_converter.read_3105_failed", error.localizedDescription))
         }
 
+        // Hybrid: ưu tiên stream trực tiếp ra đĩa bằng writeProjectZip thay vì dựng toàn bộ ZIP trong RAM.
+        if !(patchData.count >= 4 && patchData.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04])) {
+            let project = try await decodeProject(patchData: patchData, password: password)
+            try Task.checkCancellation()
+            try writeProjectZip(project, to: destinationZipURL, password: cleanOutputPassword) { written, total, writtenBytes, totalBytes, _ in
+                let doneStr = ByteCountFormatter.string(fromByteCount: writtenBytes, countStyle: .file)
+                let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+                let ratio = totalBytes > 0
+                    ? min(max(Double(writtenBytes) / Double(totalBytes), 0), 1)
+                    : min(max(Double(written) / Double(max(1, total)), 0), 1)
+                progressHandler?("\(written)/\(total) · \(doneStr) / \(totalStr)", 0.25 + 0.74 * ratio)
+            }
+            progressHandler?(destinationZipURL.lastPathComponent, 1.0)
+            return
+        }
+
         let zipData = try await convertPatchDataToZipData(
             patchData,
             password: password,
@@ -613,6 +629,150 @@ public final class PatchZipConverter {
         progressHandler?(destinationZipURL.lastPathComponent, 0.88)
         try writeAtomically(zipData, to: destinationZipURL, description: AppLanguage.current.text("error.patch_converter.output_zip_label"))
         progressHandler?(destinationZipURL.lastPathComponent, 1.0)
+    }
+
+    /// Giải mã `.3105` và ghi thẳng các tệp tài nguyên vào `destinationDirectory`
+    /// (bỏ hoàn toàn bước tạo `converted.zip` trung gian và giải nén lần 2).
+    public func extractPatch3105ToDirectory(
+        inputURL: URL,
+        destinationDirectory: URL,
+        password: String? = nil,
+        progressHandler: (@Sendable (_ stage: String, _ fraction: Double) -> Void)? = nil
+    ) async throws -> Int {
+        try Task.checkCancellation()
+        progressHandler?(inputURL.lastPathComponent, 0.05)
+        guard fileManager.fileExists(atPath: inputURL.path) else {
+            throw PatchZipConverterError.ioFailure(AppLanguage.current.text("error.patch_converter.missing_source_3105"))
+        }
+        let patchFileSize = (try? inputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard !PatchPackageLimits.exceedsExpandedLimit(Int64(patchFileSize)) else {
+            throw PatchZipConverterError.sizeLimitExceeded
+        }
+        let hasScope = inputURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasScope { inputURL.stopAccessingSecurityScopedResource() }
+        }
+
+        try fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+
+        // Đường dẫn tối ưu cho gói `3105PATCH\0` binary plist: chỉ gửi header (< 10 KB) lên server lấy key,
+        // giải mã local bằng memory-map và ghi thẳng từng rule ra thư mục đích.
+        if let headerMeta = try? parseEnvelopeMetadata(at: inputURL),
+           let payloadRange = headerMeta.encryptedPayloadRange {
+            let envelope = headerMeta.envelope
+            let headerOnly: Data
+            let passwordForServer: String?
+            let localPreUnwrappedKey: Data?
+
+            if envelope.isPasswordProtected {
+                let unwrapped = try unwrapContentKeyLocally(envelope: envelope, password: password)
+                localPreUnwrappedKey = unwrapped
+                headerOnly = try unlockedEnvelopeHeader(envelope: envelope, contentKey: unwrapped)
+                passwordForServer = nil
+            } else {
+                localPreUnwrappedKey = nil
+                headerOnly = try envelopeMetadataOnlyData(envelope: envelope)
+                passwordForServer = password
+            }
+
+            try Task.checkCancellation()
+            progressHandler?("header.3105", -1.0)
+            let response = try await sendConvertHeader(
+                mode: "from_zip",
+                password: passwordForServer,
+                payload: headerOnly,
+                fileName: "header.3105"
+            )
+            try Task.checkCancellation()
+            progressHandler?(inputURL.lastPathComponent, -1.0)
+            let contentKey: Data
+            if let contentKeyB64 = response.contentKeyB64,
+               let serverKey = Data(base64Encoded: contentKeyB64) {
+                contentKey = serverKey
+            } else if let localKey = localPreUnwrappedKey {
+                contentKey = localKey
+            } else {
+                throw PatchZipConverterError.corruptedArchive(
+                    response.note ?? AppLanguage.current.text("error.patch_converter.missing_content_key")
+                )
+            }
+
+            let project: PatchProject = try autoreleasepool {
+                let mapped: Data
+                do {
+                    mapped = try Data(contentsOf: inputURL, options: .alwaysMapped)
+                } catch {
+                    throw PatchZipConverterError.ioFailure(AppLanguage.current.text("error.patch_converter.read_3105_failed", error.localizedDescription))
+                }
+                let startInt = Int(payloadRange.lowerBound)
+                let endInt = Int(payloadRange.upperBound)
+                guard startInt >= 0, endInt <= mapped.count, startInt <= endInt else {
+                    throw PatchZipConverterError.invalidProject(AppLanguage.current.text("error.patch_converter.missing_encrypted_payload"))
+                }
+                let payloadBytes = try openPayload(
+                    encryptedPayload: mapped[startInt..<endInt],
+                    contentKey: contentKey,
+                    packageID: envelope.packageID,
+                    packageIDRaw: envelope.packageIDRaw,
+                    schemaVersion: envelope.schemaVersion,
+                    passwordProtected: envelope.isPasswordProtected,
+                    password: password,
+                    kdfSalt: envelope.kdfSalt,
+                    kdfIterations: envelope.kdfIterations,
+                    wrappedContentKey: envelope.wrappedContentKey,
+                    publicContentKey: envelope.publicContentKey
+                )
+                return try decodePayloadProject(from: payloadBytes)
+            }
+
+            try Task.checkCancellation()
+            let count = try writeProjectRulesToDirectory(project, destinationDirectory: destinationDirectory) { written, total, writtenBytes, totalBytes, _ in
+                let doneStr = ByteCountFormatter.string(fromByteCount: writtenBytes, countStyle: .file)
+                let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+                let ratio = totalBytes > 0
+                    ? min(max(Double(writtenBytes) / Double(totalBytes), 0), 1)
+                    : min(max(Double(written) / Double(max(1, total)), 0), 1)
+                progressHandler?("\(written)/\(total) · \(doneStr) / \(totalStr)", 0.15 + 0.84 * ratio)
+            }
+            progressHandler?(inputURL.lastPathComponent, 1.0)
+            return count
+        }
+
+        // Nhánh dự phòng: file `.3105` dạng cũ hoặc đã là `.zip`
+        let patchData: Data
+        do {
+            patchData = try Data(contentsOf: inputURL, options: .alwaysMapped)
+        } catch {
+            throw PatchZipConverterError.ioFailure(AppLanguage.current.text("error.patch_converter.read_3105_failed", error.localizedDescription))
+        }
+        if patchData.count >= 4, patchData.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04]) {
+            let count = try extractZipArchiveToDirectory(
+                at: inputURL,
+                into: destinationDirectory,
+                password: password,
+                stripMetadataEntries: false,
+                shouldCancel: { Task.isCancelled },
+                progressHandler: { extracted, total, name in
+                    let frac = total > 0 ? Double(extracted) / Double(total) : 0
+                    progressHandler?("\(extracted)/\(total) · \(name)", frac)
+                }
+            )
+            progressHandler?(inputURL.lastPathComponent, 1.0)
+            return count
+        }
+
+        let project = try await decodeProject(patchData: patchData, password: password)
+        try Task.checkCancellation()
+        let count = try writeProjectRulesToDirectory(project, destinationDirectory: destinationDirectory) { written, total, writtenBytes, totalBytes, _ in
+            let doneStr = ByteCountFormatter.string(fromByteCount: writtenBytes, countStyle: .file)
+            let totalStr = ByteCountFormatter.string(fromByteCount: totalBytes, countStyle: .file)
+            let ratio = totalBytes > 0
+                ? min(max(Double(writtenBytes) / Double(totalBytes), 0), 1)
+                : min(max(Double(written) / Double(max(1, total)), 0), 1)
+            progressHandler?("\(written)/\(total) · \(doneStr) / \(totalStr)", 0.20 + 0.79 * ratio)
+        }
+        progressHandler?(inputURL.lastPathComponent, 1.0)
+        return count
     }
 
     public func convertPatchDataToZipData(
@@ -3305,6 +3465,87 @@ public final class PatchZipConverter {
             }
         }
         try writer.finish()
+    }
+
+    /// Ghi trực tiếp toàn bộ rule của `PatchProject` xuống `destinationDirectory`
+    /// mà không cần nén lại thành `.zip` trung gian.
+    func writeProjectRulesToDirectory(
+        _ project: PatchProject,
+        destinationDirectory: URL,
+        onEntryProgress: ((_ written: Int, _ total: Int, _ writtenBytes: Int64, _ totalBytes: Int64, _ path: String) -> Void)? = nil
+    ) throws -> Int {
+        let fallbackBundle = project.bundleIdentifiers.first(where: { !$0.isEmpty }) ?? "com.garena.game.kgvn"
+        let rootStd = destinationDirectory.standardizedFileURL
+        let rootPrefix = rootStd.path.hasSuffix("/") ? rootStd.path : rootStd.path + "/"
+        try fileManager.createDirectory(at: rootStd, withIntermediateDirectories: true)
+
+        var seenNormalizedPaths = Set<String>()
+        var uniqueRules: [(path: String, targetURL: URL, data: Data)] = []
+        uniqueRules.reserveCapacity(project.rules.count)
+        var totalBytes: Int64 = 0
+        for rule in project.rules {
+            guard let rawRelPath = projectZipEntryPath(for: rule, fallbackBundle: fallbackBundle) else {
+                throw PatchZipConverterError.invalidProject("Invalid rule destination path in .3105 package.")
+            }
+            let normalized = rawRelPath.replacingOccurrences(of: "\\", with: "/")
+            guard !normalized.hasPrefix("/"),
+                  !normalized.contains("\0"),
+                  !normalized.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+                throw PatchZipConverterError.invalidProject("Unsafe path in .3105 package.")
+            }
+            let parts = normalized
+                .split(separator: "/", omittingEmptySubsequences: true)
+                .map(String.init)
+            guard !parts.isEmpty, !parts.contains("."), !parts.contains("..") else {
+                throw PatchZipConverterError.invalidProject("Path traversal detected in .3105 package.")
+            }
+            let canonicalRel = parts.joined(separator: "/")
+            let targetURL = parts
+                .reduce(rootStd) { $0.appendingPathComponent($1, isDirectory: false) }
+                .standardizedFileURL
+            guard targetURL.path.hasPrefix(rootPrefix) else {
+                throw PatchZipConverterError.invalidProject("Target path escapes staging root.")
+            }
+            let dedupKey = canonicalRel.lowercased()
+            if seenNormalizedPaths.insert(dedupKey).inserted {
+                let (nextTotal, overflow) = totalBytes.addingReportingOverflow(Int64(rule.replacementData.count))
+                guard !overflow, !PatchPackageLimits.exceedsExpandedLimit(nextTotal) else {
+                    throw PatchZipConverterError.sizeLimitExceeded
+                }
+                totalBytes = nextTotal
+                uniqueRules.append((path: canonicalRel, targetURL: targetURL, data: rule.replacementData))
+            }
+        }
+        guard !uniqueRules.isEmpty else {
+            throw PatchZipConverterError.invalidProject("No valid rules extracted from .3105 package.")
+        }
+
+        var createdDirs = Set<String>([rootStd.path])
+        let totalCount = max(1, uniqueRules.count)
+        var writtenBytes: Int64 = 0
+        var writtenCount = 0
+        var lastEmitNs: UInt64 = 0
+
+        for (idx, item) in uniqueRules.enumerated() {
+            try Task.checkCancellation()
+            let parentDir = item.targetURL.deletingLastPathComponent()
+            if createdDirs.insert(parentDir.path).inserted {
+                try fileManager.createDirectory(at: parentDir, withIntermediateDirectories: true)
+            }
+            try autoreleasepool {
+                try item.data.write(to: item.targetURL, options: [])
+            }
+            writtenCount += 1
+            writtenBytes += Int64(item.data.count)
+            if let onEntryProgress {
+                let nowNs = DispatchTime.now().uptimeNanoseconds
+                if idx == 0 || idx + 1 == uniqueRules.count || lastEmitNs == 0 || (nowNs >= lastEmitNs && nowNs - lastEmitNs >= 70_000_000) {
+                    lastEmitNs = nowNs
+                    onEntryProgress(writtenCount, totalCount, writtenBytes, totalBytes, item.path)
+                }
+            }
+        }
+        return writtenCount
     }
 
     private func manifestData(for project: PatchProject) throws -> Data {

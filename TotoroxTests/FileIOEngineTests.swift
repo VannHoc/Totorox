@@ -39,13 +39,13 @@ final class FileIOEngineTests: XCTestCase {
     }
 
     private func vgvdOverwriteFixture(
-        prefix: String = "Resources/1.64.1/assetbundle/scene/",
+        prefix pathPrefix: String = "Resources/1.64.1/assetbundle/scene/",
         full: Bool = false
     ) -> (paths: [String], sizes: [String: Int], payloads: [String: Data]) {
-        let markers = (1...4).map { prefix + "scene_artist_5v5_v4_lv\($0).assetbundle" }
+        let markers = (1...4).map { pathPrefix + "scene_artist_5v5_v4_lv\($0).assetbundle" }
         let bundles = (["scene_artist_5v5_v4_lv1_raw", "scene_design_pvptest"]
             + (full ? ["scene_artist_5v5_v4_lv2_raw", "scene_artist_5v5_v4_lv5"] : []))
-            .map { prefix + $0 + ".assetbundle" }
+            .map { pathPrefix + $0 + ".assetbundle" }
         return (
             markers + bundles,
             Dictionary(uniqueKeysWithValues: markers.map { ($0, 8) } + bundles.map { ($0, 1024) }),
@@ -1146,5 +1146,229 @@ final class FileIOEngineTests: XCTestCase {
         )
         XCTAssertFalse(dirConflictResult.failed.isEmpty)
         XCTAssertEqual(try Data(contentsOf: targetFile), originalFileData)
+    }
+
+    // MARK: - Transactional transfers
+
+    private final class WriteLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var names: [String] = []
+
+        func record(_ url: URL) {
+            lock.lock()
+            defer { lock.unlock() }
+            names.append(url.lastPathComponent)
+        }
+
+        var recorded: [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return names.sorted()
+        }
+    }
+
+    private func transferRoots() throws -> (URL, URL) {
+        let staging = tempDirectory.appendingPathComponent("stage", isDirectory: true)
+        let live = tempDirectory.appendingPathComponent("live", isDirectory: true)
+        for root in [staging, live] {
+            try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        }
+        return (staging, live)
+    }
+
+    private func inode(_ file: URL) throws -> UInt64 {
+        let attributes = try fileManager.attributesOfItem(atPath: file.path)
+        return try XCTUnwrap(attributes[.systemFileNumber] as? NSNumber).uint64Value
+    }
+
+    func testSmartSyncSkipsIdenticalContentAndSnapshotsOnlyChangedFiles() async throws {
+        let (stage, live) = try transferRoots()
+        for policy in [FileIOMergePolicy.mergeOverwrite, .smartSync] {
+            let same = live.appendingPathComponent("same")
+            let changed = live.appendingPathComponent("changed")
+            try Data("same".utf8).write(to: same)
+            try Data("same".utf8).write(to: stage.appendingPathComponent("same"))
+            try Data("OLD".utf8).write(to: changed)
+            try Data("NEW".utf8).write(to: stage.appendingPathComponent("changed"))
+            let oldDate = Date(timeIntervalSince1970: 1_600_000_000)
+            try fileManager.setAttributes([.modificationDate: oldDate], ofItemAtPath: same.path)
+            let identity = try inode(same)
+            let calls = WriteLog()
+            let result = await engine.applyMappedFiles(
+                [("same", "same"), ("changed", "changed")], from: stage, to: live,
+                mergePolicy: policy, skipUnchanged: policy == .mergeOverwrite,
+                beforeWriteItem: { url, existed, directory in
+                    calls.record(url)
+                    XCTAssertTrue(existed)
+                    XCTAssertFalse(directory)
+                    XCTAssertEqual(try Data(contentsOf: url), Data("OLD".utf8))
+                }, conflictResolver: { _, _, _ in .replace })
+            XCTAssertTrue(result.failed.isEmpty)
+            XCTAssertEqual(result.skippedUnchanged.map(\.lastPathComponent), ["same"])
+            XCTAssertEqual(result.succeeded.map(\.lastPathComponent), ["changed"])
+            XCTAssertEqual(calls.recorded, ["changed"])
+            XCTAssertEqual(try inode(same), identity)
+            XCTAssertEqual(try fileManager.attributesOfItem(atPath: same.path)[.modificationDate] as? Date, oldDate)
+            XCTAssertEqual(try Data(contentsOf: same), Data("same".utf8))
+            XCTAssertEqual(try Data(contentsOf: changed), Data("NEW".utf8))
+        }
+    }
+
+    func testMappedMovePreservesStagedInodeAndRecordsBeforeParentCreation() async throws {
+        let (stage, live) = try transferRoots()
+        let source = stage.appendingPathComponent("asset")
+        let target = live.appendingPathComponent("new/asset")
+        let payload = Data([0, 255, 42])
+        try payload.write(to: source)
+        let identity = try inode(source)
+        let calls = WriteLog()
+        let result = await engine.applyMappedFiles(
+            [("asset", "new/asset")], from: stage, to: live, moveStagedSources: true,
+            beforeWriteItem: { url, existed, directory in
+                calls.record(url)
+                XCTAssertFalse(existed)
+                XCTAssertFalse(directory)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+            }, conflictResolver: { _, _, _ in .cancel })
+        XCTAssertEqual(calls.recorded, ["asset"])
+        XCTAssertTrue(result.failed.isEmpty)
+        XCTAssertFalse(fileManager.fileExists(atPath: source.path))
+        XCTAssertEqual(try inode(target), identity)
+        XCTAssertEqual(try Data(contentsOf: target), payload)
+    }
+
+    func testThrowingBackupStopsMappedBatchBeforeAnyWrite() async throws {
+        let (stage, live) = try transferRoots()
+        let names = ["first", "second", "third"]
+        for name in names {
+            try Data("new".utf8).write(to: stage.appendingPathComponent(name))
+            try Data("stock".utf8).write(to: live.appendingPathComponent(name))
+        }
+        let calls = WriteLog()
+        let result = await engine.applyMappedFiles(
+            names.map { (source: $0, destination: $0) }, from: stage, to: live,
+            maxConcurrency: 4, abortOnBackupFailure: true,
+            beforeWriteItem: { url, _, _ in
+                calls.record(url)
+                throw OverwriteBackupError.snapshotFailed(relativePath: url.lastPathComponent, reason: "fixture")
+            }, conflictResolver: { _, _, _ in .replaceAll })
+        XCTAssertEqual(calls.recorded, ["first"])
+        XCTAssertEqual(result.failed.map { $0.url.lastPathComponent }, ["first"])
+        XCTAssertTrue(result.isCancelled)
+        XCTAssertTrue(result.succeeded.isEmpty)
+        for name in names {
+            XCTAssertEqual(try Data(contentsOf: live.appendingPathComponent(name)), Data("stock".utf8))
+        }
+    }
+
+    func testSkipExistingAndCleanReplaceSnapshotFolderBeforeDisplacement() async throws {
+        let (stage, live) = try transferRoots()
+        let old = live.appendingPathComponent("old")
+        let shared = live.appendingPathComponent("shared")
+        try Data("stock".utf8).write(to: old)
+        try Data("old".utf8).write(to: shared)
+        try Data("new".utf8).write(to: stage.appendingPathComponent("shared"))
+        let skipped = await engine.copyAndMerge(from: stage, to: live, mergePolicy: .skipExisting,
+            beforeWriteItem: { _, _, _ in XCTFail("Skipped files must not be backed up") },
+            conflictResolver: { _, _, _ in .cancel })
+        XCTAssertTrue(skipped.failed.isEmpty)
+        XCTAssertEqual(skipped.skipped.map(\.lastPathComponent), ["shared"])
+        XCTAssertEqual(try Data(contentsOf: shared), Data("old".utf8))
+        let calls = WriteLog()
+        let replaced = await engine.copyAndMerge(from: stage, to: live, mergePolicy: .cleanReplace,
+            beforeWriteItem: { url, existed, directory in
+                calls.record(url)
+                XCTAssertTrue(existed && directory)
+                XCTAssertEqual(try Data(contentsOf: old), Data("stock".utf8))
+                XCTAssertEqual(try Data(contentsOf: shared), Data("old".utf8))
+            }, conflictResolver: { _, _, _ in .cancel })
+        XCTAssertTrue(replaced.failed.isEmpty)
+        XCTAssertEqual(calls.recorded, ["live"])
+        XCTAssertFalse(fileManager.fileExists(atPath: old.path))
+        XCTAssertEqual(try Data(contentsOf: shared), Data("new".utf8))
+    }
+
+    func testFileOverwritingFolderRecordsIntactDirectoryBeforeDisplacement() async throws {
+        let (stage, live) = try transferRoots()
+        let folder = live.appendingPathComponent("item", isDirectory: true)
+        let child = folder.appendingPathComponent("stock")
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: child)
+        try Data("new".utf8).write(to: stage.appendingPathComponent("item"))
+        let calls = WriteLog()
+        let result = await engine.applyMappedFiles([("item", "item")], from: stage, to: live,
+            beforeWriteItem: { url, existed, directory in
+                calls.record(url)
+                XCTAssertTrue(existed && directory)
+                XCTAssertEqual(try Data(contentsOf: child), Data("old".utf8))
+            }, conflictResolver: { _, _, kind in
+                XCTAssertEqual(kind, .fileOverwritingFolder)
+                return .replace
+            })
+        XCTAssertEqual(calls.recorded, ["item"])
+        XCTAssertTrue(result.failed.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: live.appendingPathComponent("item")), Data("new".utf8))
+    }
+
+    func testMappedPreflightCountsOnlyChangedOriginalBytes() async throws {
+        let (stage, live) = try transferRoots()
+        try Data("abc".utf8).write(to: stage.appendingPathComponent("same"))
+        try Data("abc".utf8).write(to: live.appendingPathComponent("same"))
+        try Data("12345".utf8).write(to: stage.appendingPathComponent("changed"))
+        try Data("original".utf8).write(to: live.appendingPathComponent("changed"))
+        try Data("xy".utf8).write(to: stage.appendingPathComponent("added"))
+        let summary = await engine.preflightMappedFiles(
+            [("same", "same"), ("changed", "changed"), ("added", "nested/added")],
+            from: stage, to: live, detectUnchanged: true)
+        XCTAssertEqual(summary.totalFiles, 3)
+        XCTAssertEqual(summary.newFiles, 1)
+        XCTAssertEqual(summary.overwriteFiles, 1)
+        XCTAssertEqual(summary.unchangedFiles, 1)
+        XCTAssertEqual(summary.totalSourceBytes, 10)
+        XCTAssertEqual(summary.estimatedBackupBytes, 8)
+        XCTAssertFalse(fileManager.fileExists(atPath: live.appendingPathComponent("nested").path))
+    }
+
+    func testFourWorkerReplaceAllInstallsEveryMappedPayloadExactlyOnce() async throws {
+        let (stage, live) = try transferRoots()
+        let names = (0..<20).map { "asset-\($0)" }
+        for (index, name) in names.enumerated() {
+            try Data(repeating: UInt8(index), count: 4097 + index).write(to: stage.appendingPathComponent(name))
+            try Data("old".utf8).write(to: live.appendingPathComponent(name))
+        }
+        let calls = WriteLog()
+        let prompts = WriteLog()
+        let result = await engine.applyMappedFiles(
+            names.map { (source: $0, destination: $0) }, from: stage, to: live, maxConcurrency: 4,
+            beforeWriteItem: { url, _, _ in calls.record(url) },
+            conflictResolver: { _, url, _ in prompts.record(url); return .replaceAll })
+        XCTAssertEqual(prompts.recorded.count, 1)
+        XCTAssertEqual(calls.recorded, names.sorted())
+        XCTAssertFalse(result.isCancelled)
+        XCTAssertTrue(result.failed.isEmpty)
+        XCTAssertEqual(result.succeeded.map(\.lastPathComponent).sorted(), names.sorted())
+        for (index, name) in names.enumerated() {
+            XCTAssertEqual(try Data(contentsOf: live.appendingPathComponent(name)),
+                           Data(repeating: UInt8(index), count: 4097 + index))
+        }
+    }
+
+    func testNativeCRC32KnownVectorAndMultiChunkZIPRoundTrip() throws {
+        let (stage, live) = try transferRoots()
+        let vector = stage.appendingPathComponent("vector.bin")
+        let large = stage.appendingPathComponent("large.bin")
+        let zip = tempDirectory.appendingPathComponent("crc.zip")
+        let reference = Data("123456789".utf8)
+        var payload = Data(repeating: 0xA5, count: 1_048_576)
+        payload.append(reference)
+        try reference.write(to: vector)
+        try payload.write(to: large)
+        _ = try ZIPArchiveWriter.write(items: [vector, large], to: zip)
+        let archive = try Data(contentsOf: zip)
+        // CRC-32/ISO-HDLC check value 0xCBF43926, little-endian in the first local header.
+        XCTAssertEqual(Array(archive.dropFirst(14).prefix(4)), [0x26, 0x39, 0xF4, 0xCB])
+        XCTAssertEqual(try ZIPArchiveExtractor.extractFlatContents(archiveURL: zip, into: live), 2)
+        XCTAssertEqual(try Data(contentsOf: live.appendingPathComponent("vector.bin")), reference)
+        XCTAssertEqual(try Data(contentsOf: live.appendingPathComponent("large.bin")), payload)
     }
 }

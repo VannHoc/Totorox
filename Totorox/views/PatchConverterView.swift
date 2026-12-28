@@ -655,9 +655,21 @@ struct PatchConverterView: View {
                     // Recent History
                     if !history.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(language.text("converter.history.title"))
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(TotoroxTheme.textPrimary)
+                            HStack {
+                                Text(language.text("converter.history.title"))
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(TotoroxTheme.textPrimary)
+
+                                Spacer()
+
+                                Button(language.text("merge.history.clear")) {
+                                    TotoroxHaptics.lightTap()
+                                    clearHistory()
+                                }
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.red.opacity(0.85))
+                                .buttonStyle(TotoroxPressScaleStyle())
+                            }
 
                             VStack(spacing: 8) {
                                 ForEach(history) { item in
@@ -689,22 +701,38 @@ struct PatchConverterView: View {
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                                        Button {
-                                            let target = URL(fileURLWithPath: item.targetPath)
-                                            if FileManager.default.fileExists(atPath: target.path) {
-                                                activeShareItem = ConverterShareURLItem(url: target)
-                                            } else {
-                                                loadPersistedHistory()
+                                        HStack(spacing: 8) {
+                                            Button {
+                                                let target = URL(fileURLWithPath: item.targetPath)
+                                                if FileManager.default.fileExists(atPath: target.path) {
+                                                    activeShareItem = ConverterShareURLItem(url: target)
+                                                } else {
+                                                    loadPersistedHistory()
+                                                }
+                                            } label: {
+                                                Image(systemName: "square.and.arrow.up")
+                                                    .font(.system(size: 14, weight: .semibold))
+                                                    .foregroundStyle(TotoroxTheme.mintAccent)
+                                                    .padding(8)
+                                                    .background(TotoroxTheme.mintAccent.opacity(0.12))
+                                                    .clipShape(Circle())
                                             }
-                                        } label: {
-                                            Image(systemName: "square.and.arrow.up")
-                                                .font(.system(size: 14, weight: .semibold))
-                                                .foregroundStyle(TotoroxTheme.mintAccent)
-                                                .padding(8)
-                                                .background(TotoroxTheme.mintAccent.opacity(0.12))
-                                                .clipShape(Circle())
+                                            .buttonStyle(TotoroxPressScaleStyle())
+
+                                            Button {
+                                                TotoroxHaptics.lightTap()
+                                                deleteHistoryItem(item)
+                                            } label: {
+                                                Image(systemName: "trash")
+                                                    .font(.system(size: 13.5, weight: .semibold))
+                                                    .foregroundStyle(Color.red.opacity(0.85))
+                                                    .padding(8)
+                                                    .background(Color.red.opacity(0.12))
+                                                    .clipShape(Circle())
+                                            }
+                                            .buttonStyle(TotoroxPressScaleStyle())
+                                            .accessibilityLabel(language.text("folders.action_delete"))
                                         }
-                                        .buttonStyle(TotoroxPressScaleStyle())
                                     }
                                     .totoroxCard(cornerRadius: 14, padding: 12)
                                 }
@@ -781,7 +809,6 @@ struct PatchConverterView: View {
         .sheet(item: $activeShareItem) { item in
             ActivityViewControllerWrapper(activityItems: [item.url])
                 .preferredColorScheme(themeManager.mode.colorScheme)
-                .totoroxSheetChrome()
         }
         .totoroxErrorPopup(error: $errorPresentation)
     }
@@ -1158,6 +1185,34 @@ struct PatchConverterView: View {
         if let data = try? JSONEncoder().encode(history) {
             UserDefaults.standard.set(data, forKey: Self.historyStorageKey)
         }
+    }
+
+    private func deleteHistoryItem(_ item: ConversionHistoryItem) {
+        let itemPath = URL(fileURLWithPath: item.targetPath).standardizedFileURL.path
+        history.removeAll { $0.id == item.id }
+        if convertedFileURL?.standardizedFileURL.path == itemPath {
+            convertedFileURL = nil
+            convertedFileSizeText = ""
+        }
+        let stillReferenced = history.contains {
+            URL(fileURLWithPath: $0.targetPath).standardizedFileURL.path == itemPath
+        }
+        if !stillReferenced {
+            try? FileManager.default.removeItem(atPath: item.targetPath)
+        }
+        savePersistedHistory()
+    }
+
+    private func clearHistory() {
+        let activeResultPath = convertedFileURL?.standardizedFileURL.path
+        for item in history {
+            let itemPath = URL(fileURLWithPath: item.targetPath).standardizedFileURL.path
+            if itemPath != activeResultPath {
+                try? FileManager.default.removeItem(atPath: item.targetPath)
+            }
+        }
+        history.removeAll()
+        savePersistedHistory()
     }
 
     private static func breakableFileName(_ name: String) -> String {

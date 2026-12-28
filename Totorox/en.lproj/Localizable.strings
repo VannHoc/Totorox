@@ -711,6 +711,8 @@
 "catalog.aov.hero.mod_skin" = "Mod Skin AOV";
 "catalog.aov.hero.merge" = "Merge Mods";
 "catalog.sub.hok_skin" = "HoK Skins";
+"catalog.sub.chroma_skin" = "Chroma Skins";
+"catalog.game.all_in_one" = "All-in-One Packs";
 "catalog.sub.update_mod" = "Update Mod Skin";
 "catalog.sub.cam_xa" = "Drone View";
 "catalog.sub.mod_map" = "Custom Map";
@@ -1029,3 +1031,21 @@
 "merge.result.protected_notice" = "Merged output includes a leak-protected mod — direct in-app Overwrite only; external sharing and conversion are disabled.";
 "overwrite.patch.protected_badge" = "Protected";
 "converter.error.protected_no_convert" = "This file is leak-protected and cannot be converted or extracted.";
+
+/* --- Fast I/O, Smart Diff, Paste Policies & Safe Rollback --- */
+"overwrite.outcome.skipped_unchanged" = "Skipped %lld unchanged file(s) (Smart Diff)";
+"folders.paste_policy.merge" = "Merge & Overwrite (Default)";
+"folders.paste_policy.smart_sync" = "Smart Sync (Skip identical files)";
+"folders.paste_policy.skip_existing" = "Add New Only (Keep existing)";
+"folders.paste_policy.clean_replace" = "Clean Replace Folder";
+"overwrite.options.smart_diff" = "Skip identical files (Smart Diff)";
+"overwrite.options.smart_diff_hint" = "Compare file contents before writing — speeds up re-applying skins and saves backup storage.";
+"overwrite.backup.restore_all_stock" = "Restore %lld Retained Sessions";
+"overwrite.backup.restore_all_confirm_title" = "Restore Retained Sessions?";
+"overwrite.backup.restore_all_confirm_message" = "This will restore %lld retained mod session(s) for %@ from newest to oldest (covering only sessions still in backup history).";
+"overwrite.backup.restore_all_success" = "Restored %lld retained session(s) (%lld originals restored, %lld added files removed).";
+"overwrite.backup.drift_title" = "Files Changed After Install";
+"overwrite.backup.drift_message" = "%lld file(s) were modified by another mod or game update since this session was applied. Force restore this session anyway?";
+"overwrite.backup.drift_force_action" = "Force Restore";
+"overwrite.backup.stacked_warning" = "This app has %lld active mod session(s) — restoring newest-to-oldest is recommended.";
+"overwrite.backup.preflight_space_error" = "Insufficient free disk space to safely back up originals before overwriting. Aborted to protect original files.";

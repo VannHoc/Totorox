@@ -548,13 +548,23 @@ struct ModStoreSectionConfig: Equatable, Sendable {
         targetBundleID: "com.garena.game.kgvn"
     )
 
-    static let menuCheat = ModStoreSectionConfig(
-        titleKey: "catalog.sub.menu_cheat",
-        iconName: "gamecontroller.fill",
-        serverCategoryQuery: "menu_cheat",
+    static let chromaSkin = ModStoreSectionConfig(
+        titleKey: "catalog.sub.chroma_skin",
+        iconName: "sparkles",
+        serverCategoryQuery: "da_sac",
         showCategoryFilterPills: false,
         isAOVSkinCatalog: false,
         palette: .royalViolet,
+        targetBundleID: "com.garena.game.kgvn"
+    )
+
+    static let allInOneBundle = ModStoreSectionConfig(
+        titleKey: "catalog.game.all_in_one",
+        iconName: "shippingbox.fill",
+        serverCategoryQuery: "file_tong_hop",
+        showCategoryFilterPills: false,
+        isAOVSkinCatalog: false,
+        palette: .emeraldMint,
         targetBundleID: "com.garena.game.kgvn"
     )
 

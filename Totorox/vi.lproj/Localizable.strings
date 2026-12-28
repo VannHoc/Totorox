@@ -711,6 +711,8 @@
 "catalog.aov.hero.mod_skin" = "Mod Skin AOV";
 "catalog.aov.hero.merge" = "Gộp File";
 "catalog.sub.hok_skin" = "Skin Vương Giả";
+"catalog.sub.chroma_skin" = "Đa sắc";
+"catalog.game.all_in_one" = "File Tổng Hợp";
 "catalog.sub.update_mod" = "Update Mod Skin";
 "catalog.sub.cam_xa" = "Cam xa";
 "catalog.sub.mod_map" = "Mod map";
@@ -1029,3 +1031,21 @@
 "merge.result.protected_notice" = "Gói gộp có chứa tệp chống leak — chỉ hỗ trợ Đè file trực tiếp trong app, không hỗ trợ lưu ra ngoài hoặc chuyển đổi.";
 "overwrite.patch.protected_badge" = "Chống leak";
 "converter.error.protected_no_convert" = "Tệp này được bảo vệ chống leak nên không hỗ trợ chuyển đổi hoặc trích xuất.";
+
+/* --- Nâng cấp tốc độ I/O, Smart Diff, Chế độ dán & Khôi phục an toàn --- */
+"overwrite.outcome.skipped_unchanged" = "Bỏ qua %lld tệp giống hệt (Smart Diff)";
+"folders.paste_policy.merge" = "Gộp & Ghi đè (Mặc định)";
+"folders.paste_policy.smart_sync" = "Đồng bộ nhanh (Bỏ qua tệp giống hệt)";
+"folders.paste_policy.skip_existing" = "Chỉ thêm tệp mới (Giữ tệp cũ)";
+"folders.paste_policy.clean_replace" = "Thay thế sạch thư mục";
+"overwrite.options.smart_diff" = "Bỏ qua tệp giống hệt (Smart Diff)";
+"overwrite.options.smart_diff_hint" = "So sánh nội dung trước khi ghi — tăng tốc đè lại skin và tiết kiệm dung lượng sao lưu.";
+"overwrite.backup.restore_all_stock" = "Khôi phục %lld phiên đã lưu";
+"overwrite.backup.restore_all_confirm_title" = "Khôi phục toàn bộ phiên đã lưu?";
+"overwrite.backup.restore_all_confirm_message" = "Hệ thống sẽ khôi phục lần lượt %lld phiên mod đang lưu của %@ từ mới nhất về cũ nhất (chỉ bao gồm các phiên còn trong lịch sử sao lưu).";
+"overwrite.backup.restore_all_success" = "Đã khôi phục %lld phiên đã lưu (trả lại %lld tệp gốc, xóa %lld tệp mới).";
+"overwrite.backup.drift_title" = "Phát hiện tệp đã thay đổi sau khi cài";
+"overwrite.backup.drift_message" = "Có %lld tệp đã bị thay đổi bởi bản mod khác hoặc bản cập nhật game kể từ phiên này. Bạn vẫn muốn buộc khôi phục bản gốc của phiên này chứ?";
+"overwrite.backup.drift_force_action" = "Vẫn khôi phục";
+"overwrite.backup.stacked_warning" = "Ứng dụng này đang có %lld phiên mod chưa khôi phục — nên gỡ từ mới nhất về cũ nhất.";
+"overwrite.backup.preflight_space_error" = "Bộ nhớ máy không đủ dung lượng an toàn để sao lưu trước khi đè. Đã hủy để bảo vệ dữ liệu gốc.";

@@ -77,6 +77,7 @@ final class MergeWorkspaceStore: ObservableObject {
     private static let historyStorageKey = "totorox.merge.history.v1"
     private static let queueStorageKey = "totorox.merge.queue.v1"
     private nonisolated static let queueFolderName = "TotoroxMergeQueue"
+    private nonisolated static let pickedInboxFolderName = "TotoroxPickedInbox"
 
     private var activeImportCount: Int = 0
 
@@ -84,6 +85,49 @@ final class MergeWorkspaceStore: ObservableObject {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         return base.appendingPathComponent(queueFolderName, isDirectory: true)
+    }
+
+    nonisolated static var pickedInboxRootDirectory: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent(pickedInboxFolderName, isDirectory: true)
+    }
+
+    /// Di chuyển/hardlink đồng bộ O(1) các URL mà `UIDocumentPickerViewController(..., asCopy: true)`
+    /// trả về trước khi `documentPicker(_:didPickDocumentsAt:)` return, tránh bị iOS xoá tệp Inbox
+    /// trước khi `Task.detached` kịp sao chép vào hàng đợi gộp.
+    nonisolated static func claimPickedInboxURLsSynchronously(_ urls: [URL]) -> [URL] {
+        let fm = FileManager.default
+        let inboxRoot = pickedInboxRootDirectory
+        return urls.map { url in
+            let hasScope = url.startAccessingSecurityScopedResource()
+            defer { if hasScope { url.stopAccessingSecurityScopedResource() } }
+            let stageDir = inboxRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            do {
+                try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                let dest = stageDir.appendingPathComponent(url.lastPathComponent, isDirectory: false)
+                if (try? fm.moveItem(at: url, to: dest)) != nil {
+                    return dest
+                }
+                if (try? fm.linkItem(at: url, to: dest)) != nil {
+                    return dest
+                }
+                try? fm.removeItem(at: stageDir)
+                return url
+            } catch {
+                try? fm.removeItem(at: stageDir)
+                return url
+            }
+        }
+    }
+
+    nonisolated static func isPickedInboxURL(_ url: URL) -> Bool {
+        let grandParent = url.deletingLastPathComponent().deletingLastPathComponent()
+        return grandParent.lastPathComponent == pickedInboxFolderName
+    }
+
+    nonisolated static var protectedQueueRootDirectory: URL {
+        ModStoreCache.shared.protectedMergeQueueDirectory
     }
 
     init() {
@@ -116,8 +160,15 @@ final class MergeWorkspaceStore: ObservableObject {
     nonisolated static func cleanupStagedDirectoryIfNeeded(for stagedURL: URL) {
         let parentDir = stagedURL.deletingLastPathComponent()
         let grandParent = parentDir.deletingLastPathComponent()
+        let protectedQueuePath = protectedQueueRootDirectory.standardizedFileURL.path
+        let protectedStagingPath = ModStoreCache.shared.protectedStagingDirectory.standardizedFileURL.path
+        let grandParentPath = grandParent.standardizedFileURL.path
         guard grandParent.lastPathComponent == "AovModImports"
-            || grandParent.lastPathComponent == queueFolderName else { return }
+            || grandParent.lastPathComponent == queueFolderName
+            || grandParent.lastPathComponent == pickedInboxFolderName
+            || grandParent.lastPathComponent == "TotoroxModStoreStaging"
+            || grandParentPath == protectedQueuePath
+            || grandParentPath == protectedStagingPath else { return }
         try? FileManager.default.removeItem(at: parentDir)
     }
 
@@ -144,6 +195,7 @@ final class MergeWorkspaceStore: ObservableObject {
         fileManager: FileManager,
         byteProgressHandler: FileIOByteProgressHandler? = nil
     ) -> Bool {
+        try? fileManager.removeItem(at: localCopy)
         if (try? FileIOEngine.shared.copySingleFile(
             from: url,
             to: localCopy,
@@ -152,13 +204,19 @@ final class MergeWorkspaceStore: ObservableObject {
         )) != nil {
             return true
         }
+        try? fileManager.removeItem(at: localCopy)
         if (try? fileManager.copyItem(at: url, to: localCopy)) != nil {
             return true
+        }
+        // Với tệp nằm trên iCloud Drive mới lưu, kích hoạt tải về cục bộ trước khi đọc qua NSFileCoordinator.
+        if fileManager.isUbiquitousItem(at: url) {
+            try? fileManager.startDownloadingUbiquitousItem(at: url)
         }
         var coordError: NSError?
         var didCopy = false
         let coordinator = NSFileCoordinator()
         coordinator.coordinate(readingItemAt: url, options: [], error: &coordError) { readableURL in
+            try? fileManager.removeItem(at: localCopy)
             do {
                 try FileIOEngine.shared.copySingleFile(
                     from: readableURL,
@@ -168,6 +226,7 @@ final class MergeWorkspaceStore: ObservableObject {
                 )
                 didCopy = true
             } catch {
+                try? fileManager.removeItem(at: localCopy)
                 didCopy = (try? fileManager.copyItem(at: readableURL, to: localCopy)) != nil
             }
         }
@@ -190,7 +249,7 @@ final class MergeWorkspaceStore: ObservableObject {
         if let first = selectedMods.first {
             outputFormat = first.sourceFormat
         } else {
-            outputFormat = .zip
+            outputFormat = .toto
             outputPasswordText = ""
         }
         savePersistedQueue()
@@ -203,7 +262,7 @@ final class MergeWorkspaceStore: ObservableObject {
         protectedModURLs.removeAll()
         inputPasswordsByURL.removeAll()
         outputPasswordText = ""
-        outputFormat = .zip
+        outputFormat = .toto
         mergeResult = nil
         mergeResultIsProtected = false
         for mod in removed {
@@ -211,6 +270,35 @@ final class MergeWorkspaceStore: ObservableObject {
         }
         savePersistedQueue()
         pruneOrphanedQueueFiles()
+    }
+
+    /// Gộp chuyển tiếp: đưa một file đã gộp (từ kết quả vừa xong hoặc từ lịch sử gộp)
+    /// lên lại hàng đợi gộp để tiếp tục gộp thêm các đợt mod kế tiếp (tránh ném quá nhiều file một lúc).
+    /// Luôn bảo toàn cờ `isProtected` để file chống leak không bị thoát khỏi kho kín.
+    func requeueMergedFileForChainedMerge(
+        at targetURL: URL,
+        isProtected: Bool,
+        replaceExistingQueue: Bool,
+        language: AppLanguage = AppLanguage.current
+    ) {
+        guard !isMerging else { return }
+        guard FileManager.default.fileExists(atPath: targetURL.path) else {
+            loadPersistedHistory()
+            return
+        }
+        if replaceExistingQueue {
+            clearAllMods()
+        } else {
+            mergeResult = nil
+            mergeResultIsProtected = false
+        }
+        let protectedSet: Set<URL> = isProtected ? [targetURL] : []
+        importModURLs(
+            [targetURL],
+            protectedInputURLs: protectedSet,
+            deleteSourceAfterCopy: false,
+            language: language
+        )
     }
 
     func importModURLs(
@@ -240,14 +328,17 @@ final class MergeWorkspaceStore: ObservableObject {
             var rejectedDetails: [String] = []
             let totalPicked = max(scopedEntries.count, 1)
             let queueRoot = MergeWorkspaceStore.queueRootDirectory
+            let protectedQueueRoot = MergeWorkspaceStore.protectedQueueRootDirectory
 
             for (entryIndex, entry) in scopedEntries.enumerated() {
                 let url = entry.url
                 let hasSecurity = entry.hasAccess
+                let shouldDeleteSource = deleteSourceAfterCopy || Self.isPickedInboxURL(url)
                 defer {
                     if hasSecurity { url.stopAccessingSecurityScopedResource() }
-                    if deleteSourceAfterCopy {
+                    if shouldDeleteSource {
                         try? FileManager.default.removeItem(at: url)
+                        Self.cleanupStagedDirectoryIfNeeded(for: url)
                     }
                 }
                 let srcIsProtected = protectedPathSet.contains(url.standardizedFileURL.path)
@@ -263,13 +354,17 @@ final class MergeWorkspaceStore: ObservableObject {
                 }
 
                 let fm = FileManager.default
-                let importDir = queueRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                let targetQueueRoot = srcIsProtected ? protectedQueueRoot : queueRoot
+                let importDir = targetQueueRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try? fm.createDirectory(at: importDir, withIntermediateDirectories: true)
+                if srcIsProtected {
+                    ModStoreCache.shared.excludeProtectedVaultFromBackup()
+                }
                 let localCopy = importDir.appendingPathComponent(url.lastPathComponent)
                 try? fm.removeItem(at: localCopy)
 
                 let copyOK: Bool
-                if deleteSourceAfterCopy, (try? fm.moveItem(at: url, to: localCopy)) != nil {
+                if shouldDeleteSource, (try? fm.moveItem(at: url, to: localCopy)) != nil {
                     // O(1) instant move from app-internal staging avoids duplicating 30+ MB files.
                     copyOK = true
                 } else {
@@ -287,8 +382,9 @@ final class MergeWorkspaceStore: ObservableObject {
                         try? fm.removeItem(at: importDir)
                         continue
                     }
+                    var activeStageDir = importDir
                     do {
-                        let resolvedURL: URL
+                        var resolvedURL: URL
                         if detectedFmt == .zip {
                             resolvedURL = try AovModMergerEngine.unwrapNestedModArchiveIfNeeded(
                                 at: localCopy,
@@ -300,13 +396,31 @@ final class MergeWorkspaceStore: ObservableObject {
                         } else {
                             resolvedURL = localCopy
                         }
+                        let finalProtected = srcIsProtected || ModStoreCache.shared.isProtectedFile(at: resolvedURL)
+                        if finalProtected && !ModStoreCache.shared.isProtectedURL(resolvedURL) {
+                            // Nếu file bên trong gói trùng SHA-256 chống leak, lập tức chuyển vào kho kín và xóa bản ngoài Caches.
+                            let vaultDir = protectedQueueRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                            try fm.createDirectory(at: vaultDir, withIntermediateDirectories: true)
+                            ModStoreCache.shared.excludeProtectedVaultFromBackup()
+                            let vaultDest = vaultDir.appendingPathComponent(resolvedURL.lastPathComponent, isDirectory: false)
+                            try? fm.removeItem(at: vaultDest)
+                            try fm.moveItem(at: resolvedURL, to: vaultDest)
+                            try? fm.removeItem(at: importDir)
+                            activeStageDir = vaultDir
+                            resolvedURL = vaultDest
+                        }
+                        if finalProtected {
+                            ModStoreCache.shared.registerProtectedFile(at: resolvedURL)
+                        }
                         let summary = try AovModMergerEngine.shared.inspectModArchive(at: resolvedURL)
                         let hash = Self.sha256Hex(forFileAt: resolvedURL)
-                        let finalProtected = srcIsProtected || ModStoreCache.shared.isProtectedFile(at: resolvedURL)
                         newlyInspected.append(PickedItem(summary: summary, sha256: hash, isProtected: finalProtected))
                     } catch {
                         rejectedDetails.append("• \(error.localizedDescription)")
-                        try? fm.removeItem(at: importDir)
+                        try? fm.removeItem(at: activeStageDir)
+                        if activeStageDir != importDir {
+                            try? fm.removeItem(at: importDir)
+                        }
                     }
                 } else {
                     rejectedDetails.append("• \(activeLanguage.text("merge.error.open_source_mod", url.lastPathComponent))")
@@ -342,6 +456,19 @@ final class MergeWorkspaceStore: ObservableObject {
                     }
 
                     if isDuplicate {
+                        // Nếu mục trùng đến từ nguồn chống leak (VD gộp chuyển tiếp file kho kín),
+                        // nâng cấp bảo vệ cho mục đang giữ trong hàng đợi để không bao giờ rò rỉ.
+                        if item.isProtected {
+                            if let h = item.sha256 {
+                                for existing in self.selectedMods where self.modContentHashes[existing.url] == h {
+                                    self.protectedModURLs.insert(existing.url)
+                                }
+                            } else {
+                                for existing in self.selectedMods where existing.fileName == item.summary.fileName && existing.fileSize == item.summary.fileSize {
+                                    self.protectedModURLs.insert(existing.url)
+                                }
+                            }
+                        }
                         Self.cleanupStagedDirectoryIfNeeded(for: item.summary.url)
                         feedbackDetails.append("• \(activeLanguage.text("merge.error.duplicate_mod", item.summary.fileName))")
                     } else {
@@ -412,6 +539,8 @@ final class MergeWorkspaceStore: ObservableObject {
                     inputPasswordsByURL: capturedPasswords,
                     outputPassword: outPwd,
                     gateID: verifiedGateID,
+                    outputDirectory: batchHasProtectedInput ? ModStoreCache.shared.protectedMergedDirectory : nil,
+                    scratchRootDirectory: batchHasProtectedInput ? ModStoreCache.shared.protectedWorkDirectory : nil,
                     detailedProgress: { update in
                         Task { @MainActor in
                             self.progressStatus = update.stage
@@ -421,8 +550,14 @@ final class MergeWorkspaceStore: ObservableObject {
                     }
                 )
                 let finalResult: AovMergeResult
-                if batchHasProtectedInput,
-                   let protectedURL = try? ModStoreCache.shared.moveMergedFileToProtectedVault(from: rawRes.outputZipURL) {
+                if batchHasProtectedInput {
+                    let protectedURL: URL
+                    if ModStoreCache.shared.isProtectedURL(rawRes.outputZipURL) {
+                        ModStoreCache.shared.registerProtectedFile(at: rawRes.outputZipURL)
+                        protectedURL = rawRes.outputZipURL
+                    } else {
+                        protectedURL = try ModStoreCache.shared.moveMergedFileToProtectedVault(from: rawRes.outputZipURL)
+                    }
                     finalResult = AovMergeResult(
                         outputZipURL: protectedURL,
                         outputFileSize: rawRes.outputFileSize,
@@ -505,9 +640,30 @@ final class MergeWorkspaceStore: ObservableObject {
         var restoredMods: [AovModSummary] = []
         var restoredHashes: [URL: String] = [:]
         var restoredProtected: Set<URL> = []
+        var didMigrateAny = false
         for entry in decoded {
             guard fm.fileExists(atPath: entry.filePath) else { continue }
-            let url = URL(fileURLWithPath: entry.filePath)
+            var url = URL(fileURLWithPath: entry.filePath)
+            let isEntryProtected = entry.isProtected
+                || ModStoreCache.shared.isProtectedURL(url)
+                || ModStoreCache.shared.isProtectedFile(at: url)
+            if isEntryProtected && !ModStoreCache.shared.isProtectedURL(url) {
+                // Tự động di trú tệp chống leak cũ đang nằm lộ ở `Caches/TotoroxMergeQueue` vào kho kín.
+                let oldURL = url
+                let vaultDir = Self.protectedQueueRootDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                let vaultDest = vaultDir.appendingPathComponent(oldURL.lastPathComponent, isDirectory: false)
+                do {
+                    try fm.createDirectory(at: vaultDir, withIntermediateDirectories: true)
+                    ModStoreCache.shared.excludeProtectedVaultFromBackup()
+                    try? fm.removeItem(at: vaultDest)
+                    try fm.moveItem(at: oldURL, to: vaultDest)
+                    Self.cleanupStagedDirectoryIfNeeded(for: oldURL)
+                    url = vaultDest
+                    didMigrateAny = true
+                } catch {
+                    try? fm.removeItem(at: vaultDir)
+                }
+            }
             let fmt = AovMergeOutputFormat(rawValue: entry.sourceFormatRaw) ?? .zip
             let summary = AovModSummary(
                 id: entry.id,
@@ -527,7 +683,7 @@ final class MergeWorkspaceStore: ObservableObject {
             if let h = entry.sha256 {
                 restoredHashes[url] = h
             }
-            if entry.isProtected || ModStoreCache.shared.isProtectedURL(url) {
+            if isEntryProtected {
                 restoredProtected.insert(url)
             }
         }
@@ -535,7 +691,7 @@ final class MergeWorkspaceStore: ObservableObject {
         modContentHashes = restoredHashes
         protectedModURLs = restoredProtected
         outputFormat = restoredMods.first?.sourceFormat ?? .zip
-        if restoredMods.count != decoded.count {
+        if didMigrateAny || restoredMods.count != decoded.count {
             savePersistedQueue()
         }
         pruneOrphanedQueueFiles()
@@ -567,11 +723,13 @@ final class MergeWorkspaceStore: ObservableObject {
 
     private func pruneOrphanedQueueFiles() {
         let fm = FileManager.default
-        let root = Self.queueRootDirectory
-        guard let subdirs = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return }
+        let roots = [Self.queueRootDirectory, Self.protectedQueueRootDirectory]
         let retainedDirs = Set(selectedMods.map { $0.url.deletingLastPathComponent().standardizedFileURL.path })
-        for dir in subdirs where !retainedDirs.contains(dir.standardizedFileURL.path) {
-            try? fm.removeItem(at: dir)
+        for root in roots {
+            guard let subdirs = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { continue }
+            for dir in subdirs where !retainedDirs.contains(dir.standardizedFileURL.path) {
+                try? fm.removeItem(at: dir)
+            }
         }
     }
 
@@ -594,6 +752,23 @@ final class MergeWorkspaceStore: ObservableObject {
         if let data = try? JSONEncoder().encode(mergeHistory) {
             UserDefaults.standard.set(data, forKey: Self.historyStorageKey)
         }
+    }
+
+    func removeMergeHistoryItem(_ item: MergeHistoryItem) {
+        let itemPath = URL(fileURLWithPath: item.targetPath).standardizedFileURL.path
+        mergeHistory.removeAll { $0.id == item.id }
+        if mergeResult?.outputZipURL.standardizedFileURL.path == itemPath {
+            mergeResult = nil
+            mergeResultIsProtected = false
+        }
+        let stillReferenced = mergeHistory.contains {
+            URL(fileURLWithPath: $0.targetPath).standardizedFileURL.path == itemPath
+        }
+        if !stillReferenced {
+            try? FileManager.default.removeItem(atPath: item.targetPath)
+        }
+        savePersistedHistory()
+        pruneOrphanedMergedFiles()
     }
 
     func clearMergeHistory() {
@@ -717,9 +892,8 @@ struct MergeFileView: View {
                 .preferredColorScheme(themeManager.mode.colorScheme)
                 .totoroxSheetChrome()
             case .share(let url):
-                ActivityShareSheet(items: [url])
+                ActivityViewControllerWrapper(activityItems: [url])
                     .preferredColorScheme(themeManager.mode.colorScheme)
-                    .totoroxSheetChrome()
             }
         }
         .totoroxErrorPopup(error: $store.errorPresentation)
@@ -1290,6 +1464,33 @@ struct MergeFileView: View {
                 }
                 .buttonStyle(TotoroxPressScaleStyle())
 
+                Button {
+                    TotoroxHaptics.lightTap()
+                    store.requeueMergedFileForChainedMerge(
+                        at: result.outputZipURL,
+                        isProtected: store.mergeResultIsProtected,
+                        replaceExistingQueue: true,
+                        language: language
+                    )
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.up.circle.fill")
+                        Text("Gộp chuyển tiếp (Đưa lên gộp tiếp)")
+                    }
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(mergeAccent)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(mergeAccent.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(mergeAccent.opacity(0.35), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(TotoroxPressScaleStyle())
+                .disabled(store.isMerging || store.isImportingMods)
+
                 if !store.mergeResultIsProtected {
                     Button {
                         activeSheet = .share(result.outputZipURL)
@@ -1391,6 +1592,27 @@ struct MergeFileView: View {
                             }
                             .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
 
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                let target = URL(fileURLWithPath: item.targetPath)
+                                store.requeueMergedFileForChainedMerge(
+                                    at: target,
+                                    isProtected: item.isProtectedOutput,
+                                    replaceExistingQueue: false,
+                                    language: language
+                                )
+                            } label: {
+                                Image(systemName: "arrow.up.circle.fill")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(mergeAccent)
+                                    .padding(7)
+                                    .background(mergeAccent.opacity(0.14))
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(TotoroxPressScaleStyle())
+                            .disabled(store.isMerging || store.isImportingMods)
+                            .accessibilityLabel("Ném lên gộp tiếp")
+
                             if !item.isProtectedOutput {
                                 Button {
                                     let target = URL(fileURLWithPath: item.targetPath)
@@ -1417,6 +1639,20 @@ struct MergeFileView: View {
                                     .background(Color.orange.opacity(0.14))
                                     .clipShape(Circle())
                             }
+
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                store.removeMergeHistoryItem(item)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(Color.red.opacity(0.85))
+                                    .padding(7)
+                                    .background(Color.red.opacity(0.12))
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(TotoroxPressScaleStyle())
+                            .accessibilityLabel(language.text("folders.action_delete"))
                         }
                     }
                     .padding(12)
@@ -1496,19 +1732,8 @@ private struct MultiZipDocumentPicker: UIViewControllerRepresentable {
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            onPick(urls)
+            let claimed = MergeWorkspaceStore.claimPickedInboxURLsSynchronously(urls)
+            onPick(claimed)
         }
     }
-}
-
-// MARK: - Share Sheet
-
-private struct ActivityShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

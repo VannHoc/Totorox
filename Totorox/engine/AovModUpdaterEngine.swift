@@ -41,17 +41,15 @@ public struct CachedResourcesSnapshot: Codable, Equatable, Sendable {
 }
 
 public enum ModUpdaterOutputFormat: String, CaseIterable, Identifiable, Sendable {
-    case zip
-    case patch3105 = "3105"
     case toto
+    case zip
 
     public var id: String { rawValue }
     public var fileExtension: String { rawValue }
     public var badgeTitle: String {
         switch self {
-        case .zip: return ".ZIP"
-        case .patch3105: return ".3105"
         case .toto: return ".toto"
+        case .zip: return ".ZIP"
         }
     }
 }
@@ -844,16 +842,10 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         let magic = (try? handle.read(upToCount: 10)) ?? Data()
         try? handle.close()
 
-        // Gói `.3105` mã hóa -> gửi nguyên tệp lên Server giải mã
+        // Định dạng `.3105` đã bị bỏ khỏi Cập Nhật Mod (chỉ giữ ở Đè file & Chuyển đổi định dạng)
         if magic.starts(with: Data("3105PATCH\0".utf8)) || oldModURL.pathExtension.lowercased() == "3105" {
-            let copied = workDir.appendingPathComponent(oldModURL.lastPathComponent)
-            try FileManager.default.copyItem(at: oldModURL, to: copied)
-            return PreparedOldModSlice(
-                uploadFileURL: copied,
-                unwrappedZipURL: nil,
-                isTemporaryUploadFile: true,
-                localHeavyHeadersByRelLower: [:],
-                isTotoSource: false
+            throw AovModUpdaterError.invalidOldModArchive(
+                "Định dạng .3105 không còn được hỗ trợ trong Cập Nhật Mod. Hãy chuyển sang .toto hoặc .zip trước."
             )
         }
 

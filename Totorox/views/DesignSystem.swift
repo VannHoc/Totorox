@@ -1396,15 +1396,179 @@ struct AppLogo: View {
 
 // MARK: - Share Sheet Helper
 
+/// Chuẩn bị bản sao/hardlink ổn định trong `Caches/TotoroxShareStaging/` để các Share Extension
+/// (đặc biệt Telegram, Zalo, AirDrop, Save to Files) luôn đọc được file trọn vẹn ngay cả khi
+/// file gốc nằm trong `tmp/`, `Library/Caches/`, container app khác, hoặc bị caller dọn ở `onDismiss`.
+enum TotoroxShareStaging {
+    private static let folderName = "TotoroxShareStaging"
+    private static let retentionInterval: TimeInterval = 30 * 60
+
+    static var rootDirectory: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent(folderName, isDirectory: true)
+    }
+
+    static func prepareShareItems(_ rawItems: [Any]) -> [Any] {
+        pruneExpiredAsync()
+        return rawItems.map { item in
+            guard let url = item as? URL, url.isFileURL else {
+                return item
+            }
+            let stagedURL = stageFileIfPossible(from: url)
+            return TotoroxShareFileItemSource(fileURL: stagedURL)
+        }
+    }
+
+    private static func stageFileIfPossible(from sourceURL: URL) -> URL {
+        let fm = FileManager.default
+        let hasScope = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasScope { sourceURL.stopAccessingSecurityScopedResource() }
+        }
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: sourceURL.path, isDirectory: &isDir), !isDir.boolValue else {
+            return sourceURL
+        }
+
+        let stagingDir = rootDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        } catch {
+            return sourceURL
+        }
+
+        let rawName = sourceURL.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let invalidChars = CharacterSet(charactersIn: "/\\:\0")
+        let cleanName = rawName.components(separatedBy: invalidChars).joined(separator: "_")
+        let finalName = cleanName.isEmpty ? "Totorox_File" : cleanName
+        let stagedURL = stagingDir.appendingPathComponent(finalName, isDirectory: false)
+
+        // Ưu tiên hardlink O(1) trên APFS: không tốn thêm dung lượng và giữ nguyên inode kể cả khi
+        // tệp gốc trong tmp/Caches bị xoá sau khi sheet đóng.
+        if (try? fm.linkItem(at: sourceURL, to: stagedURL)) != nil {
+            return stagedURL
+        }
+        if (try? fm.copyItem(at: sourceURL, to: stagedURL)) != nil {
+            return stagedURL
+        }
+        var coordError: NSError?
+        var copied = false
+        NSFileCoordinator().coordinate(readingItemAt: sourceURL, options: [], error: &coordError) { readableURL in
+            try? fm.removeItem(at: stagedURL)
+            copied = (try? fm.copyItem(at: readableURL, to: stagedURL)) != nil
+        }
+        if copied {
+            return stagedURL
+        }
+        try? fm.removeItem(at: stagingDir)
+        return sourceURL
+    }
+
+    static func pruneExpiredAsync() {
+        let root = rootDirectory
+        let cutoff = Date().addingTimeInterval(-retentionInterval)
+        DispatchQueue.global(qos: .utility).async {
+            let fm = FileManager.default
+            guard let dirs = try? fm.contentsOfDirectory(
+                at: root,
+                includingPropertiesForKeys: [.contentModificationDateKey, .creationDateKey],
+                options: [.skipsHiddenFiles]
+            ) else { return }
+            for dir in dirs {
+                let vals = try? dir.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
+                let stamp = vals?.contentModificationDate ?? vals?.creationDate ?? .distantPast
+                if stamp < cutoff {
+                    try? fm.removeItem(at: dir)
+                }
+            }
+        }
+    }
+}
+
+final class TotoroxShareFileItemSource: NSObject, UIActivityItemSource {
+    let fileURL: URL
+
+    init(fileURL: URL) {
+        self.fileURL = fileURL
+        super.init()
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        fileURL
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        itemForActivityType activityType: UIActivity.ActivityType?
+    ) -> Any? {
+        fileURL
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        subjectForActivityType activityType: UIActivity.ActivityType?
+    ) -> String {
+        fileURL.lastPathComponent
+    }
+
+    func activityViewController(
+        _ activityViewController: UIActivityViewController,
+        dataTypeIdentifierForActivityType activityType: UIActivity.ActivityType?
+    ) -> String {
+        let ext = fileURL.pathExtension.lowercased()
+        switch ext {
+        case "zip":
+            return UTType.zip.identifier
+        case "toto":
+            return TotoUTTypes.totoPackage.identifier
+        case "3105":
+            return TotoUTTypes.patch3105Package.identifier
+        default:
+            if !ext.isEmpty, let ut = UTType(filenameExtension: ext) {
+                return ut.identifier
+            }
+            return UTType.data.identifier
+        }
+    }
+}
+
 struct ActivityViewControllerWrapper: UIViewControllerRepresentable {
     let activityItems: [Any]
     var applicationActivities: [UIActivity]? = nil
 
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: activityItems, applicationActivities: applicationActivities)
+        let prepared = context.coordinator.prepareIfNeeded(rawItems: activityItems)
+        let vc = UIActivityViewController(activityItems: prepared, applicationActivities: applicationActivities)
+        if let popover = vc.popoverPresentationController {
+            let bounds = UIScreen.main.bounds
+            popover.sourceRect = CGRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1)
+            popover.permittedArrowDirections = []
+        }
+        vc.completionWithItemsHandler = { _, _, _, _ in
+            TotoroxShareStaging.pruneExpiredAsync()
+        }
+        return vc
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+
+    final class Coordinator {
+        private var cachedItems: [Any]?
+
+        func prepareIfNeeded(rawItems: [Any]) -> [Any] {
+            if let cachedItems {
+                return cachedItems
+            }
+            let prepared = TotoroxShareStaging.prepareShareItems(rawItems)
+            cachedItems = prepared
+            return prepared
+        }
+    }
 }
 
 // MARK: - Document Picker Helper
@@ -3199,6 +3363,7 @@ struct InAppNotificationsSheet: View {
     private struct NotificationTargetPost: Identifiable {
         let id: Int
         let summary: ForumPostSummary
+        let targetCommentId: Int?
     }
 
     @ObservedObject private var manager = InAppNotificationManager.shared
@@ -3348,6 +3513,7 @@ struct InAppNotificationsSheet: View {
         .fullScreenCover(item: $openedPost) { target in
             ForumPostDetailView(
                 summary: target.summary,
+                initialCommentId: target.targetCommentId,
                 onChanged: { _ in },
                 onDeleted: { _ in }
             )
@@ -3526,7 +3692,8 @@ struct InAppNotificationsSheet: View {
                 let resolvedTitle = (item.postTitle?.isEmpty == false) ? (item.postTitle ?? "") : item.title
                 openedPost = NotificationTargetPost(
                     id: pid,
-                    summary: ForumPostSummary(stubPostId: pid, title: resolvedTitle)
+                    summary: ForumPostSummary(stubPostId: pid, title: resolvedTitle),
+                    targetCommentId: item.commentId
                 )
             }
         } label: {

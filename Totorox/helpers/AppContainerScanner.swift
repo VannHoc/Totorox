@@ -226,7 +226,7 @@ struct CachedAppEntry: Codable {
 }
 
 struct AppScanSnapshot: Codable {
-    static let currentSchemaVersion: Int = 2
+    static let currentSchemaVersion: Int = 3
 
     let schemaVersion: Int
     let apps: [CachedAppEntry]
@@ -505,20 +505,30 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
         let proxyInfo = appInfoForBundleID(cleanBundleID) as? [String: Any] ?? [:]
         let proxyName = proxyInfo["name"] as? String
         let catalogMeta = bundleCatalog[cleanBundleID]
+        let bPath = preferredBundlePath
+            ?? (proxyInfo["bundlePath"] as? String)
+            ?? ContainerStore.launchServicesBundlePath(for: cleanBundleID)
+        let lsDisplayName = ContainerStore.launchServicesDisplayName(for: cleanBundleID)
 
-        let resolvedName = AppDisplayNamePolicy.resolve(
+        var resolvedName = AppDisplayNamePolicy.resolve(
             bundleID: cleanBundleID,
             // Metadata plist thường trả displayName = "" (rỗng, không phải nil):
             // `??` ở các call site không fallback sang tên csstore. Đưa tên
             // csstore vào đây để mọi luồng đăng ký đều có ứng viên cuối cùng.
-            candidates: [preferredName, catalogMeta?.displayName, proxyName,
-                         ContainerStore.launchServicesDisplayName(for: cleanBundleID)]
+            candidates: [preferredName, catalogMeta?.displayName, proxyName, lsDisplayName]
         )
-        let bPath = preferredBundlePath ?? (proxyInfo["bundlePath"] as? String)
+        if resolvedName.caseInsensitiveCompare(cleanBundleID) == .orderedSame,
+           let plistName = ContainerStore.readBundleDisplayName(at: bPath, bundleID: cleanBundleID) {
+            resolvedName = AppDisplayNamePolicy.resolve(
+                bundleID: cleanBundleID,
+                candidates: [plistName]
+            )
+        }
         let icon = preferredIcon
             ?? (proxyInfo["icon"] as? UIImage)
             ?? ContainerMetadataCache.shared.cachedIcon(for: cleanBundleID)
             ?? iconForBundleID(cleanBundleID)
+            ?? (bPath.flatMap { iconForBundlePath($0) })
 
         let info = AppContainerInfo(
             appName: resolvedName,
@@ -588,6 +598,86 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
         cacheLock.unlock()
         ContainerMetadataCache.shared.rebuildApplicationDirectoryListCache()
         return sorted
+    }
+
+    /// Bổ sung lại tên hiển thị, đường dẫn `.app` và icon cho các app đã đăng ký từ Stage 1
+    /// trước khi `.csstore` được đọc ở Stage 2, và fallback sang quét `Info.plist` trong thư mục
+    /// `.app` (đặc biệt trên iOS 16–18 hoặc bản iOS mới khi `.csstore` thiếu tên).
+    private func enrichCachedAppsWithDisplayNames(allowBundleRootScan: Bool) {
+        let currentApps: [AppContainerInfo] = withCacheLock {
+            var unique: [String: AppContainerInfo] = [:]
+            for (k, v) in cacheByBundleID where k == v.bundleID {
+                unique[v.bundleID.lowercased()] = v
+            }
+            return Array(unique.values)
+        }
+        guard !currentApps.isEmpty else { return }
+
+        var stillMissingName = 0
+        for app in currentApps {
+            let needsName = app.appName.caseInsensitiveCompare(app.bundleID) == .orderedSame
+            let needsPath = (app.bundlePath ?? "").isEmpty
+            let needsIcon = app.appIcon == nil
+            guard needsName || needsPath || needsIcon else { continue }
+
+            let bPath = app.bundlePath ?? ContainerStore.launchServicesBundlePath(for: app.bundleID)
+            let newName: String
+            if needsName {
+                let lsName = ContainerStore.launchServicesDisplayName(for: app.bundleID)
+                let plistName = ContainerStore.readBundleDisplayName(at: bPath, bundleID: app.bundleID)
+                newName = AppDisplayNamePolicy.resolve(
+                    bundleID: app.bundleID,
+                    candidates: [lsName, plistName, app.appName]
+                )
+            } else {
+                newName = app.appName
+            }
+            let newIcon = app.appIcon ?? bPath.flatMap { iconForBundlePath($0) }
+            if newName != app.appName || bPath != app.bundlePath || (app.appIcon == nil && newIcon != nil) {
+                storeInCache(AppContainerInfo(
+                    appName: newName,
+                    bundleID: app.bundleID,
+                    udid: app.udid,
+                    dataPath: app.dataPath,
+                    bundlePath: bPath,
+                    appIcon: newIcon
+                ))
+            }
+            if newName.caseInsensitiveCompare(app.bundleID) == .orderedSame {
+                stillMissingName += 1
+            }
+        }
+
+        // Nếu vẫn còn app bị tên = bundle ID (ví dụ iOS 16–18 tắt csstore parser hoặc layout mới),
+        // quét Info.plist ở `/var/containers/Bundle/Application`, `/Applications`, `/System/Applications`.
+        guard allowBundleRootScan, stillMissingName > 0 else { return }
+        let bundleCatalog = ContainerStore.applicationBundleMetadataCatalog()
+        guard !bundleCatalog.isEmpty else { return }
+
+        var upgraded = 0
+        for app in currentApps where app.appName.caseInsensitiveCompare(app.bundleID) == .orderedSame {
+            guard let latest = getCachedInfo(forBundleID: app.bundleID),
+                  latest.appName.caseInsensitiveCompare(latest.bundleID) == .orderedSame,
+                  let meta = bundleCatalog[latest.bundleID] else { continue }
+            let resolved = AppDisplayNamePolicy.resolve(
+                bundleID: latest.bundleID,
+                candidates: [meta.displayName]
+            )
+            if resolved.caseInsensitiveCompare(latest.bundleID) != .orderedSame {
+                storeInCache(AppContainerInfo(
+                    appName: resolved,
+                    bundleID: latest.bundleID,
+                    udid: latest.udid,
+                    dataPath: latest.dataPath,
+                    bundlePath: latest.bundlePath,
+                    appIcon: latest.appIcon
+                ))
+                upgraded += 1
+            }
+        }
+        if upgraded > 0 {
+            log("browser: enriched \(upgraded) app names from application bundle Info.plist")
+        }
     }
 
     /// Starts a non-blocking background container scan if not already running or completed.
@@ -921,6 +1011,9 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             // STAGE 2: Progressive MHA-C2 Discovery via LaunchServices Store (.csstore)
             #if !targetEnvironment(simulator)
             let lsStoreCandidates = ContainerStore.launchServicesStoreIdentifiers()
+            // Cập nhật ngay tên app từ `.csstore` cho các app đã đăng ký sớm ở Stage 1
+            // (lúc Stage 1 chạy thì `cachedLSStore` chưa được nạp nên dễ bị tên = bundle ID).
+            self.enrichCachedAppsWithDisplayNames(allowBundleRootScan: false)
             let prioritizedCandidates = MHAIdentifierCatalog.identifiers(
                 dynamic: [],
                 installed: [],
@@ -1159,6 +1252,9 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
                     log("browser: required \(bid) resolved")
                 }
             }
+            // Lần bổ sung tên cuối cùng (bao gồm đọc Info.plist từ .app bundle nếu vẫn còn app
+            // bị fallback về bundle ID — đặc biệt hữu ích trên iOS 16–18 và các bản iOS mới).
+            self.enrichCachedAppsWithDisplayNames(allowBundleRootScan: true)
             let finalSorted = self.buildSortedSnapshotFromCache()
             log("browser: inventory scan done apps=\(finalSorted.count) " +
                 "unresolved=\(ContainerMetadataCache.shared.unresolvedContainerCount) " +

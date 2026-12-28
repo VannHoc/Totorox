@@ -807,4 +807,139 @@ final class TotoInstallerTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: liveReplaceFile), Data("LIVE_REPLACE".utf8))
     }
+
+    @MainActor
+    func testPostCommitAdoptionMovesOriginalAfterJournalCommitAndRestoresStock() async throws {
+        let fm = FileManager.default
+        let root = tempDir.appendingPathComponent("adopt-container")
+        let docs = root.appendingPathComponent("Documents")
+        let work = tempDir.appendingPathComponent("work")
+        let history = tempDir.appendingPathComponent("history")
+        let package = tempDir.appendingPathComponent("adopt.toto")
+        let journal = work.appendingPathComponent("install_journal.json")
+        let original = docs.appendingPathComponent("stock.bin")
+        let added = docs.appendingPathComponent("new/nested/added.bin")
+        try fm.createDirectory(at: docs, withIntermediateDirectories: true)
+        try Data("original".utf8).write(to: original)
+        let before = try snapshotTree(at: root)
+        try writeUnsignedPlainToto(to: package, puts: [
+            ("stock.bin", Data("abc".utf8)), ("new/nested/added.bin", Data("xyz".utf8))
+        ])
+        let manager = OverwriteBackupManager(rootDirectory: history)
+        let reader = try TotoReader.open(url: package, trustedPublicKeys: [])
+        defer { reader.close() }
+        var captured: OverwriteBackupSession?
+        var states: [String] = []
+        func state() throws -> String {
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String: Any])
+            return try XCTUnwrap(json["state"] as? String)
+        }
+        func inode(_ url: URL) throws -> UInt64 {
+            let attributes = try fm.attributesOfItem(atPath: url.path)
+            return try XCTUnwrap(attributes[.systemFileNumber] as? NSNumber).uint64Value
+        }
+        try TotoInstaller.install(reader: reader, destRoot: root, workDir: work, grantAccess: alwaysGrant,
+            onCommittedBackup: { record in
+                do {
+                    states.append(try state())
+                    let backup = try XCTUnwrap(record.replacedFiles.first)
+                    XCTAssertEqual(try Data(contentsOf: backup.backupURL), Data("original".utf8))
+                } catch { XCTFail("Pre-commit snapshot unavailable: \(error)") }
+            },
+            onPostCommitAdoptBackup: { record in
+                do {
+                    states.append(try state())
+                    XCTAssertEqual(states.last, "committed")
+                    XCTAssertEqual(record.createdDirs, ["new/nested", "new"])
+                    let source = try XCTUnwrap(record.replacedFiles.first).backupURL
+                    let originalInode = try inode(source)
+                    let session = try XCTUnwrap(OverwriteBackupManager.adoptTotoBackupAfterCommit(
+                        backupsRoot: history, record: record, patchName: "adopt.toto",
+                        bundleID: "", appName: "Fixture"))
+                    captured = session
+                    let relative = try XCTUnwrap(session.entries.first { !$0.wasNewFile }?.backupRelativePath)
+                    let saved = history.appendingPathComponent(session.id.uuidString).appendingPathComponent(relative)
+                    XCTAssertFalse(fm.fileExists(atPath: source.path))
+                    XCTAssertEqual(try inode(saved), originalInode)
+                    XCTAssertEqual(try Data(contentsOf: saved), Data("original".utf8))
+                } catch { XCTFail("Post-commit adoption failed: \(error)") }
+            })
+        XCTAssertEqual(states, ["applying", "committed"])
+        XCTAssertFalse(fm.fileExists(atPath: journal.path))
+        XCTAssertFalse(fm.fileExists(atPath: work.appendingPathComponent("backup").path))
+        XCTAssertEqual(try Data(contentsOf: original), Data("abc".utf8))
+        XCTAssertEqual(try Data(contentsOf: added), Data("xyz".utf8))
+        let session = try XCTUnwrap(captured)
+        XCTAssertEqual(session.createdDirs, ["new/nested", "new"])
+        XCTAssertEqual(session.overwrittenCount, 1)
+        XCTAssertEqual(session.addedCount, 1)
+        for entry in session.entries {
+            let expected = Data((entry.wasNewFile ? "xyz" : "abc").utf8)
+            let digest = SHA256.hash(data: expected).map { String(format: "%02x", $0) }.joined()
+            XCTAssertEqual(entry.writtenSHA256, digest)
+        }
+        await manager.saveSessionAsync(session)
+        let reloaded = OverwriteBackupManager(rootDirectory: history)
+        let persisted = try XCTUnwrap(reloaded.sessions.first)
+        let result = await reloaded.restoreSession(persisted)
+        XCTAssertFalse(result.hasFailures)
+        XCTAssertEqual(result.restoredOriginalCount, 1)
+        XCTAssertEqual(result.deletedNewCount, 1)
+        XCTAssertEqual(try snapshotTree(at: root), before)
+        XCTAssertFalse(fm.fileExists(atPath: docs.appendingPathComponent("new").path))
+    }
+
+    func testTwelveFileBatchRollsBackInjectedFailureThenInstallsWithDefaultWorkers() throws {
+        let fm = FileManager.default
+        let root = tempDir.appendingPathComponent("batch-container")
+        let docs = root.appendingPathComponent("Documents")
+        let work = tempDir.appendingPathComponent("batch-work")
+        let package = tempDir.appendingPathComponent("batch.toto")
+        try fm.createDirectory(at: docs.appendingPathComponent("existing"), withIntermediateDirectories: true)
+        var puts: [(path: String, data: Data)] = []
+        var existing = Set<String>()
+        var additions = Set<String>()
+        for index in 0..<12 {
+            let path = index.isMultiple(of: 2) ? "existing/\(index).bin" : "new/deep/\(index).bin"
+            if index.isMultiple(of: 2) {
+                try Data("stock-\(index)".utf8).write(to: docs.appendingPathComponent(path))
+                existing.insert(path)
+            } else {
+                additions.insert(path)
+            }
+            puts.append((path, Data(repeating: UInt8(index + 1), count: 8192 + index)))
+        }
+        try Data("keep".utf8).write(to: docs.appendingPathComponent("unrelated"))
+        let stock = try snapshotTree(at: root)
+        try writeUnsignedPlainToto(to: package, puts: puts)
+        let interrupted = try TotoReader.open(url: package, trustedPublicKeys: [])
+        defer { interrupted.close() }
+        var moved = 0
+        XCTAssertThrowsError(try TotoInstaller.install(reader: interrupted, destRoot: root, workDir: work,
+            grantAccess: alwaysGrant, moveFile: { source, destination in
+                moved += 1
+                if moved == 9 { throw NSError(domain: "BatchInterruption", code: 9) }
+                try TotoInstaller.defaultMoveFile(source, destination)
+            })) { error in
+                XCTAssertEqual((error as NSError).domain, "BatchInterruption")
+            }
+        XCTAssertEqual(moved, 9)
+        XCTAssertEqual(try snapshotTree(at: root), stock)
+        XCTAssertFalse(fm.fileExists(atPath: docs.appendingPathComponent("new").path))
+        XCTAssertEqual(try TotoInstaller.recover(workDir: work, grantAccess: alwaysGrant), .none)
+
+        let reader = try TotoReader.open(url: package, trustedPublicKeys: [])
+        defer { reader.close() }
+        var committed: TotoInstallBackupRecord?
+        try TotoInstaller.install(reader: reader, destRoot: root, workDir: work, grantAccess: alwaysGrant,
+                                  onPostCommitAdoptBackup: { committed = $0 })
+        let record = try XCTUnwrap(committed)
+        XCTAssertEqual(Set(record.replacedFiles.map(\.relativePath)), existing)
+        XCTAssertEqual(Set(record.createdFiles.map(\.relativePath)), additions)
+        XCTAssertEqual(record.createdDirs, ["new/deep", "new"])
+        var expected = stock
+        for item in puts { expected["Documents/" + item.path] = item.data }
+        XCTAssertEqual(try snapshotTree(at: root), expected)
+        XCTAssertEqual(try TotoInstaller.recover(workDir: work, grantAccess: alwaysGrant), .none)
+    }
 }

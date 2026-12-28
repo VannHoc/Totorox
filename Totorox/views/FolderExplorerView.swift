@@ -487,6 +487,7 @@ struct FolderExplorerView: View {
 
     // Clipboard state
     @State private var clipboardItem: ClipboardItem? = nil
+    @State private var pasteMergePolicy: FileIOMergePolicy = .mergeOverwrite
 
     // Scroll restoration & indicators (keyed by canonical directory path)
     @State private var savedScrollItemID: [String: String] = [:]
@@ -990,7 +991,6 @@ struct FolderExplorerView: View {
             if !shareItems.isEmpty {
                 ActivityViewControllerWrapper(activityItems: shareItems)
                     .preferredColorScheme(themeManager.mode.colorScheme)
-                    .totoroxSheetChrome()
             }
         }
         .sheet(isPresented: $showImportPicker) {
@@ -1149,7 +1149,9 @@ struct FolderExplorerView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                     if entry.isAppContainer {
-                        if let bid = entry.bundleID, !bid.isEmpty {
+                        if let bid = entry.bundleID,
+                           !bid.isEmpty,
+                           entry.displayTitle.caseInsensitiveCompare(bid) != .orderedSame {
                             Text(bid)
                                 .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                                 .foregroundStyle(TotoroxTheme.textSecondary)
@@ -1310,7 +1312,9 @@ struct FolderExplorerView: View {
         }
 
         Button {
-            shareItems = [URL(fileURLWithPath: entry.path)]
+            let url = URL(fileURLWithPath: entry.path)
+            guard !ModStoreCache.shared.isProtectedURL(url) else { return }
+            shareItems = [url]
             showShareSheet = true
         } label: {
             Label(language.text("folders.action_share"), systemImage: "square.and.arrow.up")
@@ -1346,6 +1350,48 @@ struct FolderExplorerView: View {
             }
 
             Spacer()
+
+            Menu {
+                Button {
+                    pasteMergePolicy = .mergeOverwrite
+                } label: {
+                    Label(
+                        language.text("folders.paste_policy.merge"),
+                        systemImage: pasteMergePolicy == .mergeOverwrite ? "checkmark" : "square.stack.3d.down.right"
+                    )
+                }
+                Button {
+                    pasteMergePolicy = .smartSync
+                } label: {
+                    Label(
+                        language.text("folders.paste_policy.smart_sync"),
+                        systemImage: pasteMergePolicy == .smartSync ? "checkmark" : "bolt.horizontal.circle"
+                    )
+                }
+                Button {
+                    pasteMergePolicy = .skipExisting
+                } label: {
+                    Label(
+                        language.text("folders.paste_policy.skip_existing"),
+                        systemImage: pasteMergePolicy == .skipExisting ? "checkmark" : "forward.end"
+                    )
+                }
+                Button {
+                    pasteMergePolicy = .cleanReplace
+                } label: {
+                    Label(
+                        language.text("folders.paste_policy.clean_replace"),
+                        systemImage: pasteMergePolicy == .cleanReplace ? "checkmark" : "arrow.triangle.2.circlepath"
+                    )
+                }
+            } label: {
+                Image(systemName: pasteMergePolicy == .cleanReplace ? "exclamationmark.triangle.fill" : (pasteMergePolicy == .mergeOverwrite ? "slider.horizontal.3" : "bolt.badge.checkmark"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(pasteMergePolicy == .cleanReplace ? Color.orange : TotoroxTheme.mintAccent)
+                    .frame(width: 32, height: 32)
+                    .background((pasteMergePolicy == .cleanReplace ? Color.orange : TotoroxTheme.mintAccent).opacity(0.12))
+                    .clipShape(Circle())
+            }
 
             Button {
                 executePasteAction(clip)
@@ -1424,7 +1470,9 @@ struct FolderExplorerView: View {
             .disabled(disabled)
 
             Button {
-                let urls = selectedEntriesList.map { URL(fileURLWithPath: $0.path) }
+                let urls = selectedEntriesList
+                    .map { URL(fileURLWithPath: $0.path) }
+                    .filter { !ModStoreCache.shared.isProtectedURL($0) }
                 guard !urls.isEmpty else { return }
                 shareItems = urls
                 showShareSheet = true
@@ -1473,8 +1521,11 @@ struct FolderExplorerView: View {
     private var displayedEntries: [FileEntry] {
         let visibleEntries = entries.filter { entry in
             entry.name != ModStoreCache.protectedVaultFolderName
+                && entry.name != "TotoroxModStoreStaging"
                 && !entry.path.contains("/\(ModStoreCache.protectedVaultFolderName)/")
                 && !entry.path.hasSuffix("/\(ModStoreCache.protectedVaultFolderName)")
+                && !entry.path.contains("/TotoroxModStoreStaging/")
+                && !entry.path.hasSuffix("/TotoroxModStoreStaging")
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered: [FileEntry]
@@ -1800,9 +1851,17 @@ struct FolderExplorerView: View {
             totalCount: 1
         )
 
+        let bgGuard = FileIOBackgroundTaskGuard(name: "TotoroxFolderImport") {
+            Task { @MainActor in
+                progressModel.cancelCurrentTask()
+            }
+        }
+        bgGuard.begin()
+
         let worker = Task.detached(priority: .userInitiated) {
             defer {
                 if hasSecurityAccess { src.stopAccessingSecurityScopedResource() }
+                Task { @MainActor in bgGuard.end() }
             }
             _ = ContainerStore.ensureContainerAccess(for: baseDir.path, requireWrite: true)
             let totalItems = Self.countItemsRecursively(at: src)
@@ -1812,6 +1871,7 @@ struct FolderExplorerView: View {
             let result = await FileIOEngine.shared.copyAndMerge(
                 from: src,
                 to: dst,
+                maxConcurrency: 4,
                 progressHandler: { [throttle = FileProgressThrottle()] completed, currentName in
                     if throttle.shouldPublish(completed: completed, total: totalItems) {
                         Task { @MainActor in
@@ -1856,9 +1916,11 @@ struct FolderExplorerView: View {
             var sourceIsDirectory: ObjCBool = false
             if FileManager.default.fileExists(atPath: source.path, isDirectory: &sourceIsDirectory),
                sourceIsDirectory.boolValue {
-                let sourcePath = source.path
+                let sourcePath = source.resolvingSymlinksInPath().standardizedFileURL.path
+                let destPath = dest.resolvingSymlinksInPath().standardizedFileURL.path
                 let sourcePrefix = sourcePath.hasSuffix("/") ? sourcePath : sourcePath + "/"
-                if dest.path == sourcePath || dest.path.hasPrefix(sourcePrefix) {
+                let destPrefix = destPath.hasSuffix("/") ? destPath : destPath + "/"
+                if destPath == sourcePath || destPath.hasPrefix(sourcePrefix) || (pasteMergePolicy == .cleanReplace && sourcePath.hasPrefix(destPrefix)) {
                     presentOperationError(language.text("folders.error.paste_into_self"))
                     return
                 }
@@ -1885,7 +1947,18 @@ struct FolderExplorerView: View {
             subtitle: activeLanguage.text("folders.task.preparing")
         )
 
+        let activePolicy = pasteMergePolicy
+        let bgGuard = FileIOBackgroundTaskGuard(name: "TotoroxFolderPaste") {
+            Task { @MainActor in
+                progressModel.cancelCurrentTask()
+            }
+        }
+        bgGuard.begin()
+
         let worker = Task.detached(priority: .userInitiated) {
+            defer {
+                Task { @MainActor in bgGuard.end() }
+            }
             _ = ContainerStore.ensureContainerAccess(for: baseDir.path, requireWrite: true)
             let sources = clip.urls.map { $0.standardizedFileURL }
             let itemCounts = sources.map { Self.countItemsRecursively(at: $0) }
@@ -1900,6 +1973,7 @@ struct FolderExplorerView: View {
 
             var combinedSucceeded: [URL] = []
             var combinedSkipped: [URL] = []
+            var combinedSkippedUnchanged: [URL] = []
             var combinedFailed: [FileIOFailureRecord] = []
             var failedCutSources: [URL] = []
             var cancelled = false
@@ -1914,6 +1988,8 @@ struct FolderExplorerView: View {
                 let result = await FileIOEngine.shared.copyAndMerge(
                     from: source,
                     to: dest,
+                    mergePolicy: activePolicy,
+                    maxConcurrency: 4,
                     progressHandler: { completed, currentName in
                         let overall = baseCompleted + completed
                         if throttle.shouldPublish(completed: overall, total: totalItems) {
@@ -1934,6 +2010,7 @@ struct FolderExplorerView: View {
                 )
                 combinedSucceeded.append(contentsOf: result.succeeded)
                 combinedSkipped.append(contentsOf: result.skipped)
+                combinedSkippedUnchanged.append(contentsOf: result.skippedUnchanged)
                 combinedFailed.append(contentsOf: result.failed)
                 if result.isCancelled { cancelled = true }
 
@@ -1972,6 +2049,7 @@ struct FolderExplorerView: View {
                 succeeded: combinedSucceeded,
                 failed: combinedFailed,
                 skipped: combinedSkipped,
+                skippedUnchanged: combinedSkippedUnchanged,
                 isCancelled: cancelled
             )
             ContainerMetadataCache.shared.invalidate(path: baseDir.path)
@@ -1980,6 +2058,9 @@ struct FolderExplorerView: View {
                 self.clipboardItem = (clip.isCut && !failedCutSources.isEmpty)
                     ? ClipboardItem(urls: failedCutSources, isCut: true)
                     : nil
+                if activePolicy == .cleanReplace {
+                    self.pasteMergePolicy = .mergeOverwrite
+                }
                 self.outcomeResult = FileIOResultWrapper(result: mergedResult)
                 self.loadCurrentDirectory(forceRefresh: true)
             }
@@ -2013,12 +2094,22 @@ struct FolderExplorerView: View {
             subtitle: activeLanguage.text("folders.task.unpacking_archive")
         )
 
+        let bgGuard = FileIOBackgroundTaskGuard(name: "TotoroxArchiveExtract") {
+            Task { @MainActor in
+                progressModel.cancelCurrentTask()
+            }
+        }
+        bgGuard.begin()
+
         let worker = Task.detached(priority: .userInitiated) {
             _ = ContainerStore.ensureContainerAccess(for: destinationDir.path, requireWrite: true)
             let tempStaging = FileManager.default.temporaryDirectory
                 .appendingPathComponent("Extract_\(UUID().uuidString)", isDirectory: true)
             try? FileManager.default.createDirectory(at: tempStaging, withIntermediateDirectories: true)
-            defer { try? FileManager.default.removeItem(at: tempStaging) }
+            defer {
+                try? FileManager.default.removeItem(at: tempStaging)
+                Task { @MainActor in bgGuard.end() }
+            }
 
             do {
                 var extractedFileCount = 0
@@ -2092,6 +2183,8 @@ struct FolderExplorerView: View {
                 let result = await FileIOEngine.shared.copyAndMerge(
                     from: tempStaging,
                     to: destinationDir,
+                    preferMoveStagedSource: true,
+                    maxConcurrency: 4,
                     progressHandler: { [throttle = FileProgressThrottle()] completed, currentName in
                         if throttle.shouldPublish(completed: completed, total: totalItems) {
                             Task { @MainActor in

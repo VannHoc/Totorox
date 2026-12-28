@@ -833,7 +833,14 @@ struct UpdateModSkinView: View {
                     }
                 }
 
-                guard is3105 || isZip || isToto else {
+                if is3105 {
+                    try? FileManager.default.removeItem(at: stagedURL)
+                    throw AovModUpdaterError.invalidOldModArchive(
+                        "Định dạng .3105 không còn được hỗ trợ trong Cập Nhật Mod. Hãy chuyển sang .toto hoặc .zip trước."
+                    )
+                }
+
+                guard isZip || isToto else {
                     try? FileManager.default.removeItem(at: stagedURL)
                     throw AovModUpdaterError.invalidOldModArchive(
                         activeLanguage.text("overwrite.error_invalid_archive")
@@ -852,7 +859,7 @@ struct UpdateModSkinView: View {
                     self.selectedOldModURL = stagedURL
                     self.oldModSizeText = formattedSize
                     self.inputIsToto = isToto
-                    self.requiresPasswordInput = is3105 || totoRequiresPwd
+                    self.requiresPasswordInput = totoRequiresPwd
                     if !self.requiresPasswordInput { self.inputPassword = "" }
                     self.outputPassword = ""
                     self.outputFormat = .toto

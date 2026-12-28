@@ -569,7 +569,6 @@ struct ModStoreView: View {
         .sheet(item: $activeShareItem, onDismiss: cleanupActiveShareFile) { item in
             ActivityViewControllerWrapper(activityItems: item.urls)
                 .preferredColorScheme(themeManager.mode.colorScheme)
-                .totoroxSheetChrome()
         }
         .sheet(isPresented: $showCartSheet) {
             AOVModCartSheet(
@@ -2582,14 +2581,18 @@ struct ModStoreView: View {
                         if isAOVCatalog {
                             didConsumeRemoteQuota = true
                             do {
-                                try await Task.detached(priority: .userInitiated) {
+                                let finalURL: URL = try await Task.detached(priority: .userInitiated) {
                                     try ModStoreCache.shared.validateDownloadedFile(at: stagedURL, for: item)
+                                    if item.isProtectedNoExport {
+                                        ModStoreCache.shared.registerProtectedSHA256(item.sha256)
+                                        return try ModStoreCache.shared.moveStagedFileToProtectedVault(from: stagedURL)
+                                    }
+                                    return stagedURL
                                 }.value
                                 if item.isProtectedNoExport {
-                                    ModStoreCache.shared.registerProtectedSHA256(item.sha256)
-                                    protectedURLs.insert(stagedURL)
+                                    protectedURLs.insert(finalURL)
                                 }
-                                resolvedURLs.append(stagedURL)
+                                resolvedURLs.append(finalURL)
                             } catch {
                                 try? FileManager.default.removeItem(at: stagedURL)
                                 Task { await LicenseManager.shared.refresh() }
@@ -2841,6 +2844,7 @@ struct ModStoreView: View {
             )
         } else if isAOVCatalog {
             try? FileManager.default.removeItem(at: url)
+            MergeWorkspaceStore.cleanupStagedDirectoryIfNeeded(for: url)
         }
         overwriteDownloadedFile = false
     }
@@ -3241,8 +3245,10 @@ private struct ModStoreItemRow: View {
             return "Mod Map"
         case "fix_lag":
             return "Fix Lag"
-        case "menu_cheat":
-            return "Menu Cheat"
+        case "da_sac":
+            return "Đa sắc"
+        case "file_tong_hop":
+            return "File Tổng Hợp"
         case "hok_skin":
             return "Skin HoK"
         case "pubg_skin":

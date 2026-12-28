@@ -1,4 +1,5 @@
 import Foundation
+import zlib
 
 enum ZIPArchiveWriterError: Error, Equatable {
     case emptySelection
@@ -339,7 +340,7 @@ enum ZIPArchiveWriter {
     private static func streamAndComputeCRC32(_ sourceURL: URL, to destination: FileHandle) throws -> UInt32 {
         let source = try FileHandle(forReadingFrom: sourceURL)
         defer { try? source.close() }
-        var crc: UInt32 = 0xffff_ffff
+        var crc: uLong = zlib.crc32(0, nil, 0)
         while true {
             if Task.isCancelled {
                 throw CancellationError()
@@ -349,22 +350,18 @@ enum ZIPArchiveWriter {
             }
             guard let chunk, !chunk.isEmpty else { break }
             chunk.withUnsafeBytes { rawBuffer in
-                for byte in rawBuffer {
-                    let index = Int((crc ^ UInt32(byte)) & 0xff)
-                    crc = crcTable[index] ^ (crc >> 8)
+                guard let base = rawBuffer.bindMemory(to: Bytef.self).baseAddress else { return }
+                var offset = 0
+                let total = rawBuffer.count
+                while offset < total {
+                    let step = min(total - offset, Int(uInt.max))
+                    crc = zlib.crc32(crc, base.advanced(by: offset), uInt(step))
+                    offset += step
                 }
             }
             try destination.write(contentsOf: chunk)
         }
-        return crc ^ 0xffff_ffff
-    }
-
-    private static let crcTable: [UInt32] = (0..<256).map { value in
-        var crc = UInt32(value)
-        for _ in 0..<8 {
-            crc = (crc & 1) == 1 ? 0xedb8_8320 ^ (crc >> 1) : crc >> 1
-        }
-        return crc
+        return UInt32(truncatingIfNeeded: crc)
     }
 
     private static func currentOffset(_ handle: FileHandle) throws -> UInt64 {

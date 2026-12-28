@@ -285,4 +285,210 @@ final class OverwriteBackupManagerTests: XCTestCase {
         manager.finishRecorder(id: cancelledRecorder.sessionID)
         manager.finishRecorder(id: recorder.sessionID)
     }
+
+    // MARK: - Durable undo and drift
+
+    @MainActor
+    private func transactionFixture() throws -> (OverwriteBackupManager, URL) {
+        let live = tempRoot.appendingPathComponent("live", isDirectory: true)
+        try FileManager.default.createDirectory(at: live, withIntermediateDirectories: true)
+        return (OverwriteBackupManager(rootDirectory: tempRoot.appendingPathComponent("history")), live)
+    }
+
+    @MainActor
+    private func startRecorder(_ manager: OverwriteBackupManager, root: URL,
+                               name: String = "fixture.zip") throws -> OverwriteSessionRecorder {
+        let recorder = manager.createRecorder(patchName: name, bundleID: "", appName: "Fixture",
+                                              targetSubfolder: "", destinationRoot: root)
+        try recorder.preflightBackupSpace(estimatedBackupBytes: 0, minimumHeadroomBytes: 0)
+        try recorder.beginTransaction()
+        return recorder
+    }
+
+    @MainActor
+    func testInterruptedApplyingJournalRestoresOriginalAndRemovesOnlyCreatedTree() async throws {
+        let (writer, live) = try transactionFixture()
+        let fm = FileManager.default
+        let original = live.appendingPathComponent("stock.bin")
+        let sibling = live.appendingPathComponent("empty")
+        let added = live.appendingPathComponent("new/nested/added.bin")
+        let stock = Data([0, 42, 255, 0])
+        try stock.write(to: original)
+        try fm.createDirectory(at: sibling, withIntermediateDirectories: true)
+        let recorder = try startRecorder(writer, root: live)
+        try recorder.recordBeforeWriteThrowing(destinationURL: original, existedBefore: true)
+        try Data("mod".utf8).write(to: original)
+        try recorder.recordBeforeWriteThrowing(destinationURL: added, existedBefore: false)
+        try fm.createDirectory(at: added.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("added".utf8).write(to: added)
+        let journal = recorder.sessionDirectory.appendingPathComponent("transaction_journal.json")
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: journal)) as? [String: Any])
+        XCTAssertEqual(object["state"] as? String, "applying")
+        XCTAssertEqual(object["createdDirs"] as? [String], ["new/nested", "new"])
+        XCTAssertEqual((object["entries"] as? [[String: Any]])?.count, 2)
+
+        // Simulate a new process. The original recorder is intentionally never finalized.
+        let manager = OverwriteBackupManager(rootDirectory: writer.backupsRoot)
+        let reports = await manager.recoverInterruptedTransactions()
+        XCTAssertEqual(reports.count, 1)
+        let report = try XCTUnwrap(reports.first)
+        XCTAssertEqual(report.sessionID, recorder.sessionID)
+        XCTAssertEqual(report.outcome, "rolled_back")
+        XCTAssertEqual(report.restoredCount, 1)
+        XCTAssertEqual(report.deletedCount, 1)
+        XCTAssertEqual(try Data(contentsOf: original), stock)
+        XCTAssertFalse(fm.fileExists(atPath: added.path))
+        XCTAssertFalse(fm.fileExists(atPath: live.appendingPathComponent("new").path))
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath: sibling.path).isEmpty)
+        XCTAssertFalse(fm.fileExists(atPath: journal.path))
+        let secondPass = await manager.recoverInterruptedTransactions()
+        XCTAssertTrue(secondPass.isEmpty)
+    }
+
+    @MainActor
+    func testImpossibleHeadroomAndInvalidSnapshotAbortBeforeMutation() throws {
+        let (manager, live) = try transactionFixture()
+        let file = live.appendingPathComponent("asset")
+        let stock = Data("stock".utf8)
+        try stock.write(to: file)
+        let recorder = manager.createRecorder(patchName: "space.zip", bundleID: "", appName: "Fixture",
+                                              targetSubfolder: "", destinationRoot: live)
+        XCTAssertThrowsError(try recorder.preflightBackupSpace(estimatedBackupBytes: 0,
+                                                               minimumHeadroomBytes: Int64.max)) { error in
+            guard let typed = error as? OverwriteBackupError,
+                  case let .insufficientSpace(available, required) = typed else {
+                return XCTFail("Expected insufficientSpace, got \(error)")
+            }
+            XCTAssertEqual(required, Int64.max)
+            XCTAssertLessThan(available, required)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recorder.sessionDirectory.path))
+        XCTAssertEqual(try Data(contentsOf: file), stock)
+
+        // A stale type observation must fail closed, independently of the capacity check.
+        let strict = try startRecorder(manager, root: live)
+        XCTAssertThrowsError(try strict.recordBeforeWriteThrowing(destinationURL: file, existedBefore: true,
+                                                                  existingIsDirectory: true)) { error in
+            guard let typed = error as? OverwriteBackupError, case .snapshotFailed = typed else {
+                return XCTFail("Expected snapshotFailed, got \(error)")
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: file), stock)
+    }
+
+    @MainActor
+    func testRestoreReversesBothFileAndDirectoryTypeConflicts() async throws {
+        let (manager, live) = try transactionFixture()
+        let fm = FileManager.default
+        let tree = live.appendingPathComponent("tree")
+        let leaf = tree.appendingPathComponent("deep/leaf")
+        let empty = tree.appendingPathComponent("deep/empty")
+        let file = live.appendingPathComponent("file")
+        try fm.createDirectory(at: empty, withIntermediateDirectories: true)
+        try Data([0, 1, 2]).write(to: leaf)
+        try Data("stock".utf8).write(to: file)
+        let recorder = try startRecorder(manager, root: live)
+        try recorder.recordBeforeWriteThrowing(destinationURL: tree, existedBefore: true, existingIsDirectory: true)
+        try recorder.recordBeforeWriteThrowing(destinationURL: file, existedBefore: true)
+        try fm.removeItem(at: tree)
+        try Data("replacement".utf8).write(to: tree)
+        try fm.removeItem(at: file)
+        try fm.createDirectory(at: file, withIntermediateDirectories: false)
+        try Data("mod".utf8).write(to: file.appendingPathComponent("temporary"))
+        let session = try XCTUnwrap(recorder.finalize(succeededURLs: [tree, file]))
+        XCTAssertEqual(session.entries.map(\.entryKind), [.directory, .file])
+        await manager.saveSessionAsync(session)
+        let reloaded = OverwriteBackupManager(rootDirectory: manager.backupsRoot)
+        let saved = try XCTUnwrap(reloaded.sessions.first)
+        XCTAssertEqual(saved, session)
+        let result = await reloaded.restoreSession(saved)
+        XCTAssertFalse(result.hasFailures)
+        XCTAssertEqual(result.restoredOriginalCount, 2)
+        XCTAssertEqual(try Data(contentsOf: leaf), Data([0, 1, 2]))
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath: empty.path).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), Data("stock".utf8))
+    }
+
+    @MainActor
+    func testSameSizeDriftBlocksWholeRestoreUntilExplicitlyForced() async throws {
+        let (manager, live) = try transactionFixture()
+        let file = live.appendingPathComponent("asset")
+        let added = live.appendingPathComponent("added")
+        try Data("stock".utf8).write(to: file)
+        let recorder = try startRecorder(manager, root: live)
+        try recorder.recordBeforeWriteThrowing(destinationURL: file, existedBefore: true)
+        try recorder.recordBeforeWriteThrowing(destinationURL: added, existedBefore: false)
+        try Data("abc".utf8).write(to: file)
+        try Data("new".utf8).write(to: added)
+        let session = try XCTUnwrap(recorder.finalize(succeededURLs: [file, added]))
+        manager.saveSession(session)
+        XCTAssertEqual(session.entries.first?.writtenSHA256,
+                       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        let initial = await manager.detectRestoreDrift(for: session)
+        XCTAssertTrue(initial.isEmpty)
+        try Data("xyz".utf8).write(to: file)
+        let changed = await manager.detectRestoreDrift(for: session)
+        XCTAssertEqual(changed, ["asset"])
+        let blocked = await manager.restoreSession(session, forceOverwriteDrifted: false)
+        XCTAssertTrue(blocked.hasFailures)
+        XCTAssertEqual(blocked.driftedPaths, ["asset"])
+        XCTAssertEqual(blocked.totalProcessed, 0)
+        XCTAssertEqual(try Data(contentsOf: file), Data("xyz".utf8))
+        XCTAssertEqual(try Data(contentsOf: added), Data("new".utf8))
+        XCTAssertEqual(manager.sessions.first?.isRestored, false)
+        let forced = await manager.restoreSession(session, forceOverwriteDrifted: true)
+        XCTAssertFalse(forced.hasFailures)
+        XCTAssertEqual(try Data(contentsOf: file), Data("stock".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: added.path))
+    }
+
+    func testLegacySessionsJSONDecodesWithoutKindDigestOrCreatedDirectories() throws {
+        let json = """
+        [{
+          "id":"E461240A-F4DE-46EA-B232-DAB4F6832217", "patchName":"Legacy.zip",
+          "bundleID":"", "appName":"Fixture", "targetSubfolder":"", "destinationRootPath":"/fixture",
+          "createdAt":12345, "totalBackupBytes":5,
+          "entries":[{"id":"AFBAEE0D-1AAC-4BE3-AE37-12A2867CE693", "relativePath":"hero",
+            "destinationPath":"/fixture/hero", "backupRelativePath":"files/00000_hero",
+            "wasNewFile":false, "originalSize":5, "writtenSize":3}]
+        }]
+        """
+        let decoded = try JSONDecoder().decode([OverwriteBackupSession].self, from: Data(json.utf8))
+        let session = try XCTUnwrap(decoded.first)
+        let entry = try XCTUnwrap(session.entries.first)
+        XCTAssertEqual(entry.entryKind, .file)
+        XCTAssertNil(entry.writtenSHA256)
+        XCTAssertTrue(session.createdDirs.isEmpty)
+        XCTAssertEqual(entry.backupRelativePath, "files/00000_hero")
+        XCTAssertEqual(session.totalBackupBytes, 5)
+        XCTAssertEqual(try JSONDecoder().decode(OverwriteBackupSession.self, from: JSONEncoder().encode(session)), session)
+    }
+
+    @MainActor
+    func testLayeredRollbackRestoresNewestFirstAndStopsOnDrift() async throws {
+        let (manager, live) = try transactionFixture()
+        let file = live.appendingPathComponent("asset")
+        try Data("Stock".utf8).write(to: file)
+        for version in ["V1", "V2"] {
+            let recorder = try startRecorder(manager, root: live, name: version)
+            try recorder.recordBeforeWriteThrowing(destinationURL: file, existedBefore: true)
+            try Data(version.utf8).write(to: file)
+            let session = try XCTUnwrap(recorder.finalize(succeededURLs: [file]))
+            manager.saveSession(session)
+        }
+        // Empty bundle ID selects the sandbox-local fixture without accessing installed apps.
+        XCTAssertEqual(manager.activeSessions(forBundleID: "").map(\.patchName), ["V2", "V1"])
+        XCTAssertTrue(manager.activeSessions(forBundleID: "unrelated").isEmpty)
+        try Data("XX".utf8).write(to: file)
+        let stopped = await manager.restoreAllActiveSessions(forBundleID: "")
+        XCTAssertEqual(stopped.count, 1)
+        XCTAssertEqual(stopped.first?.driftedPaths, ["asset"])
+        XCTAssertEqual(manager.activeSessions(forBundleID: "").count, 2)
+        try Data("V2".utf8).write(to: file)
+        let results = await manager.restoreAllActiveSessions(forBundleID: "")
+        XCTAssertEqual(results.map(\.restoredOriginalCount), [1, 1])
+        XCTAssertTrue(results.allSatisfy { !$0.hasFailures })
+        XCTAssertTrue(manager.activeSessions(forBundleID: "").isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), Data("Stock".utf8))
+    }
 }

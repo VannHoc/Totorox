@@ -1,5 +1,65 @@
 import Foundation
 import Darwin
+#if canImport(UIKit)
+import UIKit
+#endif
+
+public final class FileIOBackgroundTaskGuard: @unchecked Sendable {
+    private let name: String
+    private let onExpire: (@Sendable () -> Void)?
+#if canImport(UIKit)
+    @MainActor private static var activeTaskCount: Int = 0
+    @MainActor private static var previousIdleTimerDisabled: Bool = false
+    @MainActor private var taskID: UIBackgroundTaskIdentifier = .invalid
+    @MainActor private var isActive: Bool = false
+#endif
+
+    public init(name: String, onExpire: (@Sendable () -> Void)? = nil) {
+        self.name = name
+        self.onExpire = onExpire
+    }
+
+    @MainActor
+    public func begin() {
+#if canImport(UIKit)
+        guard !isActive else { return }
+        isActive = true
+        if Self.activeTaskCount == 0 {
+            Self.previousIdleTimerDisabled = UIApplication.shared.isIdleTimerDisabled
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        Self.activeTaskCount += 1
+        taskID = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleExpiration()
+            }
+        }
+#endif
+    }
+
+    @MainActor
+    private func handleExpiration() {
+        onExpire?()
+        end()
+    }
+
+    @MainActor
+    public func end() {
+#if canImport(UIKit)
+        guard isActive else { return }
+        isActive = false
+        Self.activeTaskCount = max(0, Self.activeTaskCount - 1)
+        if Self.activeTaskCount == 0 {
+            UIApplication.shared.isIdleTimerDisabled = Self.previousIdleTimerDisabled
+        }
+        let current = taskID
+        taskID = .invalid
+        if current != .invalid {
+            UIApplication.shared.endBackgroundTask(current)
+        }
+#endif
+    }
+}
 
 public enum FileIOConflictKind: Equatable, Sendable {
     case fileExists
@@ -30,21 +90,62 @@ public struct FileIOFailureRecord: Equatable, Sendable {
     }
 }
 
+public enum FileIOMergePolicy: String, CaseIterable, Equatable, Sendable {
+    case mergeOverwrite
+    case skipExisting
+    case smartSync
+    case cleanReplace
+}
+
+public struct FileIOPreflightSummary: Equatable, Sendable {
+    public let totalFiles: Int
+    public let newFiles: Int
+    public let overwriteFiles: Int
+    public let unchangedFiles: Int
+    public let totalSourceBytes: Int64
+    public let estimatedBackupBytes: Int64
+
+    public init(
+        totalFiles: Int,
+        newFiles: Int,
+        overwriteFiles: Int,
+        unchangedFiles: Int,
+        totalSourceBytes: Int64,
+        estimatedBackupBytes: Int64
+    ) {
+        self.totalFiles = totalFiles
+        self.newFiles = newFiles
+        self.overwriteFiles = overwriteFiles
+        self.unchangedFiles = unchangedFiles
+        self.totalSourceBytes = totalSourceBytes
+        self.estimatedBackupBytes = estimatedBackupBytes
+    }
+}
+
+public typealias FileIOBeforeWriteItemHandler = @Sendable (
+    _ destinationURL: URL,
+    _ existedBefore: Bool,
+    _ existingIsDirectory: Bool
+) throws -> Void
+
 public struct FileIOResult: Equatable, Sendable {
     public var succeeded: [URL]
     public var failed: [FileIOFailureRecord]
     public var skipped: [URL]
+    public var skippedUnchanged: [URL]
     public var isCancelled: Bool
 
     public init(
         succeeded: [URL] = [],
         failed: [FileIOFailureRecord] = [],
         skipped: [URL] = [],
+        skippedUnchanged: [URL] = [],
         isCancelled: Bool = false
     ) {
         self.succeeded = succeeded
         self.failed = failed
         self.skipped = skipped
+        self.skippedUnchanged = skippedUnchanged
         self.isCancelled = isCancelled
     }
 }
@@ -52,11 +153,13 @@ public struct FileIOResult: Equatable, Sendable {
 public enum FileIOEngineError: Error, Equatable, LocalizedError {
     case symbolicLinkUnsupported
     case invalidDestination
+    case backupPreparationFailed(String)
 
     public var errorDescription: String? {
         switch self {
         case .symbolicLinkUnsupported: return AppLanguage.current.text("error.filemanager.symlink_unsupported")
         case .invalidDestination: return AppLanguage.current.text("error.fileio.invalid_destination")
+        case .backupPreparationFailed(let reason): return reason
         }
     }
 }
@@ -95,22 +198,168 @@ private final class FileIOConflictSession: @unchecked Sendable {
     }
 }
 
-private final class FileIOBatchContext {
+private final class FileIOBatchContext: @unchecked Sendable {
     let bufferSize: Int = 1_024 * 1_024
-    let buffer: UnsafeMutablePointer<UInt8>
     let syncEachFile: Bool
-    var createdDirectories = Set<String>()
-    var verifiedSafeAncestors = Set<String>()
-    var verifiedReadPaths = Set<String>()
-    var verifiedWritePaths = Set<String>()
+    private let lock = NSLock()
+    private let maxPooledBuffers = 6
+    private var bufferPool: [UnsafeMutablePointer<UInt8>] = []
+    private var createdDirectories = Set<String>()
+    private var verifiedSafeAncestors = Set<String>()
+    private var verifiedReadPaths = Set<String>()
+    private var verifiedWritePaths = Set<String>()
 
     init(syncEachFile: Bool = false) {
-        self.buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 1_024 * 1_024)
         self.syncEachFile = syncEachFile
     }
 
     deinit {
-        buffer.deallocate()
+        lock.lock()
+        let remaining = bufferPool
+        bufferPool.removeAll()
+        lock.unlock()
+        for ptr in remaining {
+            ptr.deallocate()
+        }
+    }
+
+    func acquireBuffer() -> UnsafeMutablePointer<UInt8> {
+        lock.lock()
+        if let reused = bufferPool.popLast() {
+            lock.unlock()
+            return reused
+        }
+        lock.unlock()
+        return UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+    }
+
+    func releaseBuffer(_ ptr: UnsafeMutablePointer<UInt8>) {
+        lock.lock()
+        if bufferPool.count < maxPooledBuffers {
+            bufferPool.append(ptr)
+            lock.unlock()
+        } else {
+            lock.unlock()
+            ptr.deallocate()
+        }
+    }
+
+    func hasCreatedDirectory(_ path: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return createdDirectories.contains(path)
+    }
+
+    func markCreatedDirectory(_ path: String) {
+        lock.lock()
+        createdDirectories.insert(path)
+        lock.unlock()
+    }
+
+    func hasSafeAncestor(_ path: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return verifiedSafeAncestors.contains(path)
+    }
+
+    func markSafeAncestor(_ path: String) {
+        lock.lock()
+        verifiedSafeAncestors.insert(path)
+        lock.unlock()
+    }
+
+    func hasVerifiedReadPath(_ path: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return verifiedReadPaths.contains(path)
+    }
+
+    func markVerifiedReadPath(_ path: String) {
+        lock.lock()
+        verifiedReadPaths.insert(path)
+        lock.unlock()
+    }
+
+    func hasVerifiedWritePath(_ path: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return verifiedWritePaths.contains(path)
+    }
+
+    func markVerifiedWritePath(_ path: String) {
+        lock.lock()
+        verifiedWritePaths.insert(path)
+        lock.unlock()
+    }
+}
+
+private final class FileIOResultAccumulator: @unchecked Sendable {
+    private let lock = NSLock()
+    private var result: FileIOResult
+
+    init(initial: FileIOResult = FileIOResult()) {
+        self.result = initial
+    }
+
+    @discardableResult
+    func appendSucceeded(_ url: URL) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        result.succeeded.append(url)
+        return totalDoneUnlocked
+    }
+
+    @discardableResult
+    func appendFailed(_ record: FileIOFailureRecord) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        result.failed.append(record)
+        return totalDoneUnlocked
+    }
+
+    @discardableResult
+    func appendSkipped(_ url: URL) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        result.skipped.append(url)
+        return totalDoneUnlocked
+    }
+
+    @discardableResult
+    func appendSkippedUnchanged(_ url: URL) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        result.skippedUnchanged.append(url)
+        return totalDoneUnlocked
+    }
+
+    func markCancelled() {
+        lock.lock()
+        result.isCancelled = true
+        lock.unlock()
+    }
+
+    func merge(_ other: FileIOResult) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        result.succeeded.append(contentsOf: other.succeeded)
+        result.failed.append(contentsOf: other.failed)
+        result.skipped.append(contentsOf: other.skipped)
+        result.skippedUnchanged.append(contentsOf: other.skippedUnchanged)
+        if other.isCancelled {
+            result.isCancelled = true
+        }
+        return totalDoneUnlocked
+    }
+
+    func snapshot() -> FileIOResult {
+        lock.lock()
+        defer { lock.unlock() }
+        return result
+    }
+
+    private var totalDoneUnlocked: Int {
+        result.succeeded.count + result.skipped.count + result.skippedUnchanged.count + result.failed.count
     }
 }
 
@@ -158,8 +407,13 @@ public final class FileIOEngine: @unchecked Sendable {
     public func copyAndMerge(
         from sourceURL: URL,
         to destinationURL: URL,
+        mergePolicy: FileIOMergePolicy = .mergeOverwrite,
+        preferMoveStagedSource: Bool = false,
+        maxConcurrency: Int = 4,
+        abortOnBackupFailure: Bool = true,
         progressHandler: (@Sendable (_ completedCount: Int, _ currentItemName: String) -> Void)? = nil,
         byteProgressHandler: FileIOByteProgressHandler? = nil,
+        beforeWriteItem: FileIOBeforeWriteItemHandler? = nil,
         conflictResolver: @escaping FileIOConflictResolver
     ) async -> FileIOResult {
         let cancelState = FileIOCancellationState()
@@ -177,9 +431,9 @@ public final class FileIOEngine: @unchecked Sendable {
             let initialDest = destinationURL.standardizedFileURL
 
             _ = ContainerStore.ensureContainerAccess(for: standardizedSource.path, requireWrite: false)
-            batchContext.verifiedReadPaths.insert(standardizedSource.path)
+            batchContext.markVerifiedReadPath(standardizedSource.path)
             _ = ContainerStore.ensureContainerAccess(for: initialDest.path, requireWrite: true)
-            batchContext.verifiedWritePaths.insert(initialDest.path)
+            batchContext.markVerifiedWritePath(initialDest.path)
 
             var isDir: ObjCBool = false
             var st = stat()
@@ -240,12 +494,21 @@ public final class FileIOEngine: @unchecked Sendable {
             }
 
             if isDir.boolValue {
-                let sourcePath = standardizedSource.path
+                let sourcePath = standardizedSource.resolvingSymlinksInPath().standardizedFileURL.path
+                let destPath = resolvedDest.resolvingSymlinksInPath().standardizedFileURL.path
                 let sourcePrefix = sourcePath.hasSuffix("/") ? sourcePath : sourcePath + "/"
-                if resolvedDest.standardizedFileURL.path.hasPrefix(sourcePrefix) {
+                let destPrefix = destPath.hasSuffix("/") ? destPath : destPath + "/"
+                if destPath.hasPrefix(sourcePrefix) {
                     result.failed.append(FileIOFailureRecord(
                         url: resolvedDest,
                         reason: "A folder cannot be copied or moved into itself."
+                    ))
+                    return result
+                }
+                if mergePolicy == .cleanReplace && sourcePath.hasPrefix(destPrefix) {
+                    result.failed.append(FileIOFailureRecord(
+                        url: resolvedDest,
+                        reason: "Cannot cleanly replace a folder using one of its own subfolders."
                     ))
                     return result
                 }
@@ -270,7 +533,14 @@ public final class FileIOEngine: @unchecked Sendable {
                 progressHandler: progressHandler,
                 byteProgressHandler: byteProgressHandler,
                 conflictResolver: conflictResolver,
-                batchContext: batchContext
+                batchContext: batchContext,
+                beforeWriteFile: nil,
+                beforeWriteItem: beforeWriteItem,
+                mergePolicy: mergePolicy,
+                preferMoveSource: preferMoveStagedSource,
+                skipUnchanged: mergePolicy == .smartSync,
+                maxConcurrency: max(1, min(maxConcurrency, 4)),
+                abortOnBackupFailure: abortOnBackupFailure
             )
 
             return result
@@ -281,6 +551,20 @@ public final class FileIOEngine: @unchecked Sendable {
         } onCancel: {
             cancelState.cancel()
             workerTask.cancel()
+        }
+    }
+
+    private func invokeBeforeWrite(
+        destination: URL,
+        existedBefore: Bool,
+        existingIsDirectory: Bool,
+        beforeWriteItem: FileIOBeforeWriteItemHandler?,
+        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) throws -> Void)?
+    ) throws {
+        if let beforeWriteItem {
+            try beforeWriteItem(destination, existedBefore, existingIsDirectory)
+        } else if let beforeWriteFile {
+            try beforeWriteFile(destination, existedBefore)
         }
     }
 
@@ -295,11 +579,17 @@ public final class FileIOEngine: @unchecked Sendable {
         byteProgressHandler: FileIOByteProgressHandler? = nil,
         conflictResolver: FileIOConflictResolver,
         batchContext: FileIOBatchContext? = nil,
-        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) -> Void)? = nil
+        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) throws -> Void)? = nil,
+        beforeWriteItem: FileIOBeforeWriteItemHandler? = nil,
+        mergePolicy: FileIOMergePolicy = .mergeOverwrite,
+        preferMoveSource: Bool = false,
+        skipUnchanged: Bool = false,
+        maxConcurrency: Int = 4,
+        abortOnBackupFailure: Bool = true
     ) async {
         await Task.yield()
         defer {
-            let totalDone = result.succeeded.count + result.skipped.count + result.failed.count
+            let totalDone = result.succeeded.count + result.skipped.count + result.skippedUnchanged.count + result.failed.count
             progressHandler?(totalDone, source.lastPathComponent)
         }
         if cancelState.isCancelled || result.isCancelled {
@@ -319,9 +609,9 @@ public final class FileIOEngine: @unchecked Sendable {
         let exactDestination = destination.standardizedFileURL
         if let ctx = batchContext {
             let parentPath = exactDestination.deletingLastPathComponent().path
-            if !ctx.verifiedWritePaths.contains(parentPath) {
+            if !ctx.hasVerifiedWritePath(parentPath) {
                 _ = ContainerStore.ensureContainerAccess(for: exactDestination.path, requireWrite: true)
-                ctx.verifiedWritePaths.insert(parentPath)
+                ctx.markVerifiedWritePath(parentPath)
             }
         } else {
             _ = ContainerStore.ensureContainerAccess(for: exactDestination.path, requireWrite: true)
@@ -356,7 +646,7 @@ public final class FileIOEngine: @unchecked Sendable {
         }
 
         let destParent = exactDestination.deletingLastPathComponent()
-        if !(batchContext?.verifiedSafeAncestors.contains(destParent.path) ?? false) {
+        if !(batchContext?.hasSafeAncestor(destParent.path) ?? false) {
             if Self.isSymbolicLink(at: destParent) {
                 result.failed.append(FileIOFailureRecord(
                     url: exactDestination,
@@ -387,23 +677,44 @@ public final class FileIOEngine: @unchecked Sendable {
                     byteProgressHandler: byteProgressHandler,
                     conflictResolver: conflictResolver,
                     batchContext: batchContext,
-                    beforeWriteFile: beforeWriteFile
+                    beforeWriteFile: beforeWriteFile,
+                    beforeWriteItem: beforeWriteItem,
+                    mergePolicy: mergePolicy,
+                    preferMoveSource: preferMoveSource,
+                    skipUnchanged: skipUnchanged,
+                    maxConcurrency: maxConcurrency,
+                    abortOnBackupFailure: abortOnBackupFailure
                 )
             } else {
                 do {
-                    beforeWriteFile?(exactDestination, false)
+                    try invokeBeforeWrite(
+                        destination: exactDestination,
+                        existedBefore: false,
+                        existingIsDirectory: false,
+                        beforeWriteItem: beforeWriteItem,
+                        beforeWriteFile: beforeWriteFile
+                    )
+                } catch {
+                    result.failed.append(FileIOFailureRecord(url: exactDestination, reason: error.localizedDescription))
+                    if abortOnBackupFailure {
+                        cancelState.cancel()
+                        result.isCancelled = true
+                    }
+                    return
+                }
+                do {
                     try copySingleFile(
                         from: source,
                         to: exactDestination,
                         batchContext: batchContext,
+                        preferMoveSource: preferMoveSource,
                         cancelCheck: { cancelState.isCancelled },
                         byteProgressHandler: byteProgressHandler
                     )
+                    // File is already committed on disk — always record in `succeeded` so rollback history never omits it.
+                    result.succeeded.append(exactDestination)
                     if cancelState.isCancelled {
                         result.isCancelled = true
-                        result.skipped.append(source)
-                    } else {
-                        result.succeeded.append(exactDestination)
                     }
                 } catch is CancellationError {
                     result.isCancelled = true
@@ -417,6 +728,33 @@ public final class FileIOEngine: @unchecked Sendable {
 
         // Exact destination path EXISTS on disk:
         if sourceIsDir && destIsDir {
+            if mergePolicy == .cleanReplace {
+                do {
+                    try await replaceDirectoryCleanly(
+                        source: source,
+                        destination: exactDestination,
+                        conflictSession: conflictSession,
+                        result: &result,
+                        cancelState: cancelState,
+                        progressHandler: progressHandler,
+                        byteProgressHandler: byteProgressHandler,
+                        conflictResolver: conflictResolver,
+                        batchContext: batchContext,
+                        beforeWriteFile: beforeWriteFile,
+                        beforeWriteItem: beforeWriteItem,
+                        preferMoveSource: preferMoveSource,
+                        maxConcurrency: maxConcurrency,
+                        abortOnBackupFailure: abortOnBackupFailure
+                    )
+                } catch is CancellationError {
+                    result.isCancelled = true
+                    result.skipped.append(source)
+                } catch {
+                    result.failed.append(FileIOFailureRecord(url: exactDestination, reason: error.localizedDescription))
+                }
+                return
+            }
+
             // 1. Folder -> Folder: Automatically merge recursively (NEVER prompt for conflict)
             result.succeeded.append(exactDestination)
             await copyChildrenRecursively(
@@ -429,28 +767,59 @@ public final class FileIOEngine: @unchecked Sendable {
                 byteProgressHandler: byteProgressHandler,
                 conflictResolver: conflictResolver,
                 batchContext: batchContext,
-                beforeWriteFile: beforeWriteFile
+                beforeWriteFile: beforeWriteFile,
+                beforeWriteItem: beforeWriteItem,
+                mergePolicy: mergePolicy,
+                preferMoveSource: preferMoveSource,
+                skipUnchanged: skipUnchanged,
+                maxConcurrency: maxConcurrency,
+                abortOnBackupFailure: abortOnBackupFailure
             )
             return
         }
 
         if !sourceIsDir && !destIsDir {
             // 2. File -> File collision
-            if conflictSession.shouldReplaceAllConflicts {
+            if mergePolicy == .skipExisting {
+                result.skipped.append(source)
+                return
+            }
+            if (skipUnchanged || mergePolicy == .smartSync),
+               Self.filesHaveIdenticalContent(at: source, and: exactDestination) {
+                result.skippedUnchanged.append(source)
+                return
+            }
+
+            if conflictSession.shouldReplaceAllConflicts || mergePolicy == .smartSync || mergePolicy == .cleanReplace {
                 do {
-                    beforeWriteFile?(exactDestination, true)
+                    try invokeBeforeWrite(
+                        destination: exactDestination,
+                        existedBefore: true,
+                        existingIsDirectory: false,
+                        beforeWriteItem: beforeWriteItem,
+                        beforeWriteFile: beforeWriteFile
+                    )
+                } catch {
+                    result.failed.append(FileIOFailureRecord(url: exactDestination, reason: error.localizedDescription))
+                    if abortOnBackupFailure {
+                        cancelState.cancel()
+                        result.isCancelled = true
+                    }
+                    return
+                }
+                do {
                     try copySingleFile(
                         from: source,
                         to: exactDestination,
                         batchContext: batchContext,
+                        preferMoveSource: preferMoveSource,
                         cancelCheck: { cancelState.isCancelled },
                         byteProgressHandler: byteProgressHandler
                     )
+                    // File is already committed on disk — always record in `succeeded` so rollback history never omits it.
+                    result.succeeded.append(exactDestination)
                     if cancelState.isCancelled {
                         result.isCancelled = true
-                        result.skipped.append(source)
-                    } else {
-                        result.succeeded.append(exactDestination)
                     }
                 } catch is CancellationError {
                     result.isCancelled = true
@@ -465,19 +834,34 @@ public final class FileIOEngine: @unchecked Sendable {
             switch userChoice {
             case .replace:
                 do {
-                    beforeWriteFile?(exactDestination, true)
+                    try invokeBeforeWrite(
+                        destination: exactDestination,
+                        existedBefore: true,
+                        existingIsDirectory: false,
+                        beforeWriteItem: beforeWriteItem,
+                        beforeWriteFile: beforeWriteFile
+                    )
+                } catch {
+                    result.failed.append(FileIOFailureRecord(url: exactDestination, reason: error.localizedDescription))
+                    if abortOnBackupFailure {
+                        cancelState.cancel()
+                        result.isCancelled = true
+                    }
+                    return
+                }
+                do {
                     try copySingleFile(
                         from: source,
                         to: exactDestination,
                         batchContext: batchContext,
+                        preferMoveSource: preferMoveSource,
                         cancelCheck: { cancelState.isCancelled },
                         byteProgressHandler: byteProgressHandler
                     )
+                    // File is already committed on disk — always record in `succeeded` so rollback history never omits it.
+                    result.succeeded.append(exactDestination)
                     if cancelState.isCancelled {
                         result.isCancelled = true
-                        result.skipped.append(source)
-                    } else {
-                        result.succeeded.append(exactDestination)
                     }
                 } catch is CancellationError {
                     result.isCancelled = true
@@ -489,19 +873,34 @@ public final class FileIOEngine: @unchecked Sendable {
                 conflictSession.enableReplaceAll()
                 self.shouldReplaceAllConflicts = true
                 do {
-                    beforeWriteFile?(exactDestination, true)
+                    try invokeBeforeWrite(
+                        destination: exactDestination,
+                        existedBefore: true,
+                        existingIsDirectory: false,
+                        beforeWriteItem: beforeWriteItem,
+                        beforeWriteFile: beforeWriteFile
+                    )
+                } catch {
+                    result.failed.append(FileIOFailureRecord(url: exactDestination, reason: error.localizedDescription))
+                    if abortOnBackupFailure {
+                        cancelState.cancel()
+                        result.isCancelled = true
+                    }
+                    return
+                }
+                do {
                     try copySingleFile(
                         from: source,
                         to: exactDestination,
                         batchContext: batchContext,
+                        preferMoveSource: preferMoveSource,
                         cancelCheck: { cancelState.isCancelled },
                         byteProgressHandler: byteProgressHandler
                     )
+                    // File is already committed on disk — always record in `succeeded` so rollback history never omits it.
+                    result.succeeded.append(exactDestination)
                     if cancelState.isCancelled {
                         result.isCancelled = true
-                        result.skipped.append(source)
-                    } else {
-                        result.succeeded.append(exactDestination)
                     }
                 } catch is CancellationError {
                     result.isCancelled = true
@@ -519,6 +918,10 @@ public final class FileIOEngine: @unchecked Sendable {
         }
 
         // 3. Type conflict (File -> Folder or Folder -> File)
+        if mergePolicy == .skipExisting {
+            result.skipped.append(source)
+            return
+        }
         if !conflictSession.shouldReplaceAllConflicts {
             let conflictKind: FileIOConflictKind = (!sourceIsDir && destIsDir)
                 ? .fileOverwritingFolder
@@ -553,13 +956,107 @@ public final class FileIOEngine: @unchecked Sendable {
                 byteProgressHandler: byteProgressHandler,
                 conflictResolver: conflictResolver,
                 batchContext: batchContext,
-                beforeWriteFile: beforeWriteFile
+                beforeWriteFile: beforeWriteFile,
+                beforeWriteItem: beforeWriteItem,
+                preferMoveSource: preferMoveSource,
+                maxConcurrency: maxConcurrency,
+                abortOnBackupFailure: abortOnBackupFailure
             )
         } catch is CancellationError {
             result.isCancelled = true
             result.skipped.append(source)
         } catch {
             result.failed.append(FileIOFailureRecord(url: exactDestination, reason: error.localizedDescription))
+        }
+    }
+
+    private func replaceDirectoryCleanly(
+        source: URL,
+        destination exactDestination: URL,
+        conflictSession: FileIOConflictSession,
+        result: inout FileIOResult,
+        cancelState: FileIOCancellationState,
+        progressHandler: (@Sendable (_ completedCount: Int, _ currentItemName: String) -> Void)?,
+        byteProgressHandler: FileIOByteProgressHandler?,
+        conflictResolver: FileIOConflictResolver,
+        batchContext: FileIOBatchContext?,
+        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) throws -> Void)?,
+        beforeWriteItem: FileIOBeforeWriteItemHandler?,
+        preferMoveSource: Bool,
+        maxConcurrency: Int,
+        abortOnBackupFailure: Bool
+    ) async throws {
+        let parentDir = exactDestination.deletingLastPathComponent()
+        let displacedURL = parentDir.appendingPathComponent(".totorox-displaced-\(UUID().uuidString)")
+        let stagedDir = parentDir.appendingPathComponent(".totorox-stagedir-\(UUID().uuidString)")
+        var stagedDirCommitted = false
+        defer {
+            if !stagedDirCommitted {
+                try? removeExistingItem(at: stagedDir)
+            }
+        }
+        try Self.createDirectoryIfNeeded(at: stagedDir, batchContext: batchContext)
+        var stagedResult = FileIOResult()
+        await copyChildrenRecursively(
+            from: source,
+            to: stagedDir,
+            conflictSession: conflictSession,
+            result: &stagedResult,
+            cancelState: cancelState,
+            progressHandler: progressHandler,
+            byteProgressHandler: byteProgressHandler,
+            conflictResolver: conflictResolver,
+            batchContext: batchContext,
+            beforeWriteFile: nil,
+            beforeWriteItem: nil,
+            mergePolicy: .mergeOverwrite,
+            preferMoveSource: preferMoveSource,
+            skipUnchanged: false,
+            maxConcurrency: maxConcurrency,
+            abortOnBackupFailure: abortOnBackupFailure
+        )
+        if stagedResult.isCancelled || !stagedResult.failed.isEmpty || cancelState.isCancelled {
+            result.failed.append(contentsOf: stagedResult.failed)
+            result.skipped.append(contentsOf: stagedResult.skipped)
+            if stagedResult.isCancelled || cancelState.isCancelled {
+                result.isCancelled = true
+            }
+            return
+        }
+
+        do {
+            try invokeBeforeWrite(
+                destination: exactDestination,
+                existedBefore: true,
+                existingIsDirectory: true,
+                beforeWriteItem: beforeWriteItem,
+                beforeWriteFile: beforeWriteFile
+            )
+        } catch {
+            if abortOnBackupFailure {
+                cancelState.cancel()
+                result.isCancelled = true
+            }
+            throw error
+        }
+
+        try fileManager.moveItem(at: exactDestination, to: displacedURL)
+        do {
+            try fileManager.moveItem(at: stagedDir, to: exactDestination)
+            stagedDirCommitted = true
+        } catch {
+            try? fileManager.moveItem(at: displacedURL, to: exactDestination)
+            throw error
+        }
+        try? removeExistingItem(at: displacedURL)
+        result.succeeded.append(exactDestination)
+        let stagedBasePath = stagedDir.standardizedFileURL.path
+        let stagedPrefix = stagedBasePath.hasSuffix("/") ? stagedBasePath : stagedBasePath + "/"
+        for childURL in stagedResult.succeeded {
+            let childPath = childURL.standardizedFileURL.path
+            guard childPath.hasPrefix(stagedPrefix) else { continue }
+            let rel = String(childPath.dropFirst(stagedPrefix.count))
+            result.succeeded.append(exactDestination.appendingPathComponent(rel))
         }
     }
 
@@ -574,7 +1071,11 @@ public final class FileIOEngine: @unchecked Sendable {
         byteProgressHandler: FileIOByteProgressHandler?,
         conflictResolver: FileIOConflictResolver,
         batchContext: FileIOBatchContext?,
-        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) -> Void)?
+        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) throws -> Void)?,
+        beforeWriteItem: FileIOBeforeWriteItemHandler?,
+        preferMoveSource: Bool = false,
+        maxConcurrency: Int = 4,
+        abortOnBackupFailure: Bool = true
     ) async throws {
         let parentDir = exactDestination.deletingLastPathComponent()
         let displacedURL = parentDir.appendingPathComponent(".totorox-displaced-\(UUID().uuidString)")
@@ -591,11 +1092,28 @@ public final class FileIOEngine: @unchecked Sendable {
                 from: source,
                 to: stagedURL,
                 batchContext: batchContext,
+                preferMoveSource: preferMoveSource,
                 cancelCheck: { cancelState.isCancelled },
                 byteProgressHandler: byteProgressHandler
             )
             if cancelState.isCancelled {
                 throw CancellationError()
+            }
+            // Snapshot displaced directory tree BEFORE displacing & deleting it.
+            do {
+                try invokeBeforeWrite(
+                    destination: exactDestination,
+                    existedBefore: true,
+                    existingIsDirectory: true,
+                    beforeWriteItem: beforeWriteItem,
+                    beforeWriteFile: beforeWriteFile
+                )
+            } catch {
+                if abortOnBackupFailure {
+                    cancelState.cancel()
+                    result.isCancelled = true
+                }
+                throw error
             }
             try fileManager.moveItem(at: exactDestination, to: displacedURL)
             do {
@@ -633,7 +1151,13 @@ public final class FileIOEngine: @unchecked Sendable {
             byteProgressHandler: byteProgressHandler,
             conflictResolver: conflictResolver,
             batchContext: batchContext,
-            beforeWriteFile: nil
+            beforeWriteFile: nil,
+            beforeWriteItem: nil,
+            mergePolicy: .mergeOverwrite,
+            preferMoveSource: preferMoveSource,
+            skipUnchanged: false,
+            maxConcurrency: maxConcurrency,
+            abortOnBackupFailure: abortOnBackupFailure
         )
         if stagedResult.isCancelled || !stagedResult.failed.isEmpty || cancelState.isCancelled {
             result.failed.append(contentsOf: stagedResult.failed)
@@ -644,7 +1168,21 @@ public final class FileIOEngine: @unchecked Sendable {
             return
         }
 
-        beforeWriteFile?(exactDestination, true)
+        do {
+            try invokeBeforeWrite(
+                destination: exactDestination,
+                existedBefore: true,
+                existingIsDirectory: false,
+                beforeWriteItem: beforeWriteItem,
+                beforeWriteFile: beforeWriteFile
+            )
+        } catch {
+            if abortOnBackupFailure {
+                cancelState.cancel()
+                result.isCancelled = true
+            }
+            throw error
+        }
         try fileManager.moveItem(at: exactDestination, to: displacedURL)
         do {
             try fileManager.moveItem(at: stagedDir, to: exactDestination)
@@ -676,7 +1214,13 @@ public final class FileIOEngine: @unchecked Sendable {
         byteProgressHandler: FileIOByteProgressHandler? = nil,
         conflictResolver: FileIOConflictResolver,
         batchContext: FileIOBatchContext? = nil,
-        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) -> Void)? = nil
+        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) throws -> Void)? = nil,
+        beforeWriteItem: FileIOBeforeWriteItemHandler? = nil,
+        mergePolicy: FileIOMergePolicy = .mergeOverwrite,
+        preferMoveSource: Bool = false,
+        skipUnchanged: Bool = false,
+        maxConcurrency: Int = 4,
+        abortOnBackupFailure: Bool = true
     ) async {
         // Fast POSIX opendir/readdir yields child names and d_type in one pass without Foundation URL allocation per attribute.
         var children: [(url: URL, isDir: Bool, isSymlink: Bool)] = []
@@ -737,6 +1281,156 @@ public final class FileIOEngine: @unchecked Sendable {
             return
         }
 
+        let allowParallelFiles = maxConcurrency > 1
+            && (conflictSession.shouldReplaceAllConflicts || mergePolicy == .skipExisting)
+
+        if allowParallelFiles {
+            var fileChildren: [(source: URL, dest: URL)] = []
+            var dirChildren: [URL] = []
+            for child in children {
+                if cancelState.isCancelled || result.isCancelled {
+                    result.isCancelled = true
+                    result.skipped.append(child.url)
+                    continue
+                }
+                if child.isSymlink {
+                    result.failed.append(FileIOFailureRecord(
+                        url: child.url,
+                        reason: FileIOEngineError.symbolicLinkUnsupported.localizedDescription
+                    ))
+                    continue
+                }
+                if child.isDir {
+                    dirChildren.append(child.url)
+                } else {
+                    let childDest = destinationDir.appendingPathComponent(child.url.lastPathComponent)
+                    fileChildren.append((child.url, childDest))
+                }
+            }
+
+            if fileChildren.count > 1 && !cancelState.isCancelled && !result.isCancelled {
+                let acc = FileIOResultAccumulator(initial: result)
+                let workerCount = min(max(1, maxConcurrency), 4, fileChildren.count)
+                await withTaskGroup(of: Void.self) { group in
+                    var nextIndex = 0
+                    for _ in 0..<workerCount {
+                        let pair = fileChildren[nextIndex]
+                        nextIndex += 1
+                        group.addTask { [self] in
+                            var localResult = FileIOResult()
+                            await self.processItem(
+                                source: pair.source,
+                                sourceIsDir: false,
+                                destination: pair.dest,
+                                conflictSession: conflictSession,
+                                result: &localResult,
+                                cancelState: cancelState,
+                                progressHandler: nil,
+                                byteProgressHandler: byteProgressHandler,
+                                conflictResolver: conflictResolver,
+                                batchContext: batchContext,
+                                beforeWriteFile: beforeWriteFile,
+                                beforeWriteItem: beforeWriteItem,
+                                mergePolicy: mergePolicy,
+                                preferMoveSource: preferMoveSource,
+                                skipUnchanged: skipUnchanged,
+                                maxConcurrency: maxConcurrency,
+                                abortOnBackupFailure: abortOnBackupFailure
+                            )
+                            let totalDone = acc.merge(localResult)
+                            progressHandler?(totalDone, pair.source.lastPathComponent)
+                        }
+                    }
+                    while await group.next() != nil {
+                        guard nextIndex < fileChildren.count else { continue }
+                        let pair = fileChildren[nextIndex]
+                        nextIndex += 1
+                        group.addTask { [self] in
+                            var localResult = FileIOResult()
+                            await self.processItem(
+                                source: pair.source,
+                                sourceIsDir: false,
+                                destination: pair.dest,
+                                conflictSession: conflictSession,
+                                result: &localResult,
+                                cancelState: cancelState,
+                                progressHandler: nil,
+                                byteProgressHandler: byteProgressHandler,
+                                conflictResolver: conflictResolver,
+                                batchContext: batchContext,
+                                beforeWriteFile: beforeWriteFile,
+                                beforeWriteItem: beforeWriteItem,
+                                mergePolicy: mergePolicy,
+                                preferMoveSource: preferMoveSource,
+                                skipUnchanged: skipUnchanged,
+                                maxConcurrency: maxConcurrency,
+                                abortOnBackupFailure: abortOnBackupFailure
+                            )
+                            let totalDone = acc.merge(localResult)
+                            progressHandler?(totalDone, pair.source.lastPathComponent)
+                        }
+                    }
+                }
+                result = acc.snapshot()
+            } else {
+                for pair in fileChildren {
+                    if cancelState.isCancelled || result.isCancelled {
+                        result.isCancelled = true
+                        result.skipped.append(pair.source)
+                        break
+                    }
+                    await processItem(
+                        source: pair.source,
+                        sourceIsDir: false,
+                        destination: pair.dest,
+                        conflictSession: conflictSession,
+                        result: &result,
+                        cancelState: cancelState,
+                        progressHandler: progressHandler,
+                        byteProgressHandler: byteProgressHandler,
+                        conflictResolver: conflictResolver,
+                        batchContext: batchContext,
+                        beforeWriteFile: beforeWriteFile,
+                        beforeWriteItem: beforeWriteItem,
+                        mergePolicy: mergePolicy,
+                        preferMoveSource: preferMoveSource,
+                        skipUnchanged: skipUnchanged,
+                        maxConcurrency: maxConcurrency,
+                        abortOnBackupFailure: abortOnBackupFailure
+                    )
+                }
+            }
+
+            for dirURL in dirChildren {
+                if cancelState.isCancelled || result.isCancelled {
+                    result.isCancelled = true
+                    result.skipped.append(dirURL)
+                    break
+                }
+                let childDest = destinationDir.appendingPathComponent(dirURL.lastPathComponent)
+                await processItem(
+                    source: dirURL,
+                    sourceIsDir: true,
+                    destination: childDest,
+                    conflictSession: conflictSession,
+                    result: &result,
+                    cancelState: cancelState,
+                    progressHandler: progressHandler,
+                    byteProgressHandler: byteProgressHandler,
+                    conflictResolver: conflictResolver,
+                    batchContext: batchContext,
+                    beforeWriteFile: beforeWriteFile,
+                    beforeWriteItem: beforeWriteItem,
+                    mergePolicy: mergePolicy,
+                    preferMoveSource: preferMoveSource,
+                    skipUnchanged: skipUnchanged,
+                    maxConcurrency: maxConcurrency,
+                    abortOnBackupFailure: abortOnBackupFailure
+                )
+            }
+            return
+        }
+
         for child in children {
             if cancelState.isCancelled || result.isCancelled {
                 result.isCancelled = true
@@ -764,7 +1458,13 @@ public final class FileIOEngine: @unchecked Sendable {
                 byteProgressHandler: byteProgressHandler,
                 conflictResolver: conflictResolver,
                 batchContext: batchContext,
-                beforeWriteFile: beforeWriteFile
+                beforeWriteFile: beforeWriteFile,
+                beforeWriteItem: beforeWriteItem,
+                mergePolicy: mergePolicy,
+                preferMoveSource: preferMoveSource,
+                skipUnchanged: skipUnchanged,
+                maxConcurrency: maxConcurrency,
+                abortOnBackupFailure: abortOnBackupFailure
             )
 
             if result.isCancelled {
@@ -782,6 +1482,8 @@ public final class FileIOEngine: @unchecked Sendable {
         from source: URL,
         to destination: URL,
         syncAfterWrite: Bool = true,
+        preferMoveSource: Bool = false,
+        preferAPFSClone: Bool = true,
         cancelCheck: (() -> Bool)? = nil,
         byteProgressHandler: FileIOByteProgressHandler? = nil
     ) throws {
@@ -790,8 +1492,85 @@ public final class FileIOEngine: @unchecked Sendable {
             to: destination,
             batchContext: nil,
             syncAfterWrite: syncAfterWrite,
+            preferMoveSource: preferMoveSource,
+            preferAPFSClone: preferAPFSClone,
             cancelCheck: cancelCheck,
             byteProgressHandler: byteProgressHandler
+        )
+    }
+
+    /// So sánh nhanh hai tệp thường: kiểm tra `lstat` kích thước trước, chỉ đọc streaming từng khối 64 KiB khi trùng kích thước.
+    public static func filesHaveIdenticalContent(at urlA: URL, and urlB: URL) -> Bool {
+        var stA = stat()
+        var stB = stat()
+        guard lstat(urlA.path, &stA) == 0,
+              lstat(urlB.path, &stB) == 0,
+              (stA.st_mode & S_IFMT) == S_IFREG,
+              (stB.st_mode & S_IFMT) == S_IFREG,
+              stA.st_size == stB.st_size else {
+            return false
+        }
+        if stA.st_size == 0 {
+            return true
+        }
+        if stA.st_dev == stB.st_dev && stA.st_ino == stB.st_ino {
+            return true
+        }
+        let fdA = open(urlA.path, O_RDONLY | O_CLOEXEC)
+        guard fdA >= 0 else { return false }
+        defer { close(fdA) }
+        let fdB = open(urlB.path, O_RDONLY | O_CLOEXEC)
+        guard fdB >= 0 else { return false }
+        defer { close(fdB) }
+
+        let chunk = 64 * 1024
+        let bufA = UnsafeMutablePointer<UInt8>.allocate(capacity: chunk)
+        let bufB = UnsafeMutablePointer<UInt8>.allocate(capacity: chunk)
+        defer {
+            bufA.deallocate()
+            bufB.deallocate()
+        }
+
+        while true {
+            if Task.isCancelled { return false }
+            var readA = 0
+            while readA < chunk {
+                let n = read(fdA, bufA.advanced(by: readA), chunk - readA)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                if n == 0 { break }
+                readA += n
+            }
+            var readB = 0
+            while readB < chunk {
+                let n = read(fdB, bufB.advanced(by: readB), chunk - readB)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                if n == 0 { break }
+                readB += n
+            }
+            if readA != readB { return false }
+            if readA == 0 { return true }
+            if memcmp(bufA, bufB, readA) != 0 { return false }
+        }
+    }
+
+    /// Bản sao nhanh ưu tiên APFS Copy-on-Write (`clonefile`) rồi mới fallback sang `copySingleFile`.
+    public static func fastCloneOrCopyFile(
+        from source: URL,
+        to destination: URL,
+        syncAfterWrite: Bool = false
+    ) throws {
+        try FileIOEngine.shared.copySingleFile(
+            from: source,
+            to: destination,
+            syncAfterWrite: syncAfterWrite,
+            preferMoveSource: false,
+            preferAPFSClone: true
         )
     }
 
@@ -800,23 +1579,28 @@ public final class FileIOEngine: @unchecked Sendable {
         to destination: URL,
         batchContext: FileIOBatchContext?,
         syncAfterWrite: Bool = true,
+        preferMoveSource: Bool = false,
+        preferAPFSClone: Bool = true,
         cancelCheck: (() -> Bool)? = nil,
         byteProgressHandler: FileIOByteProgressHandler? = nil
     ) throws {
         // A copy onto itself must never truncate the source through the staging/overwrite fallbacks.
         guard source.standardizedFileURL != destination.standardizedFileURL else { return }
+        if cancelCheck?() == true || Task.isCancelled {
+            throw CancellationError()
+        }
 
         let parentDir = destination.deletingLastPathComponent()
         if let ctx = batchContext {
             let srcParentPath = source.deletingLastPathComponent().path
-            if !ctx.verifiedReadPaths.contains(srcParentPath) {
+            if !ctx.hasVerifiedReadPath(srcParentPath) {
                 _ = ContainerStore.ensureContainerAccess(for: source.path, requireWrite: false)
-                ctx.verifiedReadPaths.insert(srcParentPath)
+                ctx.markVerifiedReadPath(srcParentPath)
             }
-            if !ctx.verifiedWritePaths.contains(parentDir.path) {
+            if !ctx.hasVerifiedWritePath(parentDir.path) {
                 _ = ContainerStore.ensureContainerAccess(for: destination.path, requireWrite: true)
                 _ = ContainerStore.ensureContainerAccess(for: parentDir.path, requireWrite: true)
-                ctx.verifiedWritePaths.insert(parentDir.path)
+                ctx.markVerifiedWritePath(parentDir.path)
             }
         } else {
             _ = ContainerStore.ensureContainerAccess(for: source.path, requireWrite: false)
@@ -831,20 +1615,48 @@ public final class FileIOEngine: @unchecked Sendable {
         var preservedMode: mode_t = 0o644
         var targetStat = stat()
         let targetExisted = (lstat(destination.path, &targetStat) == 0)
+        var srcStat = stat()
+        let srcStatOK = (lstat(source.path, &srcStat) == 0)
+        let sourceByteSize: Int64 = (srcStatOK && srcStat.st_size > 0) ? Int64(srcStat.st_size) : 0
         if targetExisted {
             let existingPerms = targetStat.st_mode & 0o7777
             if existingPerms != 0 {
                 preservedMode = existingPerms | mode_t(S_IWUSR)
             }
-        } else if lstat(source.path, &targetStat) == 0 {
-            let sourcePerms = targetStat.st_mode & 0o7777
+        } else if srcStatOK {
+            let sourcePerms = srcStat.st_mode & 0o7777
             if sourcePerms != 0 {
                 preservedMode = sourcePerms | mode_t(S_IWUSR)
             }
         }
-        let protection: FileProtectionType? = targetExisted
+        let existingProtection: FileProtectionType? = targetExisted
             ? (try? fileManager.attributesOfItem(atPath: destination.path))?[.protectionKey] as? FileProtectionType
             : nil
+        let effectiveProtection: FileProtectionType = existingProtection ?? .none
+        let itemName = source.lastPathComponent
+        let shouldSync = batchContext?.syncEachFile ?? syncAfterWrite
+
+        // 0. Fast O(1) atomic rename directly from ephemeral staging source when on same APFS volume.
+        if preferMoveSource {
+            _ = chmod(source.path, preservedMode)
+            try? fileManager.setAttributes([.protectionKey: effectiveProtection], ofItemAtPath: source.path)
+            if shouldSync {
+                let sfd = open(source.path, O_RDONLY | O_CLOEXEC)
+                if sfd >= 0 {
+                    _ = fsync(sfd)
+                    close(sfd)
+                }
+            }
+            if cancelCheck?() == true || Task.isCancelled {
+                throw CancellationError()
+            }
+            if Darwin.rename(source.path, destination.path) == 0 {
+                if let byteProgressHandler, sourceByteSize >= 4 * 1_024 * 1_024 {
+                    byteProgressHandler(sourceByteSize, sourceByteSize, itemName)
+                }
+                return
+            }
+        }
 
         let stagingURL = parentDir.appendingPathComponent(".totorox-\(UUID().uuidString).tmp")
         var stagingCommitted = false
@@ -854,8 +1666,36 @@ public final class FileIOEngine: @unchecked Sendable {
             }
         }
 
-        // 1. Low-level POSIX stream to sibling staging file + atomic rename
-        let itemName = source.lastPathComponent
+        // 1. Fast O(1) APFS Copy-on-Write clone into sibling staging file + atomic rename.
+        if preferAPFSClone {
+            if cancelCheck?() == true || Task.isCancelled {
+                throw CancellationError()
+            }
+            if Darwin.clonefile(source.path, stagingURL.path, UInt32(CLONE_NOFOLLOW)) == 0 {
+                _ = chmod(stagingURL.path, preservedMode)
+                try? fileManager.setAttributes([.protectionKey: effectiveProtection], ofItemAtPath: stagingURL.path)
+                if shouldSync {
+                    let sfd = open(stagingURL.path, O_RDONLY | O_CLOEXEC)
+                    if sfd >= 0 {
+                        _ = fsync(sfd)
+                        close(sfd)
+                    }
+                }
+                if cancelCheck?() == true || Task.isCancelled {
+                    throw CancellationError()
+                }
+                if Darwin.rename(stagingURL.path, destination.path) == 0 {
+                    stagingCommitted = true
+                    if let byteProgressHandler, sourceByteSize >= 4 * 1_024 * 1_024 {
+                        byteProgressHandler(sourceByteSize, sourceByteSize, itemName)
+                    }
+                    return
+                }
+                _ = unlink(stagingURL.path)
+            }
+        }
+
+        // 2. Low-level POSIX stream to sibling staging file + atomic rename
         if try posixCopyStream(
             from: source.path,
             to: stagingURL.path,
@@ -866,21 +1706,19 @@ public final class FileIOEngine: @unchecked Sendable {
             itemName: itemName,
             byteProgressHandler: byteProgressHandler
         ) {
-            if let protection {
-                try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: stagingURL.path)
-            }
+            try? fileManager.setAttributes([.protectionKey: effectiveProtection], ofItemAtPath: stagingURL.path)
             if rename(stagingURL.path, destination.path) == 0 {
                 stagingCommitted = true
                 return
             }
         }
 
-        // 2. Original 3105 FileReplacementService engine
+        // 3. Original 3105 FileReplacementService engine
         if (try? FileReplacementService.replace(target: destination, with: source)) != nil {
             return
         }
 
-        // 3. Direct POSIX stream in-place to destination (handles directories that block temp sibling creation).
+        // 4. Direct POSIX stream in-place to destination (handles directories that block temp sibling creation).
         //    Keep the rollback backup in `temporaryDirectory` so it succeeds even when `parentDir` forbids sibling temps.
         let inPlaceBackupURL = fileManager.temporaryDirectory
             .appendingPathComponent(".totorox-backup-\(UUID().uuidString).tmp")
@@ -912,9 +1750,7 @@ public final class FileIOEngine: @unchecked Sendable {
                     byteProgressHandler: byteProgressHandler
                 ) {
                     _ = chmod(destination.path, preservedMode)
-                    if let protection {
-                        try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
-                    }
+                    try? fileManager.setAttributes([.protectionKey: effectiveProtection], ofItemAtPath: destination.path)
                     return
                 }
                 if hasInPlaceBackup {
@@ -938,7 +1774,7 @@ public final class FileIOEngine: @unchecked Sendable {
             throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: destination.path])
         }
 
-        // 4. Direct bounded Data read + POSIX write fallback (never unbounded in RAM, never destroys destination unbacked)
+        // 5. Direct bounded Data read + POSIX write fallback (never unbounded in RAM, never destroys destination unbacked)
         var sourceStat = stat()
         let sourceWithinCap = lstat(source.path, &sourceStat) == 0
             && (sourceStat.st_mode & S_IFMT) == S_IFREG
@@ -960,9 +1796,7 @@ public final class FileIOEngine: @unchecked Sendable {
             if !fallbackExisted || hasFallbackBackup {
                 if posixWriteData(data, to: destination.path, mode: preservedMode) {
                     _ = chmod(destination.path, preservedMode)
-                    if let protection {
-                        try? fileManager.setAttributes([.protectionKey: protection], ofItemAtPath: destination.path)
-                    }
+                    try? fileManager.setAttributes([.protectionKey: effectiveProtection], ofItemAtPath: destination.path)
                     return
                 }
                 if hasFallbackBackup {
@@ -975,7 +1809,7 @@ public final class FileIOEngine: @unchecked Sendable {
             }
         }
 
-        // 5. Final Foundation fallback: copy to staging first, then swap without unlinking the destination.
+        // 6. Final Foundation fallback: copy to staging first, then swap without unlinking the destination.
         let foundationStagingURL = parentDir.appendingPathComponent(".totorox-\(UUID().uuidString).tmp")
         defer {
             _ = unlink(foundationStagingURL.path)
@@ -1039,18 +1873,17 @@ public final class FileIOEngine: @unchecked Sendable {
 
         let bufferSize: Int
         let buffer: UnsafeMutablePointer<UInt8>
-        let ownsBuffer: Bool
         if let ctx = batchContext {
             bufferSize = ctx.bufferSize
-            buffer = ctx.buffer
-            ownsBuffer = false
+            buffer = ctx.acquireBuffer()
         } else {
             bufferSize = 512 * 1024
             buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
-            ownsBuffer = true
         }
         defer {
-            if ownsBuffer {
+            if let ctx = batchContext {
+                ctx.releaseBuffer(buffer)
+            } else {
                 buffer.deallocate()
             }
         }
@@ -1125,7 +1958,7 @@ public final class FileIOEngine: @unchecked Sendable {
             throw FileIOEngineError.symbolicLinkUnsupported
         }
         let parent = url.deletingLastPathComponent()
-        if batchContext?.verifiedSafeAncestors.contains(parent.path) == true {
+        if batchContext?.hasSafeAncestor(parent.path) == true {
             return
         }
         if includeParent, isSymbolicLink(at: parent) {
@@ -1159,7 +1992,7 @@ public final class FileIOEngine: @unchecked Sendable {
                 throw FileIOEngineError.symbolicLinkUnsupported
             }
         }
-        batchContext?.verifiedSafeAncestors.insert(url.deletingLastPathComponent().path)
+        batchContext?.markSafeAncestor(url.deletingLastPathComponent().path)
     }
 
     private func posixWriteData(_ data: Data, to path: String, mode: mode_t = 0o644) -> Bool {
@@ -1251,14 +2084,14 @@ public final class FileIOEngine: @unchecked Sendable {
         batchContext: FileIOBatchContext?
     ) throws {
         let path = url.path
-        if let ctx = batchContext, ctx.createdDirectories.contains(path) {
+        if let ctx = batchContext, ctx.hasCreatedDirectory(path) {
             return
         }
 
         if let ctx = batchContext {
-            if !ctx.verifiedWritePaths.contains(path) {
+            if !ctx.hasVerifiedWritePath(path) {
                 _ = ContainerStore.ensureContainerAccess(for: path, requireWrite: true)
-                ctx.verifiedWritePaths.insert(path)
+                ctx.markVerifiedWritePath(path)
             }
         } else {
             _ = ContainerStore.ensureContainerAccess(for: path, requireWrite: true)
@@ -1266,7 +2099,7 @@ public final class FileIOEngine: @unchecked Sendable {
 
         var st = stat()
         if stat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR {
-            batchContext?.createdDirectories.insert(path)
+            batchContext?.markCreatedDirectory(path)
             return
         }
 
@@ -1274,7 +2107,7 @@ public final class FileIOEngine: @unchecked Sendable {
         if fm.fileExists(atPath: path) { return }
         do {
             try fm.createDirectory(at: url, withIntermediateDirectories: true)
-            batchContext?.createdDirectories.insert(path)
+            batchContext?.markCreatedDirectory(path)
             return
         } catch {
             var currentPath = "/"
@@ -1287,7 +2120,7 @@ public final class FileIOEngine: @unchecked Sendable {
                     }
                 }
             }
-            batchContext?.createdDirectories.insert(path)
+            batchContext?.markCreatedDirectory(path)
         }
     }
 
@@ -1376,14 +2209,119 @@ public final class FileIOEngine: @unchecked Sendable {
         }.value
     }
 
-    /// Thực hiện copy/ghi đè từng tệp theo danh sách ánh xạ `(source, destination)` từ `/api/v1/overwrite-plan`.
+    /// Ước lượng nhanh trước khi đè: số tệp mới, tệp sẽ ghi đè, tệp giống hệt (có thể bỏ qua) và dung lượng backup cần thiết.
+    public func preflightMappedFiles(
+        _ mappings: [(source: String, destination: String)],
+        from sourceRoot: URL,
+        to destinationRoot: URL,
+        detectUnchanged: Bool = true
+    ) async -> FileIOPreflightSummary {
+        await Task.detached(priority: .userInitiated) {
+            let srcBase = sourceRoot.standardizedFileURL
+            let dstBase = destinationRoot.standardizedFileURL
+            let srcPrefix = srcBase.path.hasSuffix("/") ? srcBase.path : srcBase.path + "/"
+            let dstPrefix = dstBase.path.hasSuffix("/") ? dstBase.path : dstBase.path + "/"
+
+            var totalFiles = 0
+            var newFiles = 0
+            var overwriteFiles = 0
+            var unchangedFiles = 0
+            var totalSourceBytes: Int64 = 0
+            var estimatedBackupBytes: Int64 = 0
+
+            for mapping in mappings {
+                if Task.isCancelled { break }
+                let relSrc = mapping.source.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                let relDst = mapping.destination.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                let srcParts = relSrc.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+                let dstParts = relDst.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+                guard !srcParts.isEmpty, !dstParts.isEmpty,
+                      !srcParts.contains(".."), !dstParts.contains(".."),
+                      !srcParts.contains("."), !dstParts.contains(".") else {
+                    continue
+                }
+                let sourceFile = srcParts.reduce(srcBase) { $0.appendingPathComponent($1, isDirectory: false) }.standardizedFileURL
+                let destFile = dstParts.reduce(dstBase) { $0.appendingPathComponent($1, isDirectory: false) }.standardizedFileURL
+                guard sourceFile.path.hasPrefix(srcPrefix), destFile.path.hasPrefix(dstPrefix) else { continue }
+
+                var srcSt = stat()
+                guard lstat(sourceFile.path, &srcSt) == 0,
+                      (srcSt.st_mode & S_IFMT) == S_IFREG else {
+                    continue
+                }
+                totalFiles += 1
+                let srcSize = max(Int64(0), Int64(srcSt.st_size))
+                totalSourceBytes += srcSize
+
+                var dstSt = stat()
+                if lstat(destFile.path, &dstSt) == 0 {
+                    if (dstSt.st_mode & S_IFMT) == S_IFREG {
+                        if detectUnchanged, Self.filesHaveIdenticalContent(at: sourceFile, and: destFile) {
+                            unchangedFiles += 1
+                        } else {
+                            overwriteFiles += 1
+                            estimatedBackupBytes += max(Int64(0), Int64(dstSt.st_size))
+                        }
+                    } else {
+                        overwriteFiles += 1
+                        if (dstSt.st_mode & S_IFMT) == S_IFDIR {
+                            estimatedBackupBytes += Self.directoryTreeByteSize(at: destFile)
+                        }
+                    }
+                } else {
+                    newFiles += 1
+                }
+            }
+
+            return FileIOPreflightSummary(
+                totalFiles: totalFiles,
+                newFiles: newFiles,
+                overwriteFiles: overwriteFiles,
+                unchangedFiles: unchangedFiles,
+                totalSourceBytes: totalSourceBytes,
+                estimatedBackupBytes: estimatedBackupBytes
+            )
+        }.value
+    }
+
+    private static func directoryTreeByteSize(at url: URL) -> Int64 {
+        var total: Int64 = 0
+        guard let enumerator = FileManager.default.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
+            options: []
+        ) else {
+            return 0
+        }
+        for case let child as URL in enumerator {
+            if Task.isCancelled { break }
+            if let rv = try? child.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+               rv.isSymbolicLink != true,
+               rv.isRegularFile == true,
+               let sz = rv.fileSize, sz > 0 {
+                let (next, overflow) = total.addingReportingOverflow(Int64(sz))
+                total = overflow ? Int64.max : next
+            }
+        }
+        return total
+    }
+
+    /// Thực hiện copy/ghi đè từng tệp theo danh sách ánh xạ `(source, destination)` từ kế hoạch ghi đè.
+    /// Hỗ trợ APFS clone/move O(1) từ thư mục staging, Smart Diff bỏ qua tệp giống hệt,
+    /// `beforeWrite` dạng `throws` (chặn ghi đè khi sao lưu lỗi) và thực thi song song có giới hạn.
     public func applyMappedFiles(
         _ mappings: [(source: String, destination: String)],
         from sourceRoot: URL,
         to destinationRoot: URL,
+        mergePolicy: FileIOMergePolicy = .mergeOverwrite,
+        moveStagedSources: Bool = false,
+        skipUnchanged: Bool = false,
+        maxConcurrency: Int = 4,
+        abortOnBackupFailure: Bool = true,
         progressHandler: (@Sendable (_ completedCount: Int, _ currentItemName: String) -> Void)? = nil,
         byteProgressHandler: FileIOByteProgressHandler? = nil,
-        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) -> Void)? = nil,
+        beforeWriteFile: (@Sendable (_ destinationURL: URL, _ existedBefore: Bool) throws -> Void)? = nil,
+        beforeWriteItem: FileIOBeforeWriteItemHandler? = nil,
         conflictResolver: @escaping FileIOConflictResolver
     ) async -> FileIOResult {
         let cancelState = FileIOCancellationState()
@@ -1394,6 +2332,9 @@ public final class FileIOEngine: @unchecked Sendable {
             cancelState.cancel()
         }
 
+        let effectiveSkipUnchanged = skipUnchanged || mergePolicy == .smartSync
+        let boundedWorkers = max(1, min(maxConcurrency, 4))
+
         let workerTask = Task.detached(priority: .userInitiated) { [self] () -> FileIOResult in
             var result = FileIOResult()
             let batchContext = FileIOBatchContext(syncEachFile: false)
@@ -1403,9 +2344,17 @@ public final class FileIOEngine: @unchecked Sendable {
             let dstPrefix = dstBase.path.hasSuffix("/") ? dstBase.path : dstBase.path + "/"
 
             _ = ContainerStore.ensureContainerAccess(for: srcBase.path, requireWrite: false)
-            batchContext.verifiedReadPaths.insert(srcBase.path)
+            batchContext.markVerifiedReadPath(srcBase.path)
             _ = ContainerStore.ensureContainerAccess(for: dstBase.path, requireWrite: true)
-            batchContext.verifiedWritePaths.insert(dstBase.path)
+            batchContext.markVerifiedWritePath(dstBase.path)
+
+            // Bước 1: Kiểm tra tính hợp lệ, chống trùng đích/chồng cha-con & nguồn trùng lặp trước khi chạy song song
+            var validatedPairs: [(source: URL, dest: URL)] = []
+            validatedPairs.reserveCapacity(mappings.count)
+            var seenNormalizedDests = Set<String>()
+            var seenSourcePaths = Set<String>()
+            var hasDuplicateSource = false
+            var hasStructuralMappingError = false
 
             for mapping in mappings {
                 if cancelState.isCancelled || result.isCancelled || Task.isCancelled {
@@ -1440,43 +2389,97 @@ public final class FileIOEngine: @unchecked Sendable {
                     continue
                 }
 
-                var srcSt = stat()
-                var srcIsRegular = false
-                if lstat(sourceFile.path, &srcSt) == 0 {
-                    if (srcSt.st_mode & S_IFMT) == S_IFLNK {
-                        result.failed.append(FileIOFailureRecord(
-                            url: sourceFile,
-                            reason: FileIOEngineError.symbolicLinkUnsupported.localizedDescription
-                        ))
-                        continue
-                    }
-                    srcIsRegular = (srcSt.st_mode & S_IFMT) != S_IFDIR
-                } else {
-                    var isSrcDir: ObjCBool = false
-                    srcIsRegular = self.fileManager.fileExists(atPath: sourceFile.path, isDirectory: &isSrcDir)
-                        && !isSrcDir.boolValue
-                }
-                guard srcIsRegular else {
-                    continue
-                }
-
-                do {
-                    try Self.createDirectoryIfNeeded(
-                        at: destFile.deletingLastPathComponent(),
-                        batchContext: batchContext
-                    )
-                } catch {
+                let normDestKey = destFile.path.lowercased()
+                if !seenNormalizedDests.insert(normDestKey).inserted {
+                    hasStructuralMappingError = true
                     result.failed.append(FileIOFailureRecord(
                         url: destFile,
-                        reason: error.localizedDescription
+                        reason: FileIOEngineError.invalidDestination.localizedDescription
                     ))
                     continue
                 }
 
+                var srcSt = stat()
+                guard lstat(sourceFile.path, &srcSt) == 0 else {
+                    result.failed.append(FileIOFailureRecord(
+                        url: sourceFile,
+                        reason: "Source file does not exist or is inaccessible."
+                    ))
+                    continue
+                }
+                let srcType = srcSt.st_mode & S_IFMT
+                if srcType == S_IFLNK {
+                    result.failed.append(FileIOFailureRecord(
+                        url: sourceFile,
+                        reason: FileIOEngineError.symbolicLinkUnsupported.localizedDescription
+                    ))
+                    continue
+                }
+                guard srcType == S_IFREG else {
+                    if srcType != S_IFDIR {
+                        result.failed.append(FileIOFailureRecord(
+                            url: sourceFile,
+                            reason: "Unsupported source file type."
+                        ))
+                    }
+                    continue
+                }
+
+                if !seenSourcePaths.insert(sourceFile.path.lowercased()).inserted {
+                    hasDuplicateSource = true
+                }
+                validatedPairs.append((sourceFile, destFile))
+            }
+
+            // Loại các đường dẫn đích chồng cha-con (VD: `a/b` và `a/b/c`) trước khi chạy song song.
+            var ancestorConflictDestKeys = Set<String>()
+            let dstBaseLower = dstBase.path.lowercased()
+            for key in seenNormalizedDests {
+                var parent = (key as NSString).deletingLastPathComponent
+                while parent.count > dstBaseLower.count {
+                    if seenNormalizedDests.contains(parent) {
+                        ancestorConflictDestKeys.insert(key)
+                        ancestorConflictDestKeys.insert(parent)
+                        break
+                    }
+                    parent = (parent as NSString).deletingLastPathComponent
+                }
+            }
+            if !ancestorConflictDestKeys.isEmpty {
+                hasStructuralMappingError = true
+                for pair in validatedPairs where ancestorConflictDestKeys.contains(pair.dest.path.lowercased()) {
+                    result.failed.append(FileIOFailureRecord(
+                        url: pair.dest,
+                        reason: FileIOEngineError.invalidDestination.localizedDescription
+                    ))
+                }
+            }
+            if hasStructuralMappingError {
+                return result
+            }
+            let effectiveMoveSources = moveStagedSources && !hasDuplicateSource
+
+            // Bước 2: Chạy tuần tự cho tới khi không còn cần hộp thoại hỏi từng tệp (replaceAll / skipExisting),
+            // sau đó tăng tốc bằng worker pool song song có giới hạn (tối đa 4 luồng).
+            var cursor = 0
+            while cursor < validatedPairs.count {
+                if cancelState.isCancelled || result.isCancelled || Task.isCancelled {
+                    result.isCancelled = true
+                    break
+                }
+                let canFanOutNow = boundedWorkers > 1
+                    && (validatedPairs.count - cursor) > 1
+                    && (conflictSession.shouldReplaceAllConflicts || mergePolicy == .skipExisting)
+                if canFanOutNow {
+                    break
+                }
+
+                let pair = validatedPairs[cursor]
+                cursor += 1
                 await self.processItem(
-                    source: sourceFile,
+                    source: pair.source,
                     sourceIsDir: false,
-                    destination: destFile,
+                    destination: pair.dest,
                     conflictSession: conflictSession,
                     result: &result,
                     cancelState: cancelState,
@@ -1484,8 +2487,91 @@ public final class FileIOEngine: @unchecked Sendable {
                     byteProgressHandler: byteProgressHandler,
                     conflictResolver: conflictResolver,
                     batchContext: batchContext,
-                    beforeWriteFile: beforeWriteFile
+                    beforeWriteFile: beforeWriteFile,
+                    beforeWriteItem: beforeWriteItem,
+                    mergePolicy: mergePolicy,
+                    preferMoveSource: effectiveMoveSources,
+                    skipUnchanged: effectiveSkipUnchanged,
+                    maxConcurrency: boundedWorkers,
+                    abortOnBackupFailure: abortOnBackupFailure
                 )
+            }
+
+            if cursor < validatedPairs.count && !cancelState.isCancelled && !result.isCancelled {
+                let remaining = Array(validatedPairs[cursor...])
+                let acc = FileIOResultAccumulator(initial: result)
+                let workerCount = min(boundedWorkers, remaining.count)
+
+                await withTaskGroup(of: Void.self) { group in
+                    var nextIdx = 0
+                    for _ in 0..<workerCount {
+                        guard nextIdx < remaining.count, !cancelState.isCancelled else { break }
+                        let pair = remaining[nextIdx]
+                        nextIdx += 1
+                        group.addTask { [self] in
+                            if cancelState.isCancelled || Task.isCancelled {
+                                acc.markCancelled()
+                                return
+                            }
+                            var localResult = FileIOResult()
+                            await self.processItem(
+                                source: pair.source,
+                                sourceIsDir: false,
+                                destination: pair.dest,
+                                conflictSession: conflictSession,
+                                result: &localResult,
+                                cancelState: cancelState,
+                                progressHandler: nil,
+                                byteProgressHandler: byteProgressHandler,
+                                conflictResolver: conflictResolver,
+                                batchContext: batchContext,
+                                beforeWriteFile: beforeWriteFile,
+                                beforeWriteItem: beforeWriteItem,
+                                mergePolicy: mergePolicy,
+                                preferMoveSource: effectiveMoveSources,
+                                skipUnchanged: effectiveSkipUnchanged,
+                                maxConcurrency: boundedWorkers,
+                                abortOnBackupFailure: abortOnBackupFailure
+                            )
+                            let totalDone = acc.merge(localResult)
+                            progressHandler?(totalDone, pair.source.lastPathComponent)
+                        }
+                    }
+                    while await group.next() != nil {
+                        guard nextIdx < remaining.count, !cancelState.isCancelled else { continue }
+                        let pair = remaining[nextIdx]
+                        nextIdx += 1
+                        group.addTask { [self] in
+                            if cancelState.isCancelled || Task.isCancelled {
+                                acc.markCancelled()
+                                return
+                            }
+                            var localResult = FileIOResult()
+                            await self.processItem(
+                                source: pair.source,
+                                sourceIsDir: false,
+                                destination: pair.dest,
+                                conflictSession: conflictSession,
+                                result: &localResult,
+                                cancelState: cancelState,
+                                progressHandler: nil,
+                                byteProgressHandler: byteProgressHandler,
+                                conflictResolver: conflictResolver,
+                                batchContext: batchContext,
+                                beforeWriteFile: beforeWriteFile,
+                                beforeWriteItem: beforeWriteItem,
+                                mergePolicy: mergePolicy,
+                                preferMoveSource: effectiveMoveSources,
+                                skipUnchanged: effectiveSkipUnchanged,
+                                maxConcurrency: boundedWorkers,
+                                abortOnBackupFailure: abortOnBackupFailure
+                            )
+                            let totalDone = acc.merge(localResult)
+                            progressHandler?(totalDone, pair.source.lastPathComponent)
+                        }
+                    }
+                }
+                result = acc.snapshot()
             }
 
             return result

@@ -33,6 +33,9 @@ final class ModStoreCache: @unchecked Sendable {
     let rootDirectory: URL
     let protectedVaultDirectory: URL
     let protectedMergedDirectory: URL
+    let protectedMergeQueueDirectory: URL
+    let protectedStagingDirectory: URL
+    let protectedWorkDirectory: URL
     private let lock = NSLock()
     private var protectedHashes: Set<String>
 
@@ -49,6 +52,9 @@ final class ModStoreCache: @unchecked Sendable {
             self.protectedVaultDirectory = appSupport.appendingPathComponent(Self.protectedVaultFolderName, isDirectory: true)
         }
         self.protectedMergedDirectory = self.protectedVaultDirectory.appendingPathComponent("Merged", isDirectory: true)
+        self.protectedMergeQueueDirectory = self.protectedVaultDirectory.appendingPathComponent("MergeQueue", isDirectory: true)
+        self.protectedStagingDirectory = self.protectedVaultDirectory.appendingPathComponent("Staging", isDirectory: true)
+        self.protectedWorkDirectory = self.protectedVaultDirectory.appendingPathComponent("Work", isDirectory: true)
         let saved = UserDefaults.standard.stringArray(forKey: Self.protectedHashesStorageKey) ?? []
         self.protectedHashes = Set(saved.map { $0.lowercased() })
     }
@@ -136,10 +142,7 @@ final class ModStoreCache: @unchecked Sendable {
         defer { lock.unlock() }
 
         try fm.createDirectory(at: protectedMergedDirectory, withIntermediateDirectories: true)
-        var excludeValues = URLResourceValues()
-        excludeValues.isExcludedFromBackup = true
-        var mutableDir = protectedVaultDirectory
-        try? mutableDir.setResourceValues(excludeValues)
+        excludeProtectedVaultFromBackupLocked()
 
         let dest = protectedMergedDirectory.appendingPathComponent(sourceURL.lastPathComponent, isDirectory: false)
         if sourceURL.standardizedFileURL != dest.standardizedFileURL {
@@ -151,6 +154,59 @@ final class ModStoreCache: @unchecked Sendable {
             persistProtectedHashesLocked()
         }
         return dest
+    }
+
+    /// Di chuyển tệp tạm chống leak (vd tải từ Kho Mod AOV) vào kho kín nội bộ thay vì để lộ ở `tmp/`.
+    func moveStagedFileToProtectedVault(from sourceURL: URL) throws -> URL {
+        let fm = FileManager.default
+        let hash = Self.sha256Hex(forFileAt: sourceURL)
+        let sourceParent = sourceURL.deletingLastPathComponent()
+        let sourceGrandParentName = sourceParent.deletingLastPathComponent().lastPathComponent
+        lock.lock()
+        defer { lock.unlock() }
+
+        let targetDir = protectedStagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        excludeProtectedVaultFromBackupLocked()
+
+        let dest = targetDir.appendingPathComponent(sourceURL.lastPathComponent, isDirectory: false)
+        if sourceURL.standardizedFileURL != dest.standardizedFileURL {
+            try? fm.removeItem(at: dest)
+            try fm.moveItem(at: sourceURL, to: dest)
+            if sourceGrandParentName == "TotoroxModStoreStaging" {
+                try? fm.removeItem(at: sourceParent)
+            }
+        }
+        if let h = hash, h.count == 64 {
+            protectedHashes.insert(h.lowercased())
+            persistProtectedHashesLocked()
+        }
+        return dest
+    }
+
+    /// Đăng ký SHA-256 của tệp chống leak đã nằm sẵn trong kho kín và đảm bảo cờ không sao lưu iCloud.
+    func registerProtectedFile(at url: URL) {
+        let hash = Self.sha256Hex(forFileAt: url)
+        lock.lock()
+        excludeProtectedVaultFromBackupLocked()
+        if let h = hash, h.count == 64 {
+            protectedHashes.insert(h.lowercased())
+            persistProtectedHashesLocked()
+        }
+        lock.unlock()
+    }
+
+    func excludeProtectedVaultFromBackup() {
+        lock.lock()
+        excludeProtectedVaultFromBackupLocked()
+        lock.unlock()
+    }
+
+    private func excludeProtectedVaultFromBackupLocked() {
+        var excludeValues = URLResourceValues()
+        excludeValues.isExcludedFromBackup = true
+        var mutableDir = protectedVaultDirectory
+        try? mutableDir.setResourceValues(excludeValues)
     }
 
     func registerProtectedSHA256(_ hash: String) {
@@ -184,17 +240,20 @@ final class ModStoreCache: @unchecked Sendable {
         return matched
     }
 
-    /// Validates a freshly downloaded archive (`.zip` or `.toto`) without retaining it in the app cache.
+    /// Validates a freshly downloaded file (`.zip`, `.toto`, hoặc bất kỳ định dạng nào trong `file_tong_hop` như `.ipa`) without retaining it in the app cache.
     func validateDownloadedFile(
         at temporaryURL: URL,
         for item: ModCatalogItem,
         trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys
     ) throws {
+        let isToto = item.isTotoPackage || temporaryURL.pathExtension.lowercased() == "toto"
+        let allowAnyFormat = item.isGenericFilePack && !isToto && item.originalFileExtension != "zip"
         try validateDownloadedArchive(
             at: temporaryURL,
-            isToto: item.isTotoPackage || temporaryURL.pathExtension.lowercased() == "toto",
+            isToto: isToto,
             expectedSHA256: item.sha256,
-            trustedPublicKeys: trustedPublicKeys
+            trustedPublicKeys: trustedPublicKeys,
+            allowAnyFormat: allowAnyFormat
         )
     }
 
@@ -203,9 +262,16 @@ final class ModStoreCache: @unchecked Sendable {
         at temporaryURL: URL,
         isToto: Bool,
         expectedSHA256: String,
-        trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys
+        trustedPublicKeys: [Data] = TotoConstants.defaultTrustedPublicKeys,
+        allowAnyFormat: Bool = false
     ) throws {
-        if isToto || temporaryURL.pathExtension.lowercased() == "toto" {
+        if allowAnyFormat {
+            let attrs = try? FileManager.default.attributesOfItem(atPath: temporaryURL.path)
+            let sz = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+            guard sz > 0 else {
+                throw ModStoreCacheError.invalidZipArchive
+            }
+        } else if isToto || temporaryURL.pathExtension.lowercased() == "toto" {
             guard Self.hasValidTotoSignature(at: temporaryURL, trustedPublicKeys: trustedPublicKeys) else {
                 throw ModStoreCacheError.invalidTotoArchive
             }

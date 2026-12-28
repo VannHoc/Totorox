@@ -148,6 +148,14 @@ struct OverwriteFileView: View {
     
     // Execution State
     @State private var isExecuting: Bool = false
+    @State private var enableSmartDiff: Bool = true
+    @State private var showRestoreAllConfirm: Bool = false
+    @State private var restoreAllTargetBundleID: String = ""
+    @State private var restoreAllTargetAppName: String = ""
+    @State private var restoreAllActiveCount: Int = 0
+    @State private var isRestoringAll: Bool = false
+    @State private var showRestoreAllDriftConfirm: Bool = false
+    @State private var restoreAllDriftCount: Int = 0
     @StateObject private var executionProgress = OverwriteExecutionProgress()
     @State private var activeConflict: FileConflictInfo? = nil
     @State private var outcomeResult: FileIOResultWrapper? = nil
@@ -195,6 +203,35 @@ struct OverwriteFileView: View {
                         
                         // MARK: - Khối 3: Gói tệp bản vá
                         patchPackageCard
+
+                        // MARK: - Tùy chọn tăng tốc Smart Diff & Cảnh báo chồng phiên mod
+                        if selectedPatchURL?.pathExtension.lowercased() != "toto" {
+                            smartDiffOptionsCard
+                        }
+
+                        if let app = selectedApp {
+                            let activeCount = backupManager.activeSessions(forBundleID: app.bundleID).count
+                            if activeCount > 0 {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "square.stack.3d.up.fill")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Color.orange)
+                                        .padding(.top, 1)
+                                    Text(language.text("overwrite.backup.stacked_warning", Int64(activeCount)))
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(TotoroxTheme.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(11)
+                                .background(Color.orange.opacity(0.09))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(Color.orange.opacity(0.24), lineWidth: 0.8)
+                                )
+                            }
+                        }
 
                         // MARK: - Thanh tiến trình thực thi & nút Hủy
                         if isExecuting {
@@ -307,6 +344,56 @@ struct OverwriteFileView: View {
                     outcomeResult = nil
                 }
             }
+        }
+        .totoroxCenteredOverlay(
+            isPresented: showRestoreAllConfirm,
+            maxWidth: 360,
+            onDismiss: { showRestoreAllConfirm = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "arrow.uturn.backward.circle.fill",
+                tone: .destructive,
+                title: language.text("overwrite.backup.restore_all_confirm_title"),
+                message: language.text(
+                    "overwrite.backup.restore_all_confirm_message",
+                    Int64(restoreAllActiveCount),
+                    restoreAllTargetAppName
+                ),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("overwrite.backup.restore_confirm_action"),
+                    isDestructive: true
+                ) {
+                    showRestoreAllConfirm = false
+                    executeRestoreAllActiveSessions()
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showRestoreAllConfirm = false
+                },
+                onDismiss: { showRestoreAllConfirm = false }
+            )
+        }
+        .totoroxCenteredOverlay(
+            isPresented: showRestoreAllDriftConfirm,
+            maxWidth: 360,
+            onDismiss: { showRestoreAllDriftConfirm = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "exclamationmark.triangle.fill",
+                tone: .destructive,
+                title: language.text("overwrite.backup.drift_title"),
+                message: language.text("overwrite.backup.drift_message", Int64(restoreAllDriftCount)),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("overwrite.backup.drift_force_action"),
+                    isDestructive: true
+                ) {
+                    showRestoreAllDriftConfirm = false
+                    executeRestoreAllActiveSessions(forceOverwriteDrifted: true)
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showRestoreAllDriftConfirm = false
+                },
+                onDismiss: { showRestoreAllDriftConfirm = false }
+            )
         }
         .sheet(item: $selectedHistorySession) { session in
             OverwriteBackupDetailSheet(
@@ -434,10 +521,12 @@ struct OverwriteFileView: View {
                             .foregroundStyle(TotoroxTheme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                         
-                        Text(app.bundleID)
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(TotoroxTheme.mintAccent)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if app.appName.caseInsensitiveCompare(app.bundleID) != .orderedSame {
+                            Text(app.bundleID)
+                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(TotoroxTheme.mintAccent)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         
                         Text(app.shortDataPath)
                             .font(.system(size: 10, design: .monospaced))
@@ -1023,6 +1112,33 @@ struct OverwriteFileView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
     
+    // MARK: - Tùy chọn Smart Diff (Bỏ qua tệp giống hệt)
+    private var smartDiffOptionsCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "bolt.horizontal.circle.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(TotoroxTheme.mintAccent)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(language.text("overwrite.options.smart_diff"))
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                Text(language.text("overwrite.options.smart_diff_hint"))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            Toggle("", isOn: $enableSmartDiff)
+                .labelsHidden()
+                .tint(TotoroxTheme.mintAccent)
+                .disabled(isExecuting)
+        }
+        .modifier(TotoroxCardModifier(cornerRadius: 14, padding: 12))
+    }
+
     // MARK: - Nút Thực thi Đè File
     private var executeButton: some View {
         Button {
@@ -1083,6 +1199,45 @@ struct OverwriteFileView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.red.opacity(0.85))
                 .buttonStyle(TotoroxPressScaleStyle())
+                .disabled(isRestoringAll)
+            }
+
+            if let primaryActiveBundle = primaryStackedBundleInfo {
+                Button {
+                    restoreAllTargetBundleID = primaryActiveBundle.bundleID
+                    restoreAllTargetAppName = primaryActiveBundle.appName
+                    restoreAllActiveCount = primaryActiveBundle.count
+                    showRestoreAllConfirm = true
+                } label: {
+                    HStack(spacing: 7) {
+                        if isRestoringAll {
+                            ProgressView()
+                                .tint(TotoroxTheme.mintAccent)
+                                .scaleEffect(0.8)
+                        } else {
+                            Image(systemName: "arrow.counterclockwise.circle.fill")
+                                .font(.system(size: 14, weight: .bold))
+                        }
+                        Text(language.text("overwrite.backup.restore_all_stock", Int64(primaryActiveBundle.count)))
+                            .font(.system(size: 13, weight: .bold))
+                        Spacer()
+                        Text(primaryActiveBundle.appName)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(TotoroxTheme.mintAccent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(TotoroxTheme.mintAccent.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(TotoroxTheme.mintAccent.opacity(0.25), lineWidth: 0.8)
+                    )
+                }
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
+                .disabled(isRestoringAll || isExecuting)
             }
 
             VStack(spacing: 8) {
@@ -1147,6 +1302,66 @@ struct OverwriteFileView: View {
                         .modifier(TotoroxCardModifier(cornerRadius: 14, padding: 13))
                     }
                     .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
+                }
+            }
+        }
+    }
+
+    private var primaryStackedBundleInfo: (bundleID: String, appName: String, count: Int)? {
+        guard let app = selectedApp, !app.bundleID.isEmpty else { return nil }
+        let active = backupManager.activeSessions(forBundleID: app.bundleID)
+        guard active.count >= 2 else { return nil }
+        return (app.bundleID, app.appName, active.count)
+    }
+
+    private func executeRestoreAllActiveSessions(forceOverwriteDrifted: Bool = false) {
+        let bundleID = restoreAllTargetBundleID
+        guard !bundleID.isEmpty, !isRestoringAll else { return }
+        let activeLanguage = language
+        let backupManagerRef = backupManager
+        let bgGuard = FileIOBackgroundTaskGuard(name: "TotoroxRestoreAllStock")
+        bgGuard.begin()
+        isRestoringAll = true
+
+        Task {
+            defer {
+                Task { @MainActor in
+                    bgGuard.end()
+                    self.isRestoringAll = false
+                }
+            }
+            let results = await backupManagerRef.restoreAllActiveSessions(
+                forBundleID: bundleID,
+                forceOverwriteDrifted: forceOverwriteDrifted
+            )
+            let totalRestored = results.reduce(0) { $0 + $1.restoredOriginalCount }
+            let totalDeleted = results.reduce(0) { $0 + $1.deletedNewCount }
+            let totalFailed = results.reduce(0) { $0 + $1.failedItems.count }
+            let firstDriftCount = results.first(where: { !$0.driftedPaths.isEmpty })?.driftedPaths.count ?? 0
+
+            await MainActor.run {
+                if !forceOverwriteDrifted && firstDriftCount > 0 {
+                    self.restoreAllDriftCount = firstDriftCount
+                    self.showRestoreAllDriftConfirm = true
+                    TotoroxHaptics.error()
+                } else if totalFailed > 0 {
+                    self.alertMessage = activeLanguage.text(
+                        "overwrite.backup.restore_partial",
+                        Int64(totalRestored),
+                        Int64(totalDeleted),
+                        Int64(totalFailed)
+                    )
+                    TotoroxHaptics.error()
+                } else if results.isEmpty {
+                    self.alertMessage = activeLanguage.text("overwrite.backup.already_restored")
+                } else {
+                    self.alertMessage = activeLanguage.text(
+                        "overwrite.backup.restore_all_success",
+                        Int64(results.count),
+                        Int64(totalRestored),
+                        Int64(totalDeleted)
+                    )
+                    TotoroxHaptics.success()
                 }
             }
         }
@@ -1223,12 +1438,14 @@ struct OverwriteFileView: View {
                                             .truncationMode(.tail)
                                             .minimumScaleFactor(0.82)
                                         
-                                        Text(app.bundleID)
-                                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                                            .foregroundStyle(app.appName != app.bundleID ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                            .minimumScaleFactor(0.85)
+                                        if app.appName.caseInsensitiveCompare(app.bundleID) != .orderedSame {
+                                            Text(app.bundleID)
+                                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                                .foregroundStyle(TotoroxTheme.mintAccent)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                                .minimumScaleFactor(0.85)
+                                        }
                                     }
                                     
                                     Spacer()
@@ -2027,13 +2244,13 @@ struct OverwriteFileView: View {
                 if deleteTransientPatch {
                     try? FileManager.default.removeItem(at: patchURL)
                 }
+                if let session = outcome.backupSession {
+                    await backupManagerRef.saveSessionAsync(session)
+                    log("overwrite-backup: saved .toto session \(session.id.uuidString) files=\(session.totalFilesCount) overwritten=\(session.overwrittenCount) added=\(session.addedCount) backupBytes=\(session.totalBackupBytes)")
+                }
                 await MainActor.run {
                     if deleteTransientPatch && self.transientPatchURL == patchURL {
                         self.transientPatchURL = nil
-                    }
-                    if let session = outcome.backupSession {
-                        backupManagerRef.saveSession(session)
-                        log("overwrite-backup: saved .toto session \(session.id.uuidString) files=\(session.totalFilesCount) overwritten=\(session.overwrittenCount) added=\(session.addedCount) backupBytes=\(session.totalBackupBytes)")
                     }
                     progressModel.finish()
                     self.isExecuting = false
@@ -2168,13 +2385,20 @@ struct OverwriteFileView: View {
         let patchDisplayName = patchURL.lastPathComponent
         let deleteTransientPatch = transientPatchURL == patchURL
         let backupManagerRef = backupManager
+        let smartDiffEnabled = enableSmartDiff
+        let bgGuard = FileIOBackgroundTaskGuard(name: "TotoroxOverwritePatch") {
+            Task { @MainActor in
+                progressModel.cancel()
+            }
+        }
+        bgGuard.begin()
 
         isExecuting = true
         progressModel.begin(
             stage: activeLanguage.text("overwrite.progress.extracting"),
             detail: patchDisplayName
         )
-        log("overwrite: starting patch into \(targetApp.bundleID) target=\(targetSubfolder) file=\(patchDisplayName)")
+        log("overwrite: starting patch into \(targetApp.bundleID) target=\(targetSubfolder) file=\(patchDisplayName) smartDiff=\(smartDiffEnabled)")
 
         let worker = Task.detached(priority: .userInitiated) {
             defer {
@@ -2187,6 +2411,7 @@ struct OverwriteFileView: View {
                         }
                     }
                 }
+                Task { @MainActor in bgGuard.end() }
             }
 
             // 0. Activate container permissions via MCM & worse_query (retained lease)
@@ -2238,59 +2463,30 @@ struct OverwriteFileView: View {
 
             var rawExtractedRoot: URL = stagingDir
             var extractedFileCount = 0
+            var isEphemeralStaging = true
 
             if is3105 {
                 do {
                     if Task.isCancelled { throw CancellationError() }
                     let converter = PatchZipConverter()
-                    let zipOutput = stagingDir.appendingPathComponent("converted.zip")
-                    try await converter.convertPatch3105ToZip(
+                    let payloadDir = stagingDir.appendingPathComponent("extracted", isDirectory: true)
+                    try FileManager.default.createDirectory(at: payloadDir, withIntermediateDirectories: true)
+                    extractedFileCount = try await converter.extractPatch3105ToDirectory(
                         inputURL: patchURL,
-                        outputZipURL: zipOutput,
+                        destinationDirectory: payloadDir,
                         password: currentPassword,
                         progressHandler: { stage, frac in
                             Task { @MainActor in
                                 progressModel.update(
                                     stage: activeLanguage.text("overwrite.progress.extracting"),
                                     detail: stage,
-                                    completed: Int(frac * 100),
-                                    total: 100
+                                    completed: frac >= 0 ? Int(frac * 100) : 0,
+                                    total: frac >= 0 ? 100 : 0
                                 )
                             }
                         }
                     )
-                    if Task.isCancelled { throw CancellationError() }
-                    let payloadDir = stagingDir.appendingPathComponent("extracted", isDirectory: true)
-                    try FileManager.default.createDirectory(at: payloadDir, withIntermediateDirectories: true)
-                    do {
-                        extractedFileCount = try ZIPArchiveExtractor.extractFlatContents(
-                            archiveURL: zipOutput,
-                            into: payloadDir,
-                            shouldCancel: { Task.isCancelled },
-                            progressHandler: { [throttle = FileProgressThrottle()] extracted, total, entryName in
-                                guard throttle.shouldPublish(completed: extracted, total: total) else { return }
-                                Task { @MainActor in
-                                    progressModel.update(
-                                        stage: activeLanguage.text("overwrite.progress.extracting"),
-                                        detail: activeLanguage.text("folders.task.processed_progress", extracted, total, entryName),
-                                        completed: extracted,
-                                        total: total
-                                    )
-                                }
-                            }
-                        )
-                    } catch is CancellationError {
-                        throw CancellationError()
-                    } catch ZIPArchiveExtractorError.symbolicLinkUnsupported {
-                        throw ZIPArchiveExtractorError.symbolicLinkUnsupported
-                    } catch {
-                        let result = try ZIPArchiveExtractor.extract(archiveURL: zipOutput, into: payloadDir)
-                        rawExtractedRoot = result.destinationURL
-                        extractedFileCount = result.fileCount
-                    }
-                    if rawExtractedRoot == stagingDir {
-                        rawExtractedRoot = payloadDir
-                    }
+                    rawExtractedRoot = payloadDir
                 } catch is CancellationError {
                     await MainActor.run {
                         progressModel.finish()
@@ -2323,6 +2519,7 @@ struct OverwriteFileView: View {
                 var patchIsDir: ObjCBool = false
                 if FileManager.default.fileExists(atPath: patchURL.path, isDirectory: &patchIsDir), patchIsDir.boolValue {
                     rawExtractedRoot = patchURL
+                    isEphemeralStaging = false
                 } else if patchURL.pathExtension.lowercased() == "zip" {
                     do {
                         let extractedDir = stagingDir.appendingPathComponent("extracted", isDirectory: true)
@@ -2524,7 +2721,23 @@ struct OverwriteFileView: View {
                 log("overwrite: local plan note=\(note) mapped=\(planResponse.mappings.count) skipped=\(planResponse.skipped?.count ?? 0)")
             }
 
-            // 3. Khởi tạo bộ ghi nhận & sao lưu tự động trước khi đè từng file
+            // 3. Preflight dung lượng & khởi tạo Transaction Journal bền vững trước khi chạm vào tệp đích đầu tiên
+            let mappings = planResponse.mappings.map { (source: $0.source, destination: $0.destination) }
+            if isEphemeralStaging {
+                AovModMergerEngine.sanitizeExtractedAovFilesIfNeeded(
+                    mappings: mappings,
+                    rootURL: rawExtractedRoot,
+                    targetBundleID: targetApp.bundleID
+                )
+            }
+            let preflight = await engine.preflightMappedFiles(
+                mappings,
+                from: rawExtractedRoot,
+                to: destinationDir,
+                detectUnchanged: smartDiffEnabled
+            )
+            log("overwrite: preflight total=\(preflight.totalFiles) new=\(preflight.newFiles) overwrite=\(preflight.overwriteFiles) unchanged=\(preflight.unchangedFiles) backupEst=\(preflight.estimatedBackupBytes)B")
+
             let recorder = await MainActor.run {
                 backupManagerRef.createRecorder(
                     patchName: patchDisplayName,
@@ -2535,13 +2748,25 @@ struct OverwriteFileView: View {
                 )
             }
 
-            // 4. Thực hiện ghi đè đúng từng file theo mappings của server qua FileManager / FileIOEngine
-            let mappings = planResponse.mappings.map { (source: $0.source, destination: $0.destination) }
-            AovModMergerEngine.sanitizeExtractedAovFilesIfNeeded(
-                mappings: mappings,
-                rootURL: rawExtractedRoot,
-                targetBundleID: targetApp.bundleID
-            )
+            do {
+                try recorder.preflightBackupSpace(estimatedBackupBytes: preflight.estimatedBackupBytes)
+                try recorder.beginTransaction()
+            } catch {
+                await MainActor.run {
+                    backupManagerRef.finishRecorder(id: recorder.sessionID)
+                    progressModel.finish()
+                    self.isExecuting = false
+                    if case OverwriteBackupError.insufficientSpace = error {
+                        self.alertMessage = activeLanguage.text("overwrite.backup.preflight_space_error")
+                    } else {
+                        self.alertMessage = error.localizedDescription
+                    }
+                    TotoroxHaptics.error()
+                }
+                return
+            }
+
+            // 4. Thực hiện ghi đè (O(1) rename từ staging / APFS clone + Smart Diff + bounded concurrency + throwing backup)
             let totalMappings = max(mappings.count, 1)
             await MainActor.run {
                 progressModel.update(
@@ -2556,6 +2781,10 @@ struct OverwriteFileView: View {
                 mappings,
                 from: rawExtractedRoot,
                 to: destinationDir,
+                moveStagedSources: isEphemeralStaging,
+                skipUnchanged: smartDiffEnabled,
+                maxConcurrency: 4,
+                abortOnBackupFailure: true,
                 progressHandler: { [throttle = FileProgressThrottle()] completed, currentName in
                     if throttle.shouldPublish(completed: completed, total: totalMappings) {
                         Task { @MainActor in
@@ -2573,8 +2802,12 @@ struct OverwriteFileView: View {
                         progressModel.updateBytes(copied: copied, total: total, fileName: name)
                     }
                 },
-                beforeWriteFile: { destURL, existedBefore in
-                    recorder.recordBeforeWrite(destinationURL: destURL, existedBefore: existedBefore)
+                beforeWriteItem: { destURL, existedBefore, existingIsDir in
+                    try recorder.recordBeforeWriteThrowing(
+                        destinationURL: destURL,
+                        existedBefore: existedBefore,
+                        existingIsDirectory: existingIsDir
+                    )
                 }
             ) { s, d, k in
                 await promptCoordinator.resolveConflict(
@@ -2590,21 +2823,34 @@ struct OverwriteFileView: View {
                 )
             }
 
-            let recordedSession = recorder.finalize(
-                succeededURLs: result.succeeded,
-                failedURLs: result.failed.map(\.url),
-                wasCancelled: result.isCancelled
-            )
+            // Nếu batch bị hủy vì lỗi sao lưu/ghi bắt buộc: giữ nguyên transaction_journal trạng thái "applying"
+            // và kích hoạt tự động rollback ngay để container game không bao giờ ở trạng thái dở dang.
+            if result.isCancelled && !result.failed.isEmpty {
+                await MainActor.run {
+                    backupManagerRef.finishRecorder(id: recorder.sessionID)
+                }
+                let recoveryReports = await backupManagerRef.recoverInterruptedTransactions()
+                log("overwrite-backup: auto-rollback after aborted failure reports=\(recoveryReports.count)")
+            } else {
+                let recordedSession = recorder.finalize(
+                    succeededURLs: result.succeeded,
+                    failedURLs: result.failed.map(\.url),
+                    wasCancelled: result.isCancelled
+                )
+
+                if let session = recordedSession {
+                    await backupManagerRef.saveSessionAsync(session)
+                    log("overwrite-backup: saved session \(session.id.uuidString) files=\(session.totalFilesCount) overwritten=\(session.overwrittenCount) added=\(session.addedCount) backupBytes=\(session.totalBackupBytes)")
+                } else {
+                    await MainActor.run {
+                        backupManagerRef.finishRecorder(id: recorder.sessionID)
+                    }
+                }
+            }
 
             await MainActor.run {
                 progressModel.finish()
                 self.isExecuting = false
-                if let session = recordedSession {
-                    backupManagerRef.saveSession(session)
-                    log("overwrite-backup: saved session \(session.id.uuidString) files=\(session.totalFilesCount) overwritten=\(session.overwrittenCount) added=\(session.addedCount) backupBytes=\(session.totalBackupBytes)")
-                } else {
-                    backupManagerRef.finishRecorder(id: recorder.sessionID)
-                }
                 ContainerMetadataCache.shared.invalidate(path: cacheInvalidationPath)
                 self.outcomeResult = FileIOResultWrapper(result: result)
                 if !result.isCancelled {
@@ -2614,7 +2860,7 @@ struct OverwriteFileView: View {
                         TotoroxHaptics.error()
                     }
                 }
-                log("overwrite: completed succeeded=\(result.succeeded.count) skipped=\(result.skipped.count) failed=\(result.failed.count) cancelled=\(result.isCancelled)")
+                log("overwrite: completed succeeded=\(result.succeeded.count) skipped=\(result.skipped.count) unchanged=\(result.skippedUnchanged.count) failed=\(result.failed.count) cancelled=\(result.isCancelled)")
             }
         }
         progressModel.attach(worker)
@@ -2706,6 +2952,8 @@ private struct OverwriteBackupDetailSheet: View {
 
     @State private var showRestoreConfirm: Bool = false
     @State private var showDeleteConfirm: Bool = false
+    @State private var showDriftConfirm: Bool = false
+    @State private var pendingDriftCount: Int = 0
     @State private var isRestoring: Bool = false
     @State private var restoreCompleted: Int = 0
     @State private var restoreTotal: Int = 0
@@ -2942,6 +3190,29 @@ private struct OverwriteBackupDetailSheet: View {
             )
         }
         .totoroxCenteredOverlay(
+            isPresented: showDriftConfirm,
+            maxWidth: 360,
+            onDismiss: { showDriftConfirm = false }
+        ) {
+            TotoroxDialogCard(
+                icon: "exclamationmark.triangle.fill",
+                tone: .destructive,
+                title: language.text("overwrite.backup.drift_title"),
+                message: language.text("overwrite.backup.drift_message", Int64(pendingDriftCount)),
+                primaryAction: TotoroxDialogAction(
+                    title: language.text("overwrite.backup.drift_force_action"),
+                    isDestructive: true
+                ) {
+                    showDriftConfirm = false
+                    runRestore(forceOverwriteDrifted: true)
+                },
+                secondaryAction: TotoroxDialogAction(title: language.text("common.cancel")) {
+                    showDriftConfirm = false
+                },
+                onDismiss: { showDriftConfirm = false }
+            )
+        }
+        .totoroxCenteredOverlay(
             isPresented: restoreResultMessage != nil,
             maxWidth: 360,
             onDismiss: { restoreResultMessage = nil }
@@ -2980,16 +3251,22 @@ private struct OverwriteBackupDetailSheet: View {
         }
     }
 
-    private func runRestore() {
+    private func runRestore(forceOverwriteDrifted: Bool = false) {
         let target = liveSession
+        let bgGuard = FileIOBackgroundTaskGuard(name: "TotoroxRestoreBackup")
+        bgGuard.begin()
         isRestoring = true
         restoreCompleted = 0
         restoreTotal = target.totalFilesCount
         restoreCurrentName = ""
 
         Task {
+            defer {
+                Task { @MainActor in bgGuard.end() }
+            }
             let res = await backupManager.restoreSession(
                 target,
+                forceOverwriteDrifted: forceOverwriteDrifted,
                 byteProgressHandler: { copied, totalBytes, fileName in
                     Task { @MainActor in
                         let copiedStr = ByteCountFormatter.string(fromByteCount: copied, countStyle: .file)
@@ -3006,6 +3283,11 @@ private struct OverwriteBackupDetailSheet: View {
             }
             await MainActor.run {
                 self.isRestoring = false
+                if !forceOverwriteDrifted && !res.driftedPaths.isEmpty {
+                    self.pendingDriftCount = res.driftedPaths.count
+                    self.showDriftConfirm = true
+                    return
+                }
                 if res.hasFailures {
                     var message = language.text(
                         "overwrite.backup.restore_partial",
@@ -3026,7 +3308,7 @@ private struct OverwriteBackupDetailSheet: View {
                         res.deletedNewCount
                     )
                 }
-                log("overwrite-backup: restored=\(res.restoredOriginalCount) deletedNew=\(res.deletedNewCount) failed=\(res.failedItems.count)")
+                log("overwrite-backup: restored=\(res.restoredOriginalCount) deletedNew=\(res.deletedNewCount) drifted=\(res.driftedPaths.count) failed=\(res.failedItems.count)")
             }
         }
     }

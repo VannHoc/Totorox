@@ -145,12 +145,14 @@ final class APIService {
     /// Giới hạn tổng kích thước upload cho `convert-header` (khớp mặc định 100 MB của server).
     static let maximumUploadBytes: Int64 = 100 * 1024 * 1024
 
-    /// Giới hạn cho `merge-plan`: chừa dư địa cho `config_json` và multipart header
-    /// để toàn bộ HTTP request body luôn nằm gọn dưới trần 100 MB của Cloudflare.
-    static let maximumMergeBundleBytes: Int64 = 92 * 1024 * 1024
+    /// Giới hạn cho request `merge-plan` đơn lẻ không chia mảnh (dưới trần 100 MB của Cloudflare).
+    static let maximumSingleMergeUploadBytes: Int64 = 92 * 1024 * 1024
 
-    /// Kích thước mỗi mảnh khi chia nhỏ upload `config_bundle.zip` (1 MiB để máy mạng yếu/chậm không vượt timeout).
-    static let mergeChunkBytes: Int = 1 * 1024 * 1024
+    /// Tổng giới hạn gói upload khi chia mảnh qua `/api/v1/merge-plan/chunks` (khớp 500 MB của server).
+    static let maximumMergeBundleBytes: Int64 = 500 * 1024 * 1024
+
+    /// Kích thước mỗi mảnh khi chia nhỏ upload `config_bundle.zip` (4 MiB: dưới trần 8 MiB của server & 100 MB của Cloudflare).
+    static let mergeChunkBytes: Int = 4 * 1024 * 1024
 
     /// Ngưỡng tối đa ưu tiên upload từ `Data` trong bộ nhớ (tránh bug chậm `fromFile:` trên một số bản CFNetwork).
     private static let directMemoryUploadLimit: Int64 = 16 * 1024 * 1024
@@ -581,7 +583,7 @@ final class APIService {
         do {
             if let fileURL,
                let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize),
-               Int64(size) > APIService.maximumMergeBundleBytes {
+               Int64(size) > APIService.maximumSingleMergeUploadBytes {
                 return .failure(.payloadTooLarge)
             }
 
@@ -706,6 +708,9 @@ final class APIService {
                 case .failure(let err):
                     return .failure(err)
                 }
+            }
+            if attachedFileURL != nil, fileSize > APIService.maximumSingleMergeUploadBytes {
+                return .failure(.payloadTooLarge)
             }
 
             let body = try buildMultipartBody(
@@ -3340,8 +3345,20 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         return cleanVersion.isEmpty ? resourceVersion : cleanVersion
     }
 
+    var originalFileExtension: String {
+        let ext = URL(fileURLWithPath: fileName.trimmingCharacters(in: .whitespacesAndNewlines))
+            .pathExtension
+            .lowercased()
+            .filter { $0.isLetter || $0.isNumber }
+        return String(ext.prefix(15))
+    }
+
     var isTotoPackage: Bool {
-        fileName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix(".toto")
+        originalFileExtension == "toto"
+    }
+
+    var isGenericFilePack: Bool {
+        normalizedCategory == "file_tong_hop"
     }
 
     var exportFileName: String {
@@ -3357,14 +3374,26 @@ struct ModCatalogItem: Identifiable, Codable, Equatable, Sendable {
         let forbidden = CharacterSet.controlCharacters.union(CharacterSet(charactersIn: "/\\:*?\"<>|"))
         var stem = title.components(separatedBy: forbidden).joined(separator: "_")
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        let targetExt = isTotoPackage ? "toto" : "zip"
-        if stem.lowercased().hasSuffix(".zip") { stem = String(stem.dropLast(4)) }
-        else if stem.lowercased().hasSuffix(".toto") { stem = String(stem.dropLast(5)) }
+        let origExt = originalFileExtension
+        let targetExt: String
+        if isGenericFilePack && !origExt.isEmpty {
+            targetExt = origExt
+        } else {
+            targetExt = isTotoPackage ? "toto" : "zip"
+        }
+        if !targetExt.isEmpty && stem.lowercased().hasSuffix(".\(targetExt)") {
+            stem = String(stem.dropLast(targetExt.count + 1))
+        } else if stem.lowercased().hasSuffix(".zip") {
+            stem = String(stem.dropLast(4))
+        } else if stem.lowercased().hasSuffix(".toto") {
+            stem = String(stem.dropLast(5))
+        }
         let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "."))
         stem = stem.trimmingCharacters(in: trim)
         while stem.utf8.count > 240 { stem.removeLast() }
         stem = stem.trimmingCharacters(in: trim)
-        return "\(stem.isEmpty ? "Mod" : stem).\(targetExt)"
+        let safeStem = stem.isEmpty ? "File" : stem
+        return targetExt.isEmpty ? safeStem : "\(safeStem).\(targetExt)"
     }
 }
 
@@ -3609,6 +3638,9 @@ extension APIService {
                 return .failure(err)
             }
         }
+        if !sendFiles.isEmpty, fileSize > APIService.maximumSingleMergeUploadBytes {
+            return .failure(.payloadTooLarge)
+        }
 
         do {
             let body = try buildMultipartBody(
@@ -3688,6 +3720,9 @@ extension APIService {
             case .failure(let err):
                 return .failure(err)
             }
+        }
+        if !sendFiles.isEmpty, fileSize > APIService.maximumSingleMergeUploadBytes {
+            return .failure(.payloadTooLarge)
         }
 
         do {
@@ -3771,6 +3806,9 @@ extension APIService {
             case .failure(let err):
                 return .failure(err)
             }
+        }
+        if !sendFiles.isEmpty, fileSize > APIService.maximumSingleMergeUploadBytes {
+            return .failure(.payloadTooLarge)
         }
 
         do {
@@ -5259,5 +5297,282 @@ extension APIService {
             hwid: cleanHWID
         )
         return res.map { $0.message ?? "" }
+    }
+
+    // MARK: - Đa sắc (Skin Color Studio — Free RGB Recolor)
+
+    struct SkinColorSkinSummary: Decodable, Identifiable, Hashable, Sendable {
+        let skinId: String
+        let heroId: Int?
+        let heroName: String?
+        let skinName: String?
+        let label: String
+        let bundleCount: Int
+        let hasRecipe: Bool?
+
+        var id: String { skinId }
+
+        enum CodingKeys: String, CodingKey {
+            case skinId = "skin_id"
+            case heroId = "hero_id"
+            case heroName = "hero_name"
+            case skinName = "skin_name"
+            case label
+            case bundleCount = "bundle_count"
+            case hasRecipe = "has_recipe"
+        }
+    }
+
+    struct SkinColorOpenResponse: Decodable, Sendable {
+        let ok: Bool
+        let sessionId: String
+        let filename: String
+        let isMultiSkin: Bool
+        let skins: [SkinColorSkinSummary]
+        let warnings: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case ok
+            case sessionId = "session_id"
+            case filename
+            case isMultiSkin = "is_multi_skin"
+            case skins
+            case warnings
+        }
+    }
+
+    struct SkinColorTextureItem: Decodable, Identifiable, Hashable, Sendable {
+        let name: String
+        let width: Int
+        let height: Int
+        let group: String
+        let formatName: String?
+        let pngBase64: String?
+
+        var id: String { "\(group)::\(name)::\(width)x\(height)" }
+
+        enum CodingKeys: String, CodingKey {
+            case name, width, height, group
+            case formatName = "format_name"
+            case pngBase64 = "png_base64"
+        }
+    }
+
+    struct SkinColorInspectResponse: Decodable, Sendable {
+        let ok: Bool
+        let skinId: String
+        let textures: [SkinColorTextureItem]
+        let materialsCount: Int
+        let particleSystemsCount: Int
+        let dominantColors: [String]
+        let warnings: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case ok
+            case skinId = "skin_id"
+            case textures
+            case materialsCount = "materials_count"
+            case particleSystemsCount = "particle_systems_count"
+            case dominantColors = "dominant_colors"
+            case warnings
+        }
+    }
+
+    struct SkinColorRangeRule: Codable, Identifiable, Equatable, Sendable {
+        var id: String = UUID().uuidString
+        var sourceHex: String
+        var targetHex: String
+        var tolerance: Double
+        var strength: Double
+
+        enum CodingKeys: String, CodingKey {
+            case sourceHex = "source_hex"
+            case targetHex = "target_hex"
+            case tolerance
+            case strength
+        }
+    }
+
+    struct SkinColorRecipePayload: Encodable, Equatable, Sendable {
+        var enabled: Bool = true
+        var globalHex: String?
+        var globalStrength: Double = 0.85
+        var selectiveOnly: Bool = false
+        var preserveNeutral: Bool = true
+        var groups: [String] = ["character", "vfx", "ui"]
+        var skipShared: Bool = false
+        var ranges: [SkinColorRangeRule] = []
+
+        enum CodingKeys: String, CodingKey {
+            case enabled
+            case globalHex = "global_hex"
+            case globalStrength = "global_strength"
+            case selectiveOnly = "selective_only"
+            case preserveNeutral = "preserve_neutral"
+            case groups
+            case skipShared = "skip_shared"
+            case ranges
+        }
+    }
+
+    struct SkinColorExportResult: Sendable {
+        let fileURL: URL
+        let filename: String
+        let sha256: String
+        let patchedTextures: Int
+        let patchedMaterials: Int
+        let patchedParticles: Int
+        let remainingUses: Int?
+        let usedCount: Int?
+    }
+
+    func skinColorOpen(
+        fileURL: URL,
+        token: String,
+        hwid: String
+    ) async -> Result<SkinColorOpenResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent("api/v1/skin-color/open")
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let multipart = try buildMultipartBody(
+                fields: [:],
+                fileURLs: [fileURL],
+                fileFieldName: "file"
+            )
+            defer { try? FileManager.default.removeItem(at: multipart.fileURL) }
+
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = APIService.mergeTimeout
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("multipart/form-data; boundary=\(multipart.boundary)", forHTTPHeaderField: "Content-Type")
+            applyAuthHeaders(to: &request, token: token, hwid: cleanHWID)
+            signRequest(&request)
+
+            let (data, response) = try await session.upload(for: request, fromFile: multipart.fileURL)
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(.invalidResponse)
+            }
+            if (200...299).contains(http.statusCode) {
+                let decoded = try decoder.decode(SkinColorOpenResponse.self, from: data)
+                return .success(decoded)
+            }
+            let detail = Self.parseErrorDetail(from: data) ?? "Không thể mở file để phân tích skin."
+            return .failure(.serverRejected(statusCode: http.statusCode, message: detail))
+        } catch let err as APIServiceError {
+            return .failure(err)
+        } catch {
+            return .failure(.transport(error.localizedDescription))
+        }
+    }
+
+    func skinColorInspect(
+        sessionId: String,
+        skinId: String,
+        token: String,
+        hwid: String
+    ) async -> Result<SkinColorInspectResponse, APIServiceError> {
+        struct InspectReq: Encodable {
+            let session_id: String
+            let skin_id: String
+        }
+        let url = baseURL.appendingPathComponent("api/v1/skin-color/inspect")
+        guard let bodyData = try? JSONEncoder().encode(InspectReq(session_id: sessionId, skin_id: skinId)) else {
+            return .failure(.invalidConfiguration)
+        }
+        return await sendJSON(
+            url: url,
+            method: "POST",
+            token: token,
+            hwid: hwid.trimmingCharacters(in: .whitespacesAndNewlines),
+            bodyData: bodyData,
+            timeout: 120
+        )
+    }
+
+    func skinColorExport(
+        sessionId: String,
+        recipes: [String: SkinColorRecipePayload],
+        outputName: String,
+        token: String,
+        hwid: String
+    ) async -> Result<SkinColorExportResult, APIServiceError> {
+        struct ExportReq: Encodable {
+            let session_id: String
+            let recipes: [String: SkinColorRecipePayload]
+            let output_name: String
+        }
+        let url = baseURL.appendingPathComponent("api/v1/skin-color/export")
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let bodyData = try? JSONEncoder().encode(
+            ExportReq(session_id: sessionId, recipes: recipes, output_name: outputName)
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = APIService.mergeTimeout
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = bodyData
+        applyAuthHeaders(to: &request, token: token, hwid: cleanHWID)
+        signRequest(&request)
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(.invalidResponse)
+            }
+            guard (200...299).contains(http.statusCode) else {
+                let detail = Self.parseErrorDetail(from: data) ?? "Không thể xuất file đa sắc."
+                return .failure(.serverRejected(statusCode: http.statusCode, message: detail))
+            }
+
+            let rawHeaderName = http.value(forHTTPHeaderField: "X-Totorox-Filename")?
+                .removingPercentEncoding?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallbackName = outputName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Totorox_DaSac.toto"
+                : (outputName.lowercased().hasSuffix(".toto") ? outputName : "\(outputName).toto")
+            let finalName = (rawHeaderName?.isEmpty == false) ? rawHeaderName! : fallbackName
+
+            let outDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("TotoroxChromaExports", isDirectory: true)
+            try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+            let destURL = outDir.appendingPathComponent("\(UUID().uuidString.prefix(8))_\(finalName)")
+            try data.write(to: destURL, options: .atomic)
+
+            let sha = http.value(forHTTPHeaderField: "X-Totorox-SHA256") ?? ""
+            let texCount = Int(http.value(forHTTPHeaderField: "X-Totorox-Patched-Textures") ?? "") ?? 0
+            let matCount = Int(http.value(forHTTPHeaderField: "X-Totorox-Patched-Materials") ?? "") ?? 0
+            let ptCount = Int(http.value(forHTTPHeaderField: "X-Totorox-Patched-Particles") ?? "") ?? 0
+            let remUses = Int(http.value(forHTTPHeaderField: "X-Totorox-Remaining-Uses") ?? "")
+            let usedCnt = Int(http.value(forHTTPHeaderField: "X-Totorox-Used-Count") ?? "")
+
+            return .success(SkinColorExportResult(
+                fileURL: destURL,
+                filename: finalName,
+                sha256: sha,
+                patchedTextures: texCount,
+                patchedMaterials: matCount,
+                patchedParticles: ptCount,
+                remainingUses: remUses,
+                usedCount: usedCnt
+            ))
+        } catch let err as APIServiceError {
+            return .failure(err)
+        } catch {
+            return .failure(.transport(error.localizedDescription))
+        }
+    }
+
+    private static func parseErrorDetail(from data: Data) -> String? {
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let detail = obj["detail"] as? String,
+           !detail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return detail
+        }
+        return nil
     }
 }

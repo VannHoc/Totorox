@@ -447,6 +447,8 @@ public final class AovModMergerEngine: @unchecked Sendable {
         outputPassword: String? = nil,
         encryptionContext: TotoPackageWriter.EncryptionContext? = nil,
         gateID: String? = nil,
+        outputDirectory: URL? = nil,
+        scratchRootDirectory: URL? = nil,
         detailedProgress: (@Sendable (AovMergeProgressUpdate) -> Void)? = nil,
         progress: @escaping @Sendable (String, Double) -> Void = { _, _ in }
     ) async throws -> AovMergeResult {
@@ -536,7 +538,8 @@ public final class AovModMergerEngine: @unchecked Sendable {
         }
 
         let fmPrepare = FileManager.default
-        let materializedDir = fmPrepare.temporaryDirectory
+        let scratchBase = scratchRootDirectory ?? fmPrepare.temporaryDirectory
+        let materializedDir = scratchBase
             .appendingPathComponent("TotoroxMergeInputs_\(UUID().uuidString)", isDirectory: true)
         try fmPrepare.createDirectory(at: materializedDir, withIntermediateDirectories: true)
         defer { try? fmPrepare.removeItem(at: materializedDir) }
@@ -764,7 +767,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
             entries: configBundleEntries,
             compress: true
         )
-        let workDir = FileManager.default.temporaryDirectory
+        let workDir = scratchBase
             .appendingPathComponent("TotoroxMerge_\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDir) }
@@ -959,7 +962,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
 
         // BƯỚC 6: Tạo file kết quả (.zip hoặc .toto) với tốc độ cao (Streaming Copy)
         let fileManager = FileManager.default
-        let outDir = fileManager.temporaryDirectory
+        let outDir = outputDirectory ?? fileManager.temporaryDirectory
             .appendingPathComponent("TotoroxMergedMods", isDirectory: true)
         try fileManager.createDirectory(at: outDir, withIntermediateDirectories: true)
 

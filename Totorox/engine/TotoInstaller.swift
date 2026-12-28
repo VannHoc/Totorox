@@ -42,17 +42,20 @@ public struct TotoInstallBackupRecord: Sendable {
     public let rootAnchor: TotoRootAnchor
     public let replacedFiles: [TotoInstallBackupItem]
     public let createdFiles: [TotoInstallCreatedItem]
+    public let createdDirs: [String]
 
     public init(
         anchorBase: URL,
         rootAnchor: TotoRootAnchor,
         replacedFiles: [TotoInstallBackupItem],
-        createdFiles: [TotoInstallCreatedItem]
+        createdFiles: [TotoInstallCreatedItem],
+        createdDirs: [String] = []
     ) {
         self.anchorBase = anchorBase
         self.rootAnchor = rootAnchor
         self.replacedFiles = replacedFiles
         self.createdFiles = createdFiles
+        self.createdDirs = createdDirs
     }
 }
 
@@ -137,8 +140,34 @@ public enum TotoInstaller {
     }
 
     public static let defaultMoveFile: TotoFileMover = { source, destination in
+        try moveStagedFile(source, destination, synchronize: true)
+    }
+
+    private static func moveStagedFile(_ source: URL, _ destination: URL, synchronize: Bool) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        // Bảo toàn quyền truy cập & FileProtection của container game trước khi rename từ staging Totorox
+        var preservedMode: mode_t = 0o644
+        var dstStat = stat()
+        let dstExisted = (lstat(destination.path, &dstStat) == 0)
+        if dstExisted {
+            let existingPerms = dstStat.st_mode & 0o7777
+            if existingPerms != 0 {
+                preservedMode = existingPerms | mode_t(S_IWUSR)
+            }
+        }
+        let targetProtection: FileProtectionType = dstExisted
+            ? (((try? fm.attributesOfItem(atPath: destination.path))?[.protectionKey] as? FileProtectionType) ?? .none)
+            : .none
+        _ = chmod(source.path, preservedMode)
+        try? fm.setAttributes([.protectionKey: targetProtection], ofItemAtPath: source.path)
+        let sfd = synchronize ? open(source.path, O_RDONLY) : -1
+        if sfd >= 0 {
+            _ = fsync(sfd)
+            close(sfd)
+        }
+
         if Darwin.rename(source.path, destination.path) == 0 {
             return
         }
@@ -148,10 +177,16 @@ public enum TotoInstaller {
                 NSLocalizedDescriptionKey: "rename failed: \(String(cString: strerror(err)))"
             ])
         }
-        let tmp = destination.deletingLastPathComponent().appendingPathComponent(destination.lastPathComponent + ".toto_tmp")
-        try? fm.removeItem(at: tmp)
+        let tmp = destination.deletingLastPathComponent().appendingPathComponent(".toto-\(UUID().uuidString).tmp")
         do {
             try fm.copyItem(at: source, to: tmp)
+            _ = chmod(tmp.path, preservedMode)
+            try? fm.setAttributes([.protectionKey: targetProtection], ofItemAtPath: tmp.path)
+            let tfd = synchronize ? open(tmp.path, O_RDONLY) : -1
+            if tfd >= 0 {
+                _ = fsync(tfd)
+                close(tfd)
+            }
             if Darwin.rename(tmp.path, destination.path) != 0 {
                 let err2 = errno
                 try? fm.removeItem(at: tmp)
@@ -259,7 +294,8 @@ public enum TotoInstaller {
         replaceDirs: [String],
         backups: [String],
         createdFiles: [String],
-        writtenFiles: [String]
+        writtenFiles: [String],
+        createdDirs: [String]
     ) -> TotoInstallBackupRecord {
         var replacedItems: [TotoInstallBackupItem] = []
         var replacedPaths = Set<String>()
@@ -321,7 +357,8 @@ public enum TotoInstaller {
             anchorBase: base,
             rootAnchor: rootAnchor,
             replacedFiles: replacedItems,
-            createdFiles: createdItems
+            createdFiles: createdItems,
+            createdDirs: createdDirs
         )
     }
 
@@ -347,12 +384,34 @@ public enum TotoInstaller {
         if lexists(dst) {
             try fm.removeItem(at: dst)
         }
-        try fm.copyItem(at: src, to: dst)
+        var info = stat()
+        guard lstat(src.path, &info) == 0, info.st_mode & S_IFMT != S_IFLNK else {
+            throw TotoError(.accessDenied, "Invalid snapshot source")
+        }
+        if Darwin.clonefile(src.path, dst.path, 0) != 0 {
+            try fm.copyItem(at: src, to: dst)
+        }
     }
 
     private static func lexists(_ url: URL) -> Bool {
         var st = stat()
         return lstat(url.path, &st) == 0
+    }
+
+    /// Kiểm tra tồn tại nghiêm ngặt: CHỈ trả `false` khi chắc chắn `ENOENT` (hoặc `ENOTDIR`).
+    /// Nếu gặp `EACCES`/`EPERM`/lỗi sandbox khác sẽ ném lỗi ngay thay vì nhầm file gốc là file mới tạo
+    /// (tránh lỗi rollback xóa nhầm file Stock của game!).
+    private static func strictExists(_ url: URL) throws -> Bool {
+        var st = stat()
+        errno = 0
+        if lstat(url.path, &st) == 0 {
+            return true
+        }
+        let err = errno
+        if err == ENOENT || err == ENOTDIR {
+            return false
+        }
+        throw TotoError(.accessDenied, "lstat failed for '\(url.lastPathComponent)': \(String(cString: strerror(err)))")
     }
 
     private static func removeItemIfExists(at url: URL) throws {
@@ -494,10 +553,11 @@ public enum TotoInstaller {
         destRoot: URL,
         workDir: URL,
         grantAccess: TotoContainerAccessGrantor = defaultGrantAccess,
-        moveFile: TotoFileMover = defaultMoveFile,
+        moveFile: TotoFileMover? = nil,
         freeBytesProvider: TotoAvailableFreeBytesProvider = defaultAvailableFreeBytes,
         sameVolumeChecker: TotoSameVolumeChecker = defaultSameVolume,
-        onCommittedBackup: ((TotoInstallBackupRecord) -> Void)? = nil
+        onCommittedBackup: ((TotoInstallBackupRecord) -> Void)? = nil,
+        onPostCommitAdoptBackup: ((TotoInstallBackupRecord) -> Void)? = nil
     ) throws {
         let fm = FileManager.default
         let resolvedDest = destRoot.standardizedFileURL
@@ -554,26 +614,39 @@ public enum TotoInstaller {
 
             for rel in replaceDirs {
                 let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-                if lexists(tgt) {
+                if try strictExists(tgt) {
                     let dst = try TotoValidator.safeJoin(base: backup.appendingPathComponent("replace"), relativePath: rel)
                     try copyItemEnsuringParent(from: tgt, to: dst)
                     replacedExistingDirs.append(rel)
                 }
             }
 
+            struct CopyPair: Sendable {
+                let source: URL
+                let destination: URL
+            }
+            var backedUpSet = Set<String>()
+            var copies: [CopyPair] = []
             for rel in touched {
                 let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-                if lexists(tgt) {
+                if try strictExists(tgt) {
                     let dst = try TotoValidator.safeJoin(base: backup.appendingPathComponent("files"), relativePath: rel)
-                    try copyItemEnsuringParent(from: tgt, to: dst)
+                    copies.append(CopyPair(source: tgt, destination: dst))
                     backups.append(rel)
+                    backedUpSet.insert(rel)
                 }
             }
 
+            try BackupBatch.run(copies) { pair in
+                try copyItemEnsuringParent(from: pair.source, to: pair.destination)
+            }
+
             for rel in res.files where !isInside(rel, dirs: replaceDirs) {
-                let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
-                if !lexists(tgt) {
-                    createdFiles.append(rel)
+                if !backedUpSet.contains(rel) {
+                    let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
+                    if !(try strictExists(tgt)) {
+                        createdFiles.append(rel)
+                    }
                 }
             }
 
@@ -633,13 +706,23 @@ public enum TotoInstaller {
                 let tgt = try TotoValidator.safeJoin(base: base, relativePath: rel)
                 try fm.createDirectory(at: tgt, withIntermediateDirectories: true)
             }
-            for rel in res.files {
-                let src = try TotoValidator.safeJoin(base: staging, relativePath: rel)
-                let dst = try TotoValidator.safeJoin(base: base, relativePath: rel)
-                try moveFile(src, dst)
+            if let moveFile {
+                // Injected movers may maintain mutable state and depend on entry order.
+                for rel in res.files {
+                    try moveFile(TotoValidator.safeJoin(base: staging, relativePath: rel),
+                                 TotoValidator.safeJoin(base: base, relativePath: rel))
+                }
+            } else {
+                try BackupBatch.run(res.files) { rel in
+                    let src = try TotoValidator.safeJoin(base: staging, relativePath: rel)
+                    let dst = try TotoValidator.safeJoin(base: base, relativePath: rel)
+                    try moveStagedFile(src, dst, synchronize: false)
+                }
+                Darwin.sync()
             }
 
-            if let onCommittedBackup {
+            var postCommitRecord: TotoInstallBackupRecord?
+            if onCommittedBackup != nil || onPostCommitAdoptBackup != nil {
                 let record = collectBackupRecord(
                     base: base,
                     rootAnchor: reader.manifest.target.rootAnchor,
@@ -647,15 +730,18 @@ public enum TotoInstaller {
                     replaceDirs: replaceDirs,
                     backups: backups,
                     createdFiles: createdFiles,
-                    writtenFiles: res.files
+                    writtenFiles: res.files,
+                    createdDirs: createdDirs
                 )
-                onCommittedBackup(record)
+                postCommitRecord = record
+                onCommittedBackup?(record)
             }
 
             try writeJournal(
                 InstallJournal(state: "committed", destRoot: nil, base: nil, replaceDirs: nil, replacedExistingDirs: nil, backups: nil, createdFiles: nil, createdDirs: nil),
                 in: resolvedWork
             )
+            if let postCommitRecord { onPostCommitAdoptBackup?(postCommitRecord) }
         } catch {
             if let j = try? readJournal(in: resolvedWork), j.state == "applying" {
                 _ = try? recover(workDir: resolvedWork, grantAccess: grantAccess)
@@ -666,5 +752,40 @@ public enum TotoInstaller {
         }
 
         cleanup(workDir: resolvedWork)
+    }
+}
+
+// The barrier waits for all workers, including after an error, before rollback can start.
+enum BackupBatch {
+    private final class Failure: @unchecked Sendable {
+        private let lock = NSLock()
+        private var first: Error?
+        var error: Error? {
+            lock.lock()
+            defer { lock.unlock() }
+            return first
+        }
+        func capture(_ error: Error) {
+            lock.lock()
+            defer { lock.unlock() }
+            if first == nil { first = error }
+        }
+    }
+
+    static func run<T: Sendable>(_ items: [T], operation: @Sendable (T) throws -> Void) throws {
+        guard items.count > 1 else {
+            if let only = items.first { try operation(only) }
+            return
+        }
+        let failure = Failure()
+        let workers = min(items.count, 4)
+        DispatchQueue.concurrentPerform(iterations: workers) { worker in
+            for index in stride(from: worker, to: items.count, by: workers) {
+                if failure.error != nil { return }
+                do { try operation(items[index]) }
+                catch { failure.capture(error); return }
+            }
+        }
+        if let error = failure.error { throw error }
     }
 }
