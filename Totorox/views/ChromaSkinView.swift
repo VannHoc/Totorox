@@ -32,10 +32,11 @@ private let chromaPresets: [ChromaPreset] = [
     ChromaPreset(id: "ice", nameVi: "Xanh Băng", nameEn: "Frost", hex: "#06B6D4"),
     ChromaPreset(id: "thunder", nameVi: "Tím Lôi", nameEn: "Violet", hex: "#8B5CF6"),
     ChromaPreset(id: "gold", nameVi: "Hoàng Kim", nameEn: "Gold", hex: "#F59E0B"),
-    ChromaPreset(id: "sakura", nameVi: "Hồng Sakura", nameEn: "Sakura", hex: "#EC4899"),
+    ChromaPreset(id: "sakura", nameVi: "Hồng Neon", nameEn: "Neon Pink", hex: "#EC4899"),
     ChromaPreset(id: "emerald", nameVi: "Lục Bảo", nameEn: "Emerald", hex: "#10B981"),
     ChromaPreset(id: "cobalt", nameVi: "Xanh Lam", nameEn: "Cobalt", hex: "#2563EB"),
     ChromaPreset(id: "crimson", nameVi: "Cam Lửa", nameEn: "Blaze", hex: "#F97316"),
+    ChromaPreset(id: "platinum", nameVi: "Bạch Kim", nameEn: "Platinum", hex: "#CBD5E1"),
 ]
 
 // MARK: - Local Recipe State per Skin
@@ -363,74 +364,181 @@ struct ChromaSkinView: View {
         )
     }
 
-    // MARK: - Multi-Skin Selector Strip
+    // MARK: - Multi-Skin Selector Card (Vertical List, Full Names)
 
     private var multiSkinStripCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(isVi ? "Chọn Skin cần đổi màu (\(skins.count))" : "Select Skin (\(skins.count))")
-                .font(.system(size: 12.5, weight: .bold))
-                .foregroundStyle(TotoroxTheme.textSecondary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(isVi ? "Danh sách Skin trong gói (\(skins.count))" : "Skins in Package (\(skins.count))")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                Spacer()
+                Text(
+                    isVi
+                        ? "Đã chọn màu: \(activeConfiguredSkinCount)/\(skins.count)"
+                        : "Colored: \(activeConfiguredSkinCount)/\(skins.count)"
+                )
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(activeConfiguredSkinCount > 0 ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
+            }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(skins) { skin in
-                        let isSelected = (selectedSkinId == skin.skinId)
-                        let hasRecipe = draftsBySkin[skin.skinId]?.enabled == true
-                        Button {
-                            TotoroxHaptics.lightTap()
-                            selectSkin(skin.skinId)
-                        } label: {
-                            HStack(spacing: 6) {
-                                if hasRecipe {
-                                    Circle()
-                                        .fill(Color(chromaHex: draftsBySkin[skin.skinId]?.globalHex ?? "#06B6D4"))
-                                        .frame(width: 8, height: 8)
-                                }
-                                Text(skin.label)
-                                    .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
-                                    .lineLimit(1)
+            let listContent = VStack(spacing: 7) {
+                ForEach(skins) { skin in
+                    let isSelected = (selectedSkinId == skin.skinId)
+                    let skinDraft = draftsBySkin[skin.skinId]
+                    let isColored = skinDraft?.enabled == true
+                    let swatchHex = skinDraft?.globalHex ?? "#06B6D4"
+
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        selectSkin(skin.skinId)
+                    } label: {
+                        HStack(spacing: 10) {
+                            if isColored {
+                                Circle()
+                                    .fill(Color(chromaHex: swatchHex))
+                                    .frame(width: 14, height: 14)
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
+                            } else {
+                                Circle()
+                                    .strokeBorder(TotoroxTheme.textSecondary.opacity(0.4), lineWidth: 1.5)
+                                    .frame(width: 14, height: 14)
                             }
-                            .foregroundStyle(isSelected ? .white : TotoroxTheme.textPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background {
-                                if isSelected {
-                                    Capsule().fill(prismGradient)
-                                } else {
-                                    Capsule().fill(TotoroxTheme.activeCardBackground)
+
+                            Text(skin.label)
+                                .font(.system(size: 13, weight: isSelected ? .bold : .semibold))
+                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if isColored {
+                                HStack(spacing: 5) {
+                                    Text(isVi ? "Đổi màu" : "Colored")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundStyle(Color(chromaHex: swatchHex))
+                                    Button {
+                                        TotoroxHaptics.lightTap()
+                                        draftsBySkin[skin.skinId]?.enabled = false
+                                        if selectedSkinId == skin.skinId {
+                                            scheduleLivePreview()
+                                        }
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.75))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                            }
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(
-                                        isSelected ? Color.clear : TotoroxTheme.cardBorderColor,
-                                        lineWidth: 0.7
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule()
+                                        .fill(Color(chromaHex: swatchHex).opacity(isDark ? 0.22 : 0.12))
+                                )
+                            } else {
+                                Text(isVi ? "Giữ gốc" : "Original")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(TotoroxTheme.textSecondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        Capsule()
+                                            .fill(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.045))
                                     )
-                            )
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(
+                                    isSelected
+                                        ? (isDark ? Color.white.opacity(0.08) : TotoroxTheme.mintAccent.opacity(0.08))
+                                        : (isDark ? Color.white.opacity(0.03) : Color.black.opacity(0.02))
+                                )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(
+                                    isSelected ? TotoroxTheme.mintAccent.opacity(0.75) : Color.clear,
+                                    lineWidth: 1.3
+                                )
+                        )
                     }
+                    .buttonStyle(.plain)
                 }
             }
+
+            if skins.count > 5 {
+                ScrollView(.vertical, showsIndicators: true) {
+                    listContent
+                }
+                .frame(maxHeight: 240)
+            } else {
+                listContent
+            }
         }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(TotoroxTheme.activeCardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.7)
+        )
     }
 
     // MARK: - Step 2: Live Preview & Color Picker
 
+    private var selectedSkinLabel: String {
+        guard let sid = selectedSkinId,
+              let item = skins.first(where: { $0.skinId == sid }) else {
+            return ""
+        }
+        return item.label
+    }
+
     private var step2EditorCard: some View {
         let draft = currentDraft
+        let hasDominantColors = !(currentInspect?.dominantColors.isEmpty ?? true)
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                stepBadge(2, title: isVi ? "Chọn màu sắc & Xem trước" : "Pick Colors & Preview")
-                Spacer()
-                if let sid = selectedSkinId, draftsBySkin[sid] != nil {
-                    Toggle(isOn: currentDraftBinding.enabled) {
-                        Text(isVi ? "Áp dụng" : "Apply")
-                            .font(.system(size: 11.5, weight: .semibold))
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    stepBadge(2, title: isVi ? "Chọn màu sắc" : "Pick Colors")
+                    if skins.count > 1 && !selectedSkinLabel.isEmpty {
+                        Text(selectedSkinLabel)
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(TotoroxTheme.textSecondary)
+                            .lineLimit(1)
+                            .padding(.leading, 27)
                     }
-                    .labelsHidden()
-                    .tint(TotoroxTheme.mintAccent)
+                }
+                Spacer(minLength: 4)
+                if skins.count > 1 {
+                    if draft.enabled {
+                        Button {
+                            TotoroxHaptics.lightTap()
+                            var next = currentDraft
+                            next.enabled = false
+                            currentDraftBinding.wrappedValue = next
+                        } label: {
+                            Text(isVi ? "Giữ gốc" : "Reset")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Color.red.opacity(0.85))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(Color.red.opacity(0.10)))
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text(isVi ? "Chưa đổi màu" : "Unchanged")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.045)))
+                    }
                 }
             }
 
@@ -494,9 +602,9 @@ struct ChromaSkinView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(TotoroxTheme.textSecondary)
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                     ForEach(chromaPresets) { preset in
-                        let isChosen = !draft.selectiveOnly && draft.globalHex.uppercased() == preset.hex.uppercased()
+                        let isChosen = draft.enabled && !draft.selectiveOnly && draft.globalHex.uppercased() == preset.hex.uppercased()
                         Button {
                             TotoroxHaptics.lightTap()
                             var next = currentDraft
@@ -505,27 +613,27 @@ struct ChromaSkinView: View {
                             next.globalHex = preset.hex
                             currentDraftBinding.wrappedValue = next
                         } label: {
-                            HStack(spacing: 5) {
+                            HStack(spacing: 6) {
                                 Circle()
                                     .fill(preset.color)
-                                    .frame(width: 14, height: 14)
+                                    .frame(width: 13, height: 13)
                                     .overlay(Circle().strokeBorder(Color.white.opacity(0.6), lineWidth: 1))
                                 Text(isVi ? preset.nameVi : preset.nameEn)
-                                    .font(.system(size: 11, weight: isChosen ? .bold : .semibold))
+                                    .font(.system(size: 11.5, weight: isChosen ? .bold : .semibold))
                                     .foregroundStyle(TotoroxTheme.textPrimary)
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                                    .minimumScaleFactor(0.82)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .padding(.horizontal, 6)
+                            .padding(.vertical, 9)
+                            .padding(.horizontal, 8)
                             .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
                                     .fill(isChosen ? preset.color.opacity(isDark ? 0.25 : 0.14) : (isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.03)))
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(isChosen ? preset.color : Color.clear, lineWidth: 1.3)
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .strokeBorder(isChosen ? preset.color : Color.clear, lineWidth: 1.4)
                             )
                         }
                         .buttonStyle(.plain)
@@ -578,45 +686,53 @@ struct ChromaSkinView: View {
                     .fill(isDark ? Color.white.opacity(0.04) : Color.black.opacity(0.025))
             )
 
-            // Quick scope toggles
-            HStack(spacing: 8) {
-                scopeTogglePill(
-                    title: isVi ? "Nhân vật" : "Model",
-                    isOn: currentDraftBinding.applyCharacter
-                )
-                scopeTogglePill(
-                    title: isVi ? "Hiệu ứng" : "VFX",
-                    isOn: currentDraftBinding.applyVfx
-                )
-                scopeTogglePill(
-                    title: isVi ? "Giữ trắng/đen" : "Keep B/W",
-                    isOn: currentDraftBinding.preserveNeutral
-                )
+            // Quick scope toggles with clear caption
+            VStack(alignment: .leading, spacing: 6) {
+                Text(isVi ? "Áp dụng đổi màu khi xuất file cho:" : "Apply color on export to:")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(TotoroxTheme.textSecondary)
+
+                HStack(spacing: 7) {
+                    scopeTogglePill(
+                        title: isVi ? "Tướng" : "Model",
+                        isOn: currentDraftBinding.applyCharacter
+                    )
+                    scopeTogglePill(
+                        title: isVi ? "Hiệu ứng" : "VFX",
+                        isOn: currentDraftBinding.applyVfx
+                    )
+                    scopeTogglePill(
+                        title: isVi ? "Giữ trắng/đen" : "Keep B/W",
+                        isOn: currentDraftBinding.preserveNeutral
+                    )
+                }
             }
 
-            // Collapsible Advanced Selective RGB Ranges
-            DisclosureGroup(
-                isExpanded: $showAdvancedRanges,
-                content: {
-                    advancedRangesSection
-                        .padding(.top, 8)
-                },
-                label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 12, weight: .bold))
+            // Collapsible Advanced Selective RGB Ranges — only show when palette data exists
+            if hasDominantColors || !draft.ranges.isEmpty {
+                DisclosureGroup(
+                    isExpanded: $showAdvancedRanges,
+                    content: {
+                        advancedRangesSection
+                            .padding(.top, 8)
+                    },
+                    label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                            Text(
+                                isVi
+                                    ? "Nâng cao: Đổi riêng từng vùng màu (\(draft.ranges.count))"
+                                    : "Advanced: Selective Color Ranges (\(draft.ranges.count))"
+                            )
+                            .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(TotoroxTheme.textSecondary)
-                        Text(
-                            isVi
-                                ? "Nâng cao: Đổi riêng từng vùng màu (\(draft.ranges.count))"
-                                : "Advanced: Selective Color Ranges (\(draft.ranges.count))"
-                        )
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        }
                     }
-                }
-            )
-            .tint(TotoroxTheme.textSecondary)
+                )
+                .tint(TotoroxTheme.textSecondary)
+            }
         }
         .padding(14)
         .background(
@@ -990,6 +1106,7 @@ struct ChromaSkinView: View {
                 Text(title)
                     .font(.system(size: 11.5, weight: .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.78)
             }
             .foregroundStyle(isOn.wrappedValue ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
             .frame(maxWidth: .infinity)
