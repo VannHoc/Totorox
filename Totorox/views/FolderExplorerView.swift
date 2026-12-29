@@ -1423,8 +1423,13 @@ struct FolderExplorerView: View {
     }
 
     // MARK: - Floating Multi-Select Batch Action Dock
+    /// Tất cả tệp/thư mục đã chọn trong thư mục hiện tại (KHÔNG bị cắt theo `searchText`),
+    /// đảm bảo khi đang lọc tìm kiếm mà bấm Sao chép / Cắt / Chia sẻ / Xóa vẫn giữ đủ toàn bộ tệp đã chọn.
     private var selectedEntriesList: [FileEntry] {
-        displayedEntries.filter { selectedPaths.contains(ContainerMetadataCache.canonicalPath($0.path)) }
+        let matched = visibleEntries.filter {
+            selectedPaths.contains(ContainerMetadataCache.canonicalPath($0.path))
+        }
+        return sortEntries(matched)
     }
 
     private var floatingMultiSelectBar: some View {
@@ -1518,8 +1523,8 @@ struct FolderExplorerView: View {
     }
 
     // MARK: - Search & Sort Filtering
-    private var displayedEntries: [FileEntry] {
-        let visibleEntries = entries.filter { entry in
+    private var visibleEntries: [FileEntry] {
+        entries.filter { entry in
             entry.name != ModStoreCache.protectedVaultFolderName
                 && entry.name != "TotoroxModStoreStaging"
                 && !entry.path.contains("/\(ModStoreCache.protectedVaultFolderName)/")
@@ -1527,6 +1532,9 @@ struct FolderExplorerView: View {
                 && !entry.path.contains("/TotoroxModStoreStaging/")
                 && !entry.path.hasSuffix("/TotoroxModStoreStaging")
         }
+    }
+
+    private var displayedEntries: [FileEntry] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered: [FileEntry]
         if query.isEmpty {
@@ -1541,23 +1549,27 @@ struct FolderExplorerView: View {
             }
         }
 
+        return sortEntries(filtered)
+    }
+
+    private func sortEntries(_ list: [FileEntry]) -> [FileEntry] {
         switch sortOption {
         case .nameAsc:
-            return filtered.sorted { lhs, rhs in
+            return list.sorted { lhs, rhs in
                 if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
                 let cmp = lhs.displayTitle.localizedCaseInsensitiveCompare(rhs.displayTitle)
                 if cmp != .orderedSame { return cmp == .orderedAscending }
                 return (lhs.bundleID ?? lhs.name).localizedCaseInsensitiveCompare(rhs.bundleID ?? rhs.name) == .orderedAscending
             }
         case .nameDesc:
-            return filtered.sorted { lhs, rhs in
+            return list.sorted { lhs, rhs in
                 if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
                 let cmp = lhs.displayTitle.localizedCaseInsensitiveCompare(rhs.displayTitle)
                 if cmp != .orderedSame { return cmp == .orderedDescending }
                 return (lhs.bundleID ?? lhs.name).localizedCaseInsensitiveCompare(rhs.bundleID ?? rhs.name) == .orderedDescending
             }
         case .userAppsFirst:
-            return filtered.sorted { lhs, rhs in
+            return list.sorted { lhs, rhs in
                 if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
                 if lhs.isAppContainer || rhs.isAppContainer {
                     let lhsUser = !(lhs.bundleID ?? "").hasPrefix("com.apple.")
@@ -1569,7 +1581,7 @@ struct FolderExplorerView: View {
                 return (lhs.bundleID ?? lhs.name).localizedCaseInsensitiveCompare(rhs.bundleID ?? rhs.name) == .orderedAscending
             }
         case .dateDesc:
-            return filtered.sorted { lhs, rhs in
+            return list.sorted { lhs, rhs in
                 if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
                 let d1 = lhs.modifiedAt ?? .distantPast
                 let d2 = rhs.modifiedAt ?? .distantPast
