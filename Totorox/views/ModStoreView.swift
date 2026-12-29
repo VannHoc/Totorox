@@ -4474,6 +4474,8 @@ private struct AOVModCartSheet: View {
                                     )
                                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(Color.orange)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                                 }
                             }
                         }
@@ -5971,63 +5973,77 @@ private struct CustomSkinOverrideSheet: View {
     var body: some View {
         NavigationView {
             VStack(spacing: 12) {
-                // Header: Skin nguồn + Số dư ví
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top, spacing: 10) {
+                // Header: Skin nguồn + Số dư ví (tách hàng rõ ràng, không ép chữ tên skin)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center, spacing: 12) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(accentColor.opacity(0.14))
-                                .frame(width: 44, height: 44)
+                                .frame(width: 48, height: 48)
                             if let iconURL = skin.resolvedIconURL {
                                 CachedRemoteImage(url: iconURL) {
                                     Text(String(skin.skinName.prefix(1)).uppercased())
-                                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                                        .font(.system(size: 17, weight: .bold, design: .rounded))
                                         .foregroundStyle(accentColor)
                                 }
-                                .frame(width: 44, height: 44)
-                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                .frame(width: 48, height: 48)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             } else {
                                 Text(String(skin.skinName.prefix(1)).uppercased())
-                                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                                    .font(.system(size: 17, weight: .bold, design: .rounded))
                                     .foregroundStyle(accentColor)
                             }
                         }
 
                         VStack(alignment: .leading, spacing: 3) {
                             Text(skin.skinName)
-                                .font(.system(size: 15.5, weight: .bold))
+                                .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(TotoroxTheme.textPrimary)
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .layoutPriority(1)
                             if !skin.heroName.isEmpty {
                                 Text(skin.heroName)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(size: 12.5, weight: .semibold))
                                     .foregroundStyle(accentColor)
+                                    .lineLimit(1)
                             }
                         }
-                        Spacer(minLength: 6)
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(language.text("account.wallet_balance_label"))
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-                            Text(TotoroxCurrency.formatVND(balanceVnd))
-                                .font(.system(size: 13.5, weight: .heavy, design: .monospaced))
-                                .foregroundStyle(accentColor)
-                            if bonusBalanceVnd > 0 {
-                                Text(
-                                    language.text(
-                                        "account.wallet_breakdown_fmt",
-                                        TotoroxCurrency.formatVND(realBalanceVnd),
-                                        TotoroxCurrency.formatVND(bonusBalanceVnd)
-                                    )
-                                )
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Color.orange)
-                            }
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+
+                    // Dải số dư ví riêng toàn chiều ngang để số tiền lớn không đè tên skin
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Label(language.text("account.wallet_balance_label"), systemImage: "wallet.pass.fill")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(TotoroxCurrency.formatVND(balanceVnd))
+                                .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(accentColor)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        if bonusBalanceVnd > 0 {
+                            Text(
+                                language.text(
+                                    "account.wallet_breakdown_fmt",
+                                    TotoroxCurrency.formatVND(realBalanceVnd),
+                                    TotoroxCurrency.formatVND(bonusBalanceVnd)
+                                )
+                            )
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Color.orange)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                        }
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 8)
+                    .background(TotoroxTheme.searchBackground.opacity(0.65))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                     Text(language.text("modstore.purchase.storage_notice"))
                         .font(.system(size: 11.5, weight: .medium))

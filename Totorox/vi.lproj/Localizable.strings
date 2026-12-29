@@ -929,7 +929,7 @@
 "modstore.action.buy_short" = "Mua";
 "modstore.purchase.confirm_title" = "Xác nhận mua gói Mod";
 "modstore.purchase.confirm_action" = "Xác nhận mua";
-"modstore.purchase.storage_notice" = "File sẽ được lưu theo acc 3 ngày, sau đó sẽ xoá để giải phóng sever, vui lòng lưu file trên thiết bị";
+"modstore.purchase.storage_notice" = "File sẽ được lưu theo acc 3 ngày, sau đó sẽ xoá để giải phóng server, vui lòng lưu file trên thiết bị";
 "modstore.purchase.total_summary_fmt" = "Số lượng: %lld gói • Tổng: %@";
 "modstore.purchase.insufficient_fmt" = "Số dư ví không đủ (cần thêm %@). Vui lòng nạp ví hoặc liên hệ Admin.";
 
