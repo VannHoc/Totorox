@@ -101,6 +101,7 @@ struct ChromaSkinView: View {
     @State private var isInspecting: Bool = false
     @State private var isExporting: Bool = false
     @State private var statusBanner: String? = nil
+    @State private var errorEndpoint = "/api/v1/skin-color/open"
     @State private var alertMessage: String? = nil
     @State private var exportResult: APIService.SkinColorExportResult? = nil
     @State private var previewTask: Task<Void, Never>? = nil
@@ -188,7 +189,7 @@ struct ChromaSkinView: View {
         .totoroxErrorPopup(
             message: $alertMessage,
             action: "skin_color",
-            endpoint: "/api/v1/skin-color/export"
+            endpoint: errorEndpoint
         )
         .onDisappear {
             previewTask?.cancel()
@@ -1008,6 +1009,7 @@ struct ChromaSkinView: View {
         let token = license.authToken
         let hwid = license.deviceIdentifier
         guard !token.isEmpty else {
+            errorEndpoint = "/api/v1/skin-color/open"
             alertMessage = isVi ? "Vui lòng đăng nhập trước khi sử dụng Đa sắc." : "Please log in first."
             return
         }
@@ -1039,6 +1041,7 @@ struct ChromaSkinView: View {
                         selectSkin(first.skinId)
                     }
                 case .failure(let err):
+                    errorEndpoint = "/api/v1/skin-color/open"
                     alertMessage = err.localizedDescription
                 }
             }
@@ -1078,6 +1081,7 @@ struct ChromaSkinView: View {
                     inspectDataBySkin[skinId] = insp
                     loadSelectedTexture()
                 case .failure(let err):
+                    errorEndpoint = "/api/v1/skin-color/inspect"
                     alertMessage = err.localizedDescription
                 }
             }
@@ -1129,6 +1133,7 @@ struct ChromaSkinView: View {
                 fallback.enabled = true
                 payloads[cur] = fallback.toPayload()
             } else {
+                errorEndpoint = "/api/v1/skin-color/export"
                 alertMessage = isVi
                     ? "Bạn chưa chọn màu cho skin nào trong gói."
                     : "Please pick a color for at least one skin first."
@@ -1158,6 +1163,7 @@ struct ChromaSkinView: View {
                     TotoroxHaptics.success()
                 case .failure(let err):
                     statusBanner = nil
+                    errorEndpoint = "/api/v1/skin-color/export"
                     alertMessage = err.localizedDescription
                 }
             }

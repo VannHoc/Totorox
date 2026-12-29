@@ -61,6 +61,11 @@ final class MergeWorkspaceStore: ObservableObject {
     @Published var inputPasswordsByURL: [URL: String] = [:]
     @Published var outputPasswordText: String = ""
     @Published var outputFormat: AovMergeOutputFormat = .zip
+    @Published var sterilizeMode: Bool = UserDefaults.standard.object(forKey: "totorox.merge.sterilize.v1") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(sterilizeMode, forKey: "totorox.merge.sterilize.v1")
+        }
+    }
 
     @Published var isImportingMods: Bool = false
     @Published var importProgressText: String = ""
@@ -512,6 +517,7 @@ final class MergeWorkspaceStore: ObservableObject {
         let capturedPasswords = inputPasswordsByURL
         let trimmedOutPwd = outputPasswordText.trimmingCharacters(in: .whitespacesAndNewlines)
         let outPwd = (selectedFormat == .toto && !trimmedOutPwd.isEmpty) ? trimmedOutPwd : nil
+        let capturedSterilizeMode = sterilizeMode
         let batchHasProtectedInput = selectedMods.contains {
             protectedModURLs.contains($0.url) || ModStoreCache.shared.isProtectedURL($0.url)
         }
@@ -541,6 +547,7 @@ final class MergeWorkspaceStore: ObservableObject {
                     gateID: verifiedGateID,
                     outputDirectory: batchHasProtectedInput ? ModStoreCache.shared.protectedMergedDirectory : nil,
                     scratchRootDirectory: batchHasProtectedInput ? ModStoreCache.shared.protectedWorkDirectory : nil,
+                    strictSanitize: capturedSterilizeMode,
                     detailedProgress: { update in
                         Task { @MainActor in
                             self.progressStatus = update.stage
@@ -1305,6 +1312,9 @@ struct MergeFileView: View {
                 }
             }
 
+            // Nút bật/tắt "Khử khuẩn" (Mặc định BẬT = chuẩn chặt hiện tại; TẮT = cho gộp file ngoài + backend tự lọc rác)
+            sterilizeModeCard
+
             if store.isMerging {
                 TotoroxProgressCard(
                     title: store.progressStatus.isEmpty ? language.text("merge.button.merging") : store.progressStatus,
@@ -1365,6 +1375,107 @@ struct MergeFileView: View {
         }
         .padding(16)
         .glassCardSurface(palette: .blazingGold, isDark: isDarkMode, cornerRadius: 20)
+    }
+
+    // MARK: - Thẻ bật/tắt Khử khuẩn (chế độ lọc mod chuẩn vs cho gộp file ngoài)
+
+    private var sterilizeModeCard: some View {
+        let isOn = store.sterilizeMode
+        let toneColor: Color = isOn ? TotoroxTheme.mintAccent : Color.orange
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(toneColor.opacity(isDarkMode ? 0.22 : 0.14))
+                        .frame(width: 36, height: 36)
+                    Image(systemName: isOn ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(toneColor)
+                }
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(language.text("merge.sterilize.title"))
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(cardTextPrimary)
+
+                        Text(
+                            isOn
+                                ? language.text("merge.sterilize.badge_on")
+                                : language.text("merge.sterilize.badge_off")
+                        )
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(toneColor)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(toneColor.opacity(isDarkMode ? 0.20 : 0.13), in: Capsule())
+                    }
+
+                    Text(
+                        isOn
+                            ? language.text("merge.sterilize.desc_on")
+                            : language.text("merge.sterilize.desc_off")
+                    )
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(cardTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Toggle(
+                    language.text("merge.sterilize.title"),
+                    isOn: Binding(
+                        get: { store.sterilizeMode },
+                        set: { newValue in
+                            TotoroxHaptics.lightTap()
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                store.sterilizeMode = newValue
+                            }
+                        }
+                    )
+                )
+                .labelsHidden()
+                .tint(TotoroxTheme.mintAccent)
+                .disabled(store.isMerging)
+            }
+
+            if !isOn {
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.orange)
+                        .padding(.top, 1)
+                        .accessibilityHidden(true)
+                    Text(language.text("merge.sterilize.off_warning"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(isDarkMode ? Color(red: 1.0, green: 0.84, blue: 0.62) : Color(red: 0.62, green: 0.31, blue: 0.04))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(isDarkMode ? 0.14 : 0.09))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.orange.opacity(isDarkMode ? 0.30 : 0.22), lineWidth: 0.7)
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(11)
+        .background(cardInnerSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(
+                    isOn
+                        ? mergePalette.glassCardBorder(isDark: isDarkMode).opacity(0.85)
+                        : Color.orange.opacity(isDarkMode ? 0.38 : 0.32),
+                    lineWidth: isOn ? 0.7 : 1.0
+                )
+        )
     }
 
     // MARK: - Card 4: Kết quả Gộp File

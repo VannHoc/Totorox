@@ -319,6 +319,7 @@ struct ModStoreView: View {
     @State private var selectedHero: AOVHeroCatalogItem? = nil
     @State private var cachedIDs: Set<Int> = []
     @State private var searchText: String = ""
+    @State private var isSearchFieldFocused: Bool = false
     @State private var categoryFilter: ModCategoryFilter = .all
     @State private var aovHeroFilter: AOVHeroFilter = .all
     @State private var sortOption: ModSortOption = .newest
@@ -951,24 +952,32 @@ struct ModStoreView: View {
         )
     }
 
+    private var isSearchCompactMode: Bool {
+        isSearchFieldFocused || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     @ViewBuilder
     private func catalogContent(width: CGFloat) -> some View {
-        if isAOVCatalog {
-            VStack(spacing: 0) {
-                catalogHeader
-                    .padding(.horizontal, 16)
-                    .padding(.top, isEmbedded ? 4 : 10)
-                    .padding(.bottom, 12)
+        VStack(spacing: 0) {
+            // Thanh Tìm kiếm + Sắp xếp + Load lại + Lọc/Giỏ hàng KHÓA CỨNG ở mọi tab
+            stickyStoreToolbar
+                .padding(.horizontal, 16)
+                .padding(.top, isEmbedded ? 2 : 6)
+                .padding(.bottom, 8)
 
+            if isAOVCatalog {
                 ZStack {
                     // Keep the hero grid ScrollView mounted so returning from a hero restores exact scroll position.
                     ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 12) {
-                            FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
-                            filterAndCatalogCard(forceHeroGrid: true)
+                        VStack(spacing: 10) {
+                            if !isSearchCompactMode {
+                                scrollableTopBanners
+                            }
+                            catalogListContent(forceHeroGrid: true)
                         }
                         .padding(.horizontal, 16)
-                        .padding(.bottom, showBottomDock ? 16 : 32)
+                        .padding(.top, 2)
+                        .padding(.bottom, showBottomDock ? 16 : (isSearchFieldFocused ? 280 : 32))
                         .frame(width: width > 0 ? width : nil)
                         .clipped()
                     }
@@ -984,12 +993,15 @@ struct ModStoreView: View {
 
                     if let hero = selectedHero {
                         ScrollView(.vertical, showsIndicators: false) {
-                            VStack(spacing: 12) {
-                                FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
-                                filterAndCatalogCard(forceHeroGrid: false)
+                            VStack(spacing: 10) {
+                                if !isSearchCompactMode {
+                                    FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
+                                }
+                                catalogListContent(forceHeroGrid: false)
                             }
                             .padding(.horizontal, 16)
-                            .padding(.bottom, showBottomDock ? 16 : 32)
+                            .padding(.top, 2)
+                            .padding(.bottom, showBottomDock ? 16 : (isSearchFieldFocused ? 280 : 32))
                             .frame(width: width > 0 ? width : nil)
                             .clipped()
                         }
@@ -1002,26 +1014,42 @@ struct ModStoreView: View {
                         }
                     }
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 16) {
-                    catalogHeader
-                    FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
-                    filterAndCatalogCard(forceHeroGrid: false)
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 10) {
+                        if !isSearchCompactMode {
+                            scrollableTopBanners
+                        }
+                        catalogListContent(forceHeroGrid: false)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 2)
+                    .padding(.bottom, showBottomDock ? 16 : (isSearchFieldFocused ? 280 : 32))
+                    .frame(width: width > 0 ? width : nil)
+                    .clipped()
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, isEmbedded ? 4 : 10)
-                .padding(.bottom, showBottomDock ? 16 : 32)
-                .frame(width: width > 0 ? width : nil)
-                .clipped()
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable {
+                    await Task {
+                        await fetchCatalogAsync()
+                    }.value
+                }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .refreshable {
-                await Task {
-                    await fetchCatalogAsync()
-                }.value
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Các thẻ giới thiệu & VIP cuộn theo danh sách (tự thu gọn khi bấm tìm kiếm để không bị bàn phím che danh sách).
+    @ViewBuilder
+    private var scrollableTopBanners: some View {
+        catalogHeader
+        FeatureActiveStatusBanner(featureKey: config.featureKey, accentColor: accentColor)
+        if isAOVCatalog {
+            if let tier = license.membershipTier {
+                aovMembershipTierBanner(tier)
+            }
+            if mergeStore.queuedModCount > 0 {
+                mergeQueueShortcutBar
             }
         }
     }
@@ -1036,21 +1064,20 @@ struct ModStoreView: View {
         )
     }
 
-    // MARK: - Search, Category Filter & Catalog List Card
+    // MARK: - Sticky Top Bar (Khóa cứng Tìm kiếm + Sắp xếp + Load lại + Lọc/Giỏ hàng)
 
-    private func filterAndCatalogCard(forceHeroGrid: Bool) -> some View {
-        let showHeroDetail = isAOVCatalog && !forceHeroGrid && selectedHero != nil
-        // Reuse one filtered snapshot per render while the hero grid stays mounted.
-        let showHeroGrid = isAOVCatalog && !showHeroDetail
-        let visibleHeroes = showHeroGrid ? filteredHeroes : []
-        let visibleMods = showHeroGrid ? [] : filteredMods
-        let visibleSkins = showHeroDetail ? filteredCustomSkins : []
-        return VStack(alignment: .leading, spacing: 12) {
+    private var stickyStoreToolbar: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 TotoroxSearchBar(
                     text: $searchText,
                     placeholder: language.text("modstore.search.placeholder"),
-                    horizontalInset: 0
+                    horizontalInset: 0,
+                    onFocusChange: { focused in
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                            isSearchFieldFocused = focused
+                        }
+                    }
                 )
                 .textInputAutocapitalization(.never)
 
@@ -1064,13 +1091,13 @@ struct ModStoreView: View {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(sortOption == .newest ? cardTextPrimary : accentColor)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 42, height: 42)
                         .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
                                 .fill(config.palette.glassCardFill(isDark: isDarkMode))
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
                                 .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.9)
                         )
                 }
@@ -1085,13 +1112,13 @@ struct ModStoreView: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(accentColor)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 42, height: 42)
                         .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
                                 .fill(config.palette.glassCardFill(isDark: isDarkMode))
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
                                 .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.9)
                         )
                 }
@@ -1102,45 +1129,73 @@ struct ModStoreView: View {
 
             if isAOVCatalog {
                 HStack(spacing: 8) {
-                    ForEach(AOVHeroFilter.allCases) { filter in
-                        let isSelected = aovHeroFilter == filter
+                    if let hero = selectedHero {
                         Button {
                             TotoroxHaptics.lightTap()
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-                                aovHeroFilter = filter
-                            }
+                            selectedHero = nil
                         } label: {
-                            Text(filter == .all
-                                ? (language == .vietnamese ? "Tất cả" : language.text("modstore.filter.all"))
-                                : language.text("modstore.filter.with_mods"))
-                                .font(.system(size: 12.5, weight: isSelected ? .bold : .semibold))
-                                .foregroundStyle(isSelected ? .white : cardTextPrimary)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 10)
-                                .background {
-                                    if isSelected {
-                                        config.palette.primaryButtonGradient
-                                    } else {
-                                        config.palette.glassCardFill(isDark: isDarkMode)
-                                    }
-                                }
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(
-                                            isSelected ? Color.white.opacity(0.26) : config.palette.glassCardBorder(isDark: isDarkMode),
-                                            lineWidth: 0.85
-                                        )
-                                )
-                                .clipShape(Capsule())
-                                .frame(minHeight: 44)
-                                .contentShape(Capsule())
+                            HStack(spacing: 5) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text(language == .vietnamese ? "Tướng" : "Heroes")
+                                    .font(.system(size: 12, weight: .bold))
+                            }
+                            .padding(.horizontal, 11)
+                            .frame(height: 34)
+                            .background(config.palette.glassCardFill(isDark: isDarkMode), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 0.9)
+                            )
+                            .foregroundStyle(accentColor)
                         }
                         .buttonStyle(TotoroxPressScaleStyle())
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                    }
-                    Spacer(minLength: 0)
 
-                    // Cart Button on the exact same row as Tất cả & Có mod
+                        Text(hero.name)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(cardTextPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    } else {
+                        ForEach(AOVHeroFilter.allCases) { filter in
+                            let isSelected = aovHeroFilter == filter
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                                    aovHeroFilter = filter
+                                }
+                            } label: {
+                                Text(filter == .all
+                                    ? (language == .vietnamese ? "Tất cả" : language.text("modstore.filter.all"))
+                                    : language.text("modstore.filter.with_mods"))
+                                    .font(.system(size: 12, weight: isSelected ? .bold : .semibold))
+                                    .foregroundStyle(isSelected ? .white : cardTextPrimary)
+                                    .padding(.horizontal, 11)
+                                    .frame(height: 34)
+                                    .background {
+                                        if isSelected {
+                                            config.palette.primaryButtonGradient
+                                        } else {
+                                            config.palette.glassCardFill(isDark: isDarkMode)
+                                        }
+                                    }
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(
+                                                isSelected ? Color.white.opacity(0.26) : config.palette.glassCardBorder(isDark: isDarkMode),
+                                                lineWidth: 0.85
+                                            )
+                                    )
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(TotoroxPressScaleStyle())
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    // Cart Button on the exact same compact row
                     let totalCartCount = cartMods.count + customCartItems.count
                     let hasCartItems = totalCartCount > 0
                     let totalOwnedCount = purchasedMods.count + customPurchases.count
@@ -1150,31 +1205,31 @@ struct ModStoreView: View {
                         cartSheetInitialTab = (!hasCartItems && totalOwnedCount > 0) ? 1 : 0
                         showCartSheet = true
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 5) {
                             Image(systemName: "cart.fill")
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
                             Text(language.text("modstore.cart.button"))
-                                .font(.system(size: 12.5, weight: .bold))
+                                .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                             if badgeCount > 0 {
                                 Text(verbatim: "\(badgeCount)")
-                                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                    .font(.system(size: 10.5, weight: .heavy, design: .rounded))
                                     .foregroundColor(hasCartItems ? accentColor : .white)
                                     .lineLimit(1)
                                     .fixedSize()
-                                    .padding(.horizontal, 6)
-                                    .frame(minWidth: 19, minHeight: 19)
+                                    .padding(.horizontal, 5.5)
+                                    .frame(minWidth: 18, minHeight: 18)
                                     .background(
                                         Capsule()
                                             .fill(hasCartItems ? Color.white : accentColor)
                                     )
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
+                        .padding(.horizontal, 11)
+                        .frame(height: 34)
                         .background {
                             if hasCartItems {
                                 config.palette.primaryButtonGradient
@@ -1190,18 +1245,8 @@ struct ModStoreView: View {
                                 )
                         )
                         .clipShape(Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Capsule())
                     }
                     .buttonStyle(TotoroxPressScaleStyle())
-                }
-
-                if let tier = license.membershipTier {
-                    aovMembershipTierBanner(tier)
-                }
-
-                if mergeStore.queuedModCount > 0 {
-                    mergeQueueShortcutBar
                 }
             } else if supportsCartOrPurchasesInSection || mergeStore.queuedModCount > 0 {
                 HStack(spacing: 8) {
@@ -1221,31 +1266,31 @@ struct ModStoreView: View {
                             cartSheetInitialTab = (!hasCartItems && totalOwnedCount > 0) ? 1 : 0
                             showCartSheet = true
                         } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 Image(systemName: "cart.fill")
                                     .font(.system(size: 11.5, weight: .bold))
                                     .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
                                 Text(language.text("modstore.cart.button"))
-                                    .font(.system(size: 12.5, weight: .bold))
+                                    .font(.system(size: 12, weight: .bold))
                                     .foregroundStyle(hasCartItems ? Color.white : cardTextPrimary)
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                                 if badgeCount > 0 {
                                     Text(verbatim: "\(badgeCount)")
-                                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                        .font(.system(size: 10.5, weight: .heavy, design: .rounded))
                                         .foregroundColor(hasCartItems ? accentColor : .white)
                                         .lineLimit(1)
                                         .fixedSize()
-                                        .padding(.horizontal, 6)
-                                        .frame(minWidth: 19, minHeight: 19)
+                                        .padding(.horizontal, 5.5)
+                                        .frame(minWidth: 18, minHeight: 18)
                                         .background(
                                             Capsule()
                                                 .fill(hasCartItems ? Color.white : accentColor)
                                         )
                                 }
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
+                            .padding(.horizontal, 11)
+                            .frame(height: 34)
                             .background {
                                 if hasCartItems {
                                     config.palette.primaryButtonGradient
@@ -1261,14 +1306,24 @@ struct ModStoreView: View {
                                     )
                             )
                             .clipShape(Capsule())
-                            .frame(minHeight: 44)
-                            .contentShape(Capsule())
                         }
                         .buttonStyle(TotoroxPressScaleStyle())
                     }
                 }
             }
+        }
+    }
 
+    // MARK: - Catalog List Content (Inside ScrollView)
+
+    private func catalogListContent(forceHeroGrid: Bool) -> some View {
+        let showHeroDetail = isAOVCatalog && !forceHeroGrid && selectedHero != nil
+        // Reuse one filtered snapshot per render while the hero grid stays mounted.
+        let showHeroGrid = isAOVCatalog && !showHeroDetail
+        let visibleHeroes = showHeroGrid ? filteredHeroes : []
+        let visibleMods = showHeroGrid ? [] : filteredMods
+        let visibleSkins = showHeroDetail ? filteredCustomSkins : []
+        return VStack(alignment: .leading, spacing: 10) {
             if config.showCategoryFilterPills && !isAOVCatalog {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -1301,7 +1356,7 @@ struct ModStoreView: View {
                                     }
                                     .foregroundStyle(isSelected ? .white : cardTextPrimary)
                                     .padding(.horizontal, 11)
-                                    .padding(.vertical, 10)
+                                    .frame(height: 34)
                                     .background {
                                         if isSelected {
                                             config.palette.primaryButtonGradient
@@ -1310,47 +1365,12 @@ struct ModStoreView: View {
                                         }
                                     }
                                     .clipShape(Capsule())
-                                    .frame(minHeight: 44)
-                                    .contentShape(Capsule())
                                 }
                                 .buttonStyle(TotoroxPressScaleStyle())
                                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                             }
                         }
                     }
-                }
-            }
-
-            Divider()
-                .overlay(TotoroxTheme.dividerColor)
-
-            if showHeroDetail, let hero = selectedHero {
-                HStack(spacing: 10) {
-                    Button {
-                        selectedHero = nil
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 11.5, weight: .bold))
-                            Text(language == .vietnamese ? "Danh sách tướng" : "Heroes")
-                                .font(.system(size: 12.5, weight: .bold))
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(config.palette.glassCardFill(isDark: isDarkMode), in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(config.palette.glassCardBorder(isDark: isDarkMode), lineWidth: 1.0)
-                        )
-                        .foregroundStyle(accentColor)
-                    }
-                    .buttonStyle(TotoroxPressScaleStyle())
-
-                    Text(hero.name)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(cardTextPrimary)
-
-                    Spacer()
                 }
             }
 
@@ -2191,18 +2211,18 @@ struct ModStoreView: View {
             if let next = tier.nextTier {
                 let remStr = TotoroxCurrency.formatVND(next.remainingTopupVnd)
                 Text(language.text("modstore.tier.next_hint_fmt", remStr, next.name))
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(cardTextSecondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
             }
         }
         .padding(.horizontal, 11)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(config.palette.glassCardFill(isDark: isDarkMode), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(config.palette.glassCardFill(isDark: isDarkMode), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(tierTint.opacity(0.28), lineWidth: 0.8)
         )
     }
@@ -3314,14 +3334,42 @@ private struct ModStoreHeaderCard: View {
     }
 
     var body: some View {
-        VibrantHeroHeaderCard(
-            title: title,
-            subtitle: summarySubtitle,
-            iconName: iconName,
-            palette: palette
-        ) {
-            EmptyView()
+        HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.18))
+                    .frame(width: 34, height: 34)
+                Image(systemName: iconName)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            .accessibilityHidden(true)
+
+            Text(title)
+                .font(.system(size: 15.5, weight: .heavy))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+
+            Spacer(minLength: 6)
+
+            Text(summarySubtitle)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(.white.opacity(0.92))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Color.black.opacity(0.18), in: Capsule())
+                .lineLimit(1)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity)
+        .background(palette.primaryButtonGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8)
+        )
+        .shadow(color: palette.accent(isDark: false).opacity(0.18), radius: 6, y: 2)
     }
 }
 
@@ -4567,6 +4615,7 @@ private struct AOVModCartSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTab: Int = 0
     @State private var selectedPurchasedForMerge: Set<String> = []
+    @State private var purchasedSearchText: String = ""
     @State private var pendingDeleteEntry: ModStoreDownloadEntry? = nil
 
     private var accentColor: Color { palette.accent(isDark: isDark) }
@@ -4990,9 +5039,174 @@ private struct AOVModCartSheet: View {
                 return lhs.id > rhs.id
             }
 
+            let trimmedQuery = purchasedSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let foldedQuery = trimmedQuery.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            let filteredEntries: [ModStoreDownloadEntry] = foldedQuery.isEmpty
+                ? sortedEntries
+                : sortedEntries.filter { entry in
+                    let haystack = purchasedSearchableText(for: entry)
+                        .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                    return haystack.contains(foldedQuery)
+                }
+            let visibleIDs = Set(filteredEntries.map(\.id))
+            let allVisibleSelected = !filteredEntries.isEmpty && visibleIDs.isSubset(of: selectedPurchasedForMerge)
+
+            // Thanh Tìm kiếm + Chọn tất cả ở tab Đã mua
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .accessibilityHidden(true)
+
+                    TextField(
+                        "",
+                        text: $purchasedSearchText,
+                        prompt: Text(language.text("modstore.purchased.search_placeholder"))
+                            .foregroundColor(TotoroxTheme.textSecondary)
+                    )
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
+                    .submitLabel(.search)
+
+                    if !purchasedSearchText.isEmpty {
+                        Button {
+                            TotoroxHaptics.lightTap()
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                purchasedSearchText = ""
+                            }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.8))
+                                .frame(width: 34, height: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(language.text("common.clear"))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background(TotoroxTheme.cardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
+                )
+
+                HStack(spacing: 8) {
+                    if !selectedPurchasedForMerge.isEmpty {
+                        Text(
+                            language.text(
+                                "modstore.purchased.selected_count_fmt",
+                                Int64(selectedPurchasedForMerge.count),
+                                Int64(sortedEntries.count)
+                            )
+                        )
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(accentColor)
+                    } else if !foldedQuery.isEmpty {
+                        Text(
+                            language.text(
+                                "modstore.purchased.filtered_count_fmt",
+                                Int64(filteredEntries.count),
+                                Int64(sortedEntries.count)
+                            )
+                        )
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                    } else {
+                        Text(language.text("modstore.purchased.total_count_fmt", Int64(sortedEntries.count)))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if !filteredEntries.isEmpty {
+                        Button {
+                            TotoroxHaptics.lightTap()
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                if allVisibleSelected {
+                                    selectedPurchasedForMerge.subtract(visibleIDs)
+                                } else {
+                                    selectedPurchasedForMerge.formUnion(visibleIDs)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: allVisibleSelected ? "checkmark.circle.fill" : "checklist")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text(
+                                    allVisibleSelected
+                                        ? language.text("modstore.purchased.deselect_all")
+                                        : language.text("modstore.purchased.select_all")
+                                )
+                                .font(.system(size: 12, weight: .bold))
+                                .lineLimit(1)
+                            }
+                            .foregroundStyle(allVisibleSelected ? .white : accentColor)
+                            .padding(.horizontal, 12)
+                            .frame(height: 32)
+                            .background(
+                                Capsule().fill(
+                                    allVisibleSelected
+                                        ? accentColor
+                                        : accentColor.opacity(isDark ? 0.18 : 0.12)
+                                )
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    accentColor.opacity(allVisibleSelected ? 0.0 : 0.30),
+                                    lineWidth: 0.8
+                                )
+                            )
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(TotoroxPressScaleStyle(scale: 0.96))
+                        .padding(.vertical, -6)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 2)
+            .padding(.bottom, 2)
+
+            if filteredEntries.isEmpty {
+                Spacer()
+                VStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.6))
+                    Text(language.text("modstore.purchased.search_empty"))
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                    Button {
+                        TotoroxHaptics.lightTap()
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            purchasedSearchText = ""
+                        }
+                    } label: {
+                        Text(language.text("modstore.purchased.clear_search"))
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(accentColor)
+                            .padding(.horizontal, 14)
+                            .frame(height: 34)
+                            .background(accentColor.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(TotoroxPressScaleStyle())
+                }
+                Spacer()
+            } else {
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    ForEach(sortedEntries) { entry in
+                    ForEach(filteredEntries) { entry in
                         let checked = selectedPurchasedForMerge.contains(entry.id)
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(alignment: .center, spacing: 10) {
@@ -5069,6 +5283,7 @@ private struct AOVModCartSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .scrollDismissesKeyboard(.interactively)
+            }
 
             if !selectedPurchasedForMerge.isEmpty {
                 let selectedEntries = sortedEntries.filter { selectedPurchasedForMerge.contains($0.id) }
@@ -5143,6 +5358,19 @@ private struct AOVModCartSheet: View {
                     .background(TotoroxTheme.cardBackground)
                 }
             }
+        }
+    }
+
+    private func purchasedSearchableText(for entry: ModStoreDownloadEntry) -> String {
+        switch entry {
+        case .catalog(let item):
+            return [item.name, item.heroName, item.skinName, item.fileName, item.description ?? ""]
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+        case .custom(let cItem):
+            return [cItem.displayTitle, cItem.heroName, cItem.sourceSkinName, cItem.targetSummary, cItem.fileName]
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
         }
     }
 

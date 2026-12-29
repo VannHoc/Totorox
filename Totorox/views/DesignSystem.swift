@@ -1104,6 +1104,7 @@ struct TotoroxSearchBar: View {
     var placeholder: String? = nil
     var onFilterTapped: (() -> Void)? = nil
     var horizontalInset: CGFloat = 16
+    var onFocusChange: ((Bool) -> Void)? = nil
     @FocusState private var isFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appLanguage) private var language
@@ -1126,6 +1127,9 @@ struct TotoroxSearchBar: View {
             .submitLabel(.search)
             .autocorrectionDisabled()
             .focused($isFocused)
+            .onChange(of: isFocused) { focused in
+                onFocusChange?(focused)
+            }
 
             if !text.isEmpty {
                 Button {

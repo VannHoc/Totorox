@@ -449,6 +449,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
         gateID: String? = nil,
         outputDirectory: URL? = nil,
         scratchRootDirectory: URL? = nil,
+        strictSanitize: Bool = true,
         detailedProgress: (@Sendable (AovMergeProgressUpdate) -> Void)? = nil,
         progress: @escaping @Sendable (String, Double) -> Void = { _, _ in }
     ) async throws -> AovMergeResult {
@@ -820,6 +821,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
             "output": [
                 "resourcesVersion": targetVersion,
                 "isolateHudOnConflict": true,
+                "strictSanitize": strictSanitize,
             ],
         ]
         if !blobAliases.isEmpty {

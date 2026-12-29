@@ -140,6 +140,7 @@ struct ContentView: View {
                     height: screenProxy.size.height > 0 ? screenProxy.size.height : nil
                 )
             }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .effectsVisible(
             !showCommunity
