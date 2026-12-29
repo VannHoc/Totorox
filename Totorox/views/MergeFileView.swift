@@ -1495,9 +1495,14 @@ struct MergeFileView: View {
                     Button {
                         activeSheet = .share(result.outputZipURL)
                     } label: {
+                        let isTotoOutput = result.outputZipURL.pathExtension.lowercased() == "toto"
                         HStack(spacing: 8) {
                             Image(systemName: "square.and.arrow.up")
-                            Text(language.text("merge.result.share_output"))
+                            Text(
+                                isTotoOutput
+                                    ? (language == .vietnamese ? "Lưu / Chia sẻ tệp .toto" : "Save / Share .toto File")
+                                    : language.text("merge.result.share_output")
+                            )
                         }
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(mergeAccent)
@@ -1535,35 +1540,37 @@ struct MergeFileView: View {
                 .buttonStyle(TotoroxPressScaleStyle())
             }
 
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 ForEach(store.mergeHistory) { item in
-                    HStack(alignment: .center, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(Self.breakableFileName(item.targetName))
-                                .font(.system(size: 14, weight: .bold, design: .rounded))
-                                .foregroundStyle(cardTextPrimary)
-                                .lineLimit(2)
-                                .truncationMode(.middle)
-                                .minimumScaleFactor(0.88)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(Self.breakableFileName(item.targetName))
+                                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                                    .foregroundStyle(cardTextPrimary)
+                                    .lineLimit(2)
+                                    .truncationMode(.middle)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
 
-                            Text(item.sourceSummary)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(cardTextSecondary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                                Text(item.sourceSummary)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(cardTextSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
                             Text(item.fileSizeText)
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(mergeAccent)
+                                .lineLimit(1)
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 2.5)
+                                .padding(.vertical, 3)
                                 .background(mergeAccent.opacity(0.12))
                                 .clipShape(Capsule())
-                                .padding(.top, 1)
+                                .fixedSize()
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         HStack(spacing: 8) {
                             Button {
@@ -1578,17 +1585,19 @@ struct MergeFileView: View {
                                     isProtected: item.isProtectedOutput
                                 )
                             } label: {
-                                HStack(spacing: 4) {
+                                HStack(spacing: 5) {
                                     Image(systemName: "bolt.fill")
-                                        .font(.system(size: 11, weight: .semibold))
+                                        .font(.system(size: 11, weight: .bold))
                                     Text(language.text("merge.history.send_action"))
-                                        .font(.system(size: 11.5, weight: .bold))
+                                        .font(.system(size: 12, weight: .bold))
+                                        .lineLimit(1)
                                 }
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.horizontal, 12)
+                                .frame(height: 32)
                                 .background(mergePalette.primaryButtonGradient)
                                 .clipShape(Capsule())
+                                .fixedSize()
                             }
                             .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
 
@@ -1602,16 +1611,25 @@ struct MergeFileView: View {
                                     language: language
                                 )
                             } label: {
-                                Image(systemName: "arrow.up.circle.fill")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(mergeAccent)
-                                    .padding(7)
-                                    .background(mergeAccent.opacity(0.14))
-                                    .clipShape(Circle())
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.up.circle.fill")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text(language == .vietnamese ? "Gộp tiếp" : "Chain")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(mergeAccent)
+                                .padding(.horizontal, 10)
+                                .frame(height: 32)
+                                .background(mergeAccent.opacity(0.14))
+                                .clipShape(Capsule())
+                                .fixedSize()
                             }
                             .buttonStyle(TotoroxPressScaleStyle())
                             .disabled(store.isMerging || store.isImportingMods)
                             .accessibilityLabel("Ném lên gộp tiếp")
+
+                            Spacer(minLength: 4)
 
                             if !item.isProtectedOutput {
                                 Button {
@@ -1623,9 +1641,9 @@ struct MergeFileView: View {
                                     }
                                 } label: {
                                     Image(systemName: "square.and.arrow.up")
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .font(.system(size: 13.5, weight: .semibold))
                                         .foregroundStyle(mergeAccent)
-                                        .padding(7)
+                                        .frame(width: 32, height: 32)
                                         .background(mergeAccent.opacity(0.14))
                                         .clipShape(Circle())
                                 }
@@ -1635,7 +1653,7 @@ struct MergeFileView: View {
                                 Image(systemName: "shield.lefthalf.filled")
                                     .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundStyle(Color.orange)
-                                    .padding(7)
+                                    .frame(width: 32, height: 32)
                                     .background(Color.orange.opacity(0.14))
                                     .clipShape(Circle())
                             }
@@ -1647,7 +1665,7 @@ struct MergeFileView: View {
                                 Image(systemName: "trash")
                                     .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundStyle(Color.red.opacity(0.85))
-                                    .padding(7)
+                                    .frame(width: 32, height: 32)
                                     .background(Color.red.opacity(0.12))
                                     .clipShape(Circle())
                             }
