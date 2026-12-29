@@ -142,15 +142,53 @@ enum CatalogSubFeatureID: String, CaseIterable, Identifiable, Hashable, Sendable
         case .chromaSkin:
             return Color(red: 0.90, green: 0.30, blue: 0.58)
         case .updateModSkin:
-            return Color(red: 0.16, green: 0.56, blue: 0.96)
+            return Color(red: 0.24, green: 0.44, blue: 0.96)
         case .camXa:
-            return Color(red: 0.24, green: 0.63, blue: 0.95)
+            return Color(red: 0.04, green: 0.62, blue: 0.86)
         case .modMap:
-            return TotoroxTheme.mintAccent
+            return Color(red: 0.92, green: 0.40, blue: 0.12)
         case .fixLag, .brFixLag:
-            return Color(red: 0.32, green: 0.76, blue: 0.52)
+            return Color(red: 0.08, green: 0.68, blue: 0.44)
         case .brModSkin:
-            return Color(red: 0.94, green: 0.50, blue: 0.24)
+            return Color(red: 0.94, green: 0.44, blue: 0.16)
+        }
+    }
+
+    var badgeGradientColors: [Color] {
+        switch self {
+        case .hokSkin:
+            return [Color(red: 0.62, green: 0.32, blue: 0.98), Color(red: 0.44, green: 0.18, blue: 0.86)]
+        case .chromaSkin:
+            return [Color(red: 0.11, green: 0.13, blue: 0.22), Color(red: 0.22, green: 0.13, blue: 0.32)]
+        case .updateModSkin:
+            return [Color(red: 0.22, green: 0.48, blue: 0.98), Color(red: 0.34, green: 0.28, blue: 0.92)]
+        case .camXa:
+            return [Color(red: 0.04, green: 0.72, blue: 0.90), Color(red: 0.04, green: 0.48, blue: 0.84)]
+        case .modMap:
+            return [Color(red: 0.98, green: 0.50, blue: 0.16), Color(red: 0.88, green: 0.28, blue: 0.14)]
+        case .fixLag, .brFixLag:
+            return [Color(red: 0.10, green: 0.78, blue: 0.50), Color(red: 0.04, green: 0.58, blue: 0.38)]
+        case .brModSkin:
+            return [Color(red: 0.98, green: 0.52, blue: 0.18), Color(red: 0.88, green: 0.28, blue: 0.16)]
+        }
+    }
+
+    func titleTintColor(isDark: Bool) -> Color {
+        switch self {
+        case .hokSkin:
+            return isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68)
+        case .chromaSkin:
+            return isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.44, green: 0.18, blue: 0.84)
+        case .updateModSkin:
+            return isDark ? Color(red: 0.68, green: 0.82, blue: 1.00) : Color(red: 0.14, green: 0.28, blue: 0.72)
+        case .camXa:
+            return isDark ? Color(red: 0.56, green: 0.90, blue: 1.00) : Color(red: 0.02, green: 0.42, blue: 0.64)
+        case .modMap:
+            return isDark ? Color(red: 1.00, green: 0.78, blue: 0.60) : Color(red: 0.68, green: 0.24, blue: 0.06)
+        case .fixLag, .brFixLag:
+            return isDark ? Color(red: 0.56, green: 0.95, blue: 0.76) : Color(red: 0.04, green: 0.46, blue: 0.28)
+        case .brModSkin:
+            return isDark ? Color(red: 1.00, green: 0.80, blue: 0.62) : Color(red: 0.70, green: 0.26, blue: 0.08)
         }
     }
 
@@ -883,16 +921,38 @@ struct CatalogView: View {
             endPoint: .bottomTrailing
         )
 
+        let effectiveAccent = isMaintenance ? Color.orange : item.accentColor
+        let effectiveBadgeColors: [Color] = isMaintenance
+            ? [Color(red: 0.98, green: 0.62, blue: 0.16), Color(red: 0.90, green: 0.42, blue: 0.08)]
+            : item.badgeGradientColors
+        let effectiveTitleColor: Color = isMaintenance
+            ? (isDark ? Color(red: 1.00, green: 0.82, blue: 0.58) : Color(red: 0.66, green: 0.32, blue: 0.04))
+            : item.titleTintColor(isDark: isDark)
+
+        let tintedCardFill = LinearGradient(
+            colors: isDark
+                ? [
+                    effectiveAccent.opacity(isHighlighted ? 0.26 : 0.18),
+                    effectiveAccent.opacity(isHighlighted ? 0.12 : 0.07)
+                ]
+                : [
+                    effectiveAccent.opacity(isHighlighted ? 0.13 : 0.09),
+                    effectiveAccent.opacity(isHighlighted ? 0.06 : 0.03)
+                ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+
         return Button(action: action) {
             TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isChroma || reduceMotion)) { timeline in
                 let spinDeg = isChroma && !reduceMotion
                     ? (timeline.date.timeIntervalSinceReferenceDate * 42.0).truncatingRemainder(dividingBy: 360.0)
                     : 0.0
 
-                HStack(spacing: 12) {
+                HStack(spacing: 13) {
                     ZStack {
                         if isChroma && !isMaintenance {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(
                                     LinearGradient(
                                         colors: isDark
@@ -902,22 +962,22 @@ struct CatalogView: View {
                                         endPoint: .bottomTrailing
                                     )
                                 )
-                                .frame(width: 38, height: 38)
+                                .frame(width: 42, height: 42)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .strokeBorder(
                                             LinearGradient(
                                                 colors: Array(rainbowColors.dropLast()),
                                                 startPoint: .topLeading,
                                                 endPoint: .bottomTrailing
                                             ),
-                                            lineWidth: 1.2
+                                            lineWidth: 1.25
                                         )
                                 )
-                                .shadow(color: Color(red: 0.45, green: 0.35, blue: 1.00).opacity(0.28), radius: 5, y: 1.5)
+                                .shadow(color: Color(red: 0.45, green: 0.35, blue: 1.00).opacity(0.30), radius: 6, y: 2)
 
                             Image(systemName: item.iconName)
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(
                                     LinearGradient(
                                         colors: [
@@ -930,24 +990,31 @@ struct CatalogView: View {
                                     )
                                 )
                         } else {
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(
-                                    isMaintenance
-                                        ? Color.orange.opacity(0.14)
-                                        : item.accentColor.opacity(isHighlighted ? (isDark ? 0.28 : 0.18) : 0.14)
+                                    LinearGradient(
+                                        colors: effectiveBadgeColors,
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
                                 )
-                                .frame(width: 38, height: 38)
+                                .frame(width: 42, height: 42)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(isDark ? 0.22 : 0.38), lineWidth: 0.8)
+                                )
+                                .shadow(color: effectiveAccent.opacity(isDark ? 0.34 : 0.28), radius: 5, y: 2)
 
                             Image(systemName: isMaintenance ? "wrench.and.screwdriver.fill" : item.iconName)
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(isMaintenance ? Color.orange : item.accentColor)
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(.white)
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 4) {
                         if isChroma && !isMaintenance {
                             Text(item.title(for: language))
-                                .font(.system(size: 15, weight: .heavy))
+                                .font(.system(size: 15.5, weight: .heavy))
                                 .foregroundStyle(
                                     LinearGradient(
                                         colors: rainbowTextColors,
@@ -960,12 +1027,8 @@ struct CatalogView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Text(item.title(for: language))
-                                .font(.system(size: 15, weight: isHighlighted ? .bold : .semibold))
-                                .foregroundStyle(
-                                    isHighlighted
-                                        ? (isDark ? Color(red: 0.86, green: 0.77, blue: 1.00) : Color(red: 0.36, green: 0.14, blue: 0.68))
-                                        : TotoroxTheme.textPrimary
-                                )
+                                .font(.system(size: 15.5, weight: .bold))
+                                .foregroundStyle(effectiveTitleColor)
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.82)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -988,26 +1051,29 @@ struct CatalogView: View {
                         .fixedSize()
 
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(
-                            isChroma
+                            isChroma && !isMaintenance
                                 ? Color(red: 0.86, green: 0.30, blue: 0.64).opacity(0.85)
-                                : (isHighlighted
-                                    ? item.accentColor.opacity(0.85)
-                                    : TotoroxTheme.textSecondary.opacity(0.45))
+                                : effectiveAccent.opacity(0.80)
                         )
                         .fixedSize()
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 15)
+                .padding(.vertical, 14)
                 .frame(maxWidth: .infinity)
                 .background {
                     if isChroma && !isMaintenance {
                         RoundedRectangle(cornerRadius: 16, style: .continuous).fill(chromaSoftFill)
-                    } else if isHighlighted {
+                    } else if isHighlighted && !isMaintenance {
                         RoundedRectangle(cornerRadius: 16, style: .continuous).fill(royalFill)
                     } else {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(TotoroxTheme.activeCardBackground)
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(TotoroxTheme.activeCardBackground)
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(tintedCardFill)
+                        }
                     }
                 }
                 .overlay {
@@ -1024,22 +1090,20 @@ struct CatalogView: View {
                     } else {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .strokeBorder(
-                                isHighlighted
-                                    ? item.accentColor.opacity(isDark ? 0.4 : 0.32)
-                                    : TotoroxTheme.cardBorderColor,
-                                lineWidth: isHighlighted ? 1 : 0.6
+                                effectiveAccent.opacity(isDark ? (isHighlighted ? 0.44 : 0.36) : (isHighlighted ? 0.34 : 0.28)),
+                                lineWidth: isHighlighted ? 1.15 : 1.0
                             )
                     }
                 }
                 .shadow(
-                    color: isChroma
+                    color: isChroma && !isMaintenance
                         ? Color(red: 0.72, green: 0.32, blue: 0.98).opacity(isDark ? 0.24 : 0.15)
-                        : (isHighlighted ? item.accentColor.opacity(0.14) : TotoroxTheme.shadowColor),
-                    radius: isChroma ? 7 : (isHighlighted ? 6 : 4),
+                        : effectiveAccent.opacity(isDark ? 0.18 : (isHighlighted ? 0.14 : 0.10)),
+                    radius: isChroma ? 7 : 6,
                     x: 0,
                     y: 2
                 )
-                .opacity(isMaintenance ? 0.84 : 1.0)
+                .opacity(isMaintenance ? 0.90 : 1.0)
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         }
