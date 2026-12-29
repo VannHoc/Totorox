@@ -658,4 +658,222 @@ final class WorseQueryTests: XCTestCase {
             XCTAssertNil(snap?.bundleIDByContainerPath[cPath])
         }
     }
+
+    func testLaunchServicesStoreParserAutoLayoutExtractsDisplayNameBundleNameAndSideloadedApps() {
+        var bytes = [UInt8](repeating: 0, count: 0x9000)
+        bytes[0] = 0x62; bytes[1] = 0x64; bytes[2] = 0x73; bytes[3] = 0x6c
+
+        func writeU32(_ offset: Int, _ value: UInt32) {
+            bytes[offset] = UInt8(value & 0xff)
+            bytes[offset + 1] = UInt8((value >> 8) & 0xff)
+            bytes[offset + 2] = UInt8((value >> 16) & 0xff)
+            bytes[offset + 3] = UInt8((value >> 24) & 0xff)
+        }
+
+        let marker = Array("<string>".utf8)
+        var cursor = 0x10
+        for (i, byte) in marker.enumerated() { bytes[cursor + i] = byte }
+        cursor = (cursor + marker.count + 7) & ~3
+
+        var nextSid: UInt32 = 1
+        func appendStr(_ text: String) -> UInt32 {
+            let sid = nextSid
+            nextSid += 1
+            cursor = (cursor + 3) & ~3
+            let utf8 = Array(text.utf8)
+            writeU32(cursor, sid)
+            writeU32(cursor + 4, UInt32(utf8.count))
+            for (i, byte) in utf8.enumerated() { bytes[cursor + 8 + i] = byte }
+            cursor = (cursor + 8 + utf8.count + (utf8.count % 4 == 0 ? 0 : 1) + 3) & ~3
+            return sid << 2
+        }
+
+        // iOS 18-style unknown record size (0x218, NOT in layouts[]):
+        // appPath=+0x00, bundleID=+0x0c, container=+0x5c, bundleName=+0x60, displayName=+0x68
+        func writeRecord(bid: String, container: String?, bundleName: String?, displayName: String?, appPath: String?) {
+            let bidRef = appendStr(bid)
+            let contRef = container.map { appendStr($0) } ?? 0
+            let nameRef = bundleName.map { appendStr($0) } ?? 0
+            let dispRef = displayName.map { appendStr($0) } ?? 0
+            let pathRef = appPath.map { appendStr($0) } ?? 0
+            cursor = (cursor + 3) & ~3
+            writeU32(cursor + 4, 0x218)
+            let body = cursor + 8
+            writeU32(body + 0x00, pathRef)
+            writeU32(body + 0x0c, bidRef)
+            writeU32(body + 0x5c, contRef)
+            writeU32(body + 0x60, nameRef)
+            writeU32(body + 0x68, dispRef)
+            cursor = body + 0x218
+        }
+
+        let appleSamples: [(bid: String, bName: String, dName: String, app: String)] = [
+            ("com.apple.mobilesafari", "MobileSafari", "Safari", "/Applications/MobileSafari.app"),
+            ("com.apple.Preferences", "Preferences", "Cài đặt", "/Applications/Preferences.app"),
+            ("com.apple.camera", "Camera", "Máy ảnh", "/Applications/Camera.app"),
+            ("com.apple.mobilenotes", "MobileNotes", "Ghi chú", "/Applications/MobileNotes.app"),
+            ("com.apple.MobileSMS", "MobileSMS", "Tin nhắn", "/Applications/MobileSMS.app"),
+            ("com.apple.Photos", "Photos", "Ảnh", "/Applications/Photos.app")
+        ]
+        for (idx, sample) in appleSamples.enumerated() {
+            let uuid = String(format: "66666666-6666-4666-8666-%012x", idx)
+            writeRecord(
+                bid: sample.bid,
+                container: "/private/var/mobile/Containers/Data/Application/\(uuid)",
+                bundleName: sample.bName,
+                displayName: sample.dName,
+                appPath: sample.app
+            )
+        }
+
+        let kgvnPath = "/private/var/mobile/Containers/Data/Application/77777777-7777-4777-8777-000000000001"
+        let kgvnApp = "/private/var/containers/Bundle/Application/88888888-8888-4888-8888-000000000001/smoba.app"
+        writeRecord(
+            bid: "com.garena.game.kgvn",
+            container: kgvnPath,
+            bundleName: "smoba",
+            displayName: "Liên Quân Mobile",
+            appPath: kgvnApp
+        )
+        // App whose CFBundleDisplayName is absent (only CFBundleName present)
+        let bNameOnlyPath = "/private/var/mobile/Containers/Data/Application/77777777-7777-4777-8777-000000000002"
+        writeRecord(
+            bid: "com.example.nameonly",
+            container: bNameOnlyPath,
+            bundleName: "OnlyBundleName",
+            displayName: nil,
+            appPath: "/private/var/containers/Bundle/Application/88888888-8888-4888-8888-000000000002/Only.app"
+        )
+        // Sideloaded app with NO direct container path in csstore (container == 0)
+        writeRecord(
+            bid: "com.garena.game.kgvn1",
+            container: nil,
+            bundleName: "smoba",
+            displayName: "Liên Quân Mod",
+            appPath: "/private/var/containers/Bundle/Application/88888888-8888-4888-8888-000000000003/smoba.app"
+        )
+        for i in 0..<14 {
+            let uuid = String(format: "77777777-7777-4777-8777-%012x", i + 10)
+            writeRecord(
+                bid: "com.thirdparty.app\(i)",
+                container: "/private/var/mobile/Containers/Data/Application/\(uuid)",
+                bundleName: "App\(i)",
+                displayName: "App Display \(i)",
+                appPath: "/private/var/containers/Bundle/Application/88888888-8888-4888-8888-\(String(format: "%012x", i + 10))/App\(i).app"
+            )
+        }
+
+        let defaultsKey = "WQLaunchServicesWorkedOutLayout"
+        let prevSaved = UserDefaults.standard.object(forKey: defaultsKey)
+        defer {
+            if let prevSaved {
+                UserDefaults.standard.set(prevSaved, forKey: defaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: defaultsKey)
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+
+        let snap = LaunchServicesStoreParser.parse(Data(bytes))
+        XCTAssertNotNil(snap)
+        XCTAssertTrue(snap?.layout.hasPrefix("auto[") == true)
+        XCTAssertEqual(snap?.bundleIDByContainerPath[kgvnPath], "com.garena.game.kgvn")
+        XCTAssertEqual(snap?.displayNameByBundleID["com.garena.game.kgvn"], "Liên Quân Mobile")
+        XCTAssertEqual(snap?.bundleNameByBundleID["com.garena.game.kgvn"], "smoba")
+        XCTAssertEqual(snap?.bundlePathByBundleID["com.garena.game.kgvn"], kgvnApp)
+        XCTAssertEqual(snap?.bundleNameByBundleID["com.example.nameonly"], "OnlyBundleName")
+        XCTAssertEqual(snap?.displayNameByBundleID["com.garena.game.kgvn1"], "Liên Quân Mod")
+    }
+
+    func testLaunchServicesStoreParserNameOnlyAutoLayoutFallbackWhenNoContainerRefs() {
+        var bytes = [UInt8](repeating: 0, count: 0x4000)
+        bytes[0] = 0x62; bytes[1] = 0x64; bytes[2] = 0x73; bytes[3] = 0x6c
+
+        func writeU32(_ offset: Int, _ value: UInt32) {
+            bytes[offset] = UInt8(value & 0xff)
+            bytes[offset + 1] = UInt8((value >> 8) & 0xff)
+            bytes[offset + 2] = UInt8((value >> 16) & 0xff)
+            bytes[offset + 3] = UInt8((value >> 24) & 0xff)
+        }
+
+        let marker = Array("<string>".utf8)
+        var cursor = 0x10
+        for (i, byte) in marker.enumerated() { bytes[cursor + i] = byte }
+        cursor = (cursor + marker.count + 7) & ~3
+
+        var nextSid: UInt32 = 1
+        func appendStr(_ text: String) -> UInt32 {
+            let sid = nextSid
+            nextSid += 1
+            cursor = (cursor + 3) & ~3
+            let utf8 = Array(text.utf8)
+            writeU32(cursor, sid)
+            writeU32(cursor + 4, UInt32(utf8.count))
+            for (i, byte) in utf8.enumerated() { bytes[cursor + 8 + i] = byte }
+            cursor = (cursor + 8 + utf8.count + (utf8.count % 4 == 0 ? 0 : 1) + 3) & ~3
+            return sid << 2
+        }
+
+        // Store with NO /var/mobile/Containers/Data/... refs (simulating iOS 16–18 Container unit ID)
+        func writeNameOnlyRecord(bid: String, bName: String, dName: String, appPath: String) {
+            let bidRef = appendStr(bid)
+            let nameRef = appendStr(bName)
+            let dispRef = appendStr(dName)
+            let pathRef = appendStr(appPath)
+            cursor = (cursor + 3) & ~3
+            writeU32(cursor + 4, 0x208)
+            let body = cursor + 8
+            writeU32(body + 0x00, pathRef)
+            writeU32(body + 0x0c, bidRef)
+            writeU32(body + 0x58, nameRef)
+            writeU32(body + 0x60, dispRef)
+            cursor = body + 0x208
+        }
+
+        writeNameOnlyRecord(bid: "com.apple.mobilesafari", bName: "MobileSafari", dName: "Safari", appPath: "/Applications/MobileSafari.app")
+        writeNameOnlyRecord(bid: "com.apple.Preferences", bName: "Preferences", dName: "Settings", appPath: "/Applications/Preferences.app")
+        writeNameOnlyRecord(bid: "com.apple.camera", bName: "Camera", dName: "Camera", appPath: "/Applications/Camera.app")
+        writeNameOnlyRecord(bid: "com.apple.mobilenotes", bName: "MobileNotes", dName: "Notes", appPath: "/Applications/MobileNotes.app")
+        writeNameOnlyRecord(bid: "com.apple.Photos", bName: "Photos", dName: "Photos", appPath: "/Applications/Photos.app")
+        let kgvnApp = "/private/var/containers/Bundle/Application/99999999-9999-4999-8999-000000000001/smoba.app"
+        writeNameOnlyRecord(bid: "com.garena.game.kgvn", bName: "smoba", dName: "Liên Quân Mobile", appPath: kgvnApp)
+
+        let snap = LaunchServicesStoreParser.parse(Data(bytes))
+        XCTAssertNotNil(snap)
+        XCTAssertTrue(snap?.layout.hasPrefix("auto-names[") == true)
+        XCTAssertEqual(snap?.displayNameByBundleID["com.garena.game.kgvn"], "Liên Quân Mobile")
+        XCTAssertEqual(snap?.bundleNameByBundleID["com.garena.game.kgvn"], "smoba")
+        XCTAssertEqual(snap?.bundlePathByBundleID["com.garena.game.kgvn"], kgvnApp)
+
+        let structuredIDs = LaunchServicesCandidateExtractor.identifiers(from: Data(bytes), limit: 64, useStructuredParser: true)
+        XCTAssertTrue(structuredIDs.contains("com.garena.game.kgvn"))
+        let rawIDs = LaunchServicesCandidateExtractor.identifiers(from: Data(bytes), limit: 64, useStructuredParser: false)
+        XCTAssertTrue(rawIDs.contains("com.garena.game.kgvn"))
+    }
+
+    func testAppScanCacheNeedsDisplayNameRefresh() {
+        XCTAssertEqual(AppScanSnapshot.currentSchemaVersion, 4)
+
+        let rawOnly = (0..<12).map { i in
+            CachedAppEntry(
+                appName: "com.example.app\(i)",
+                bundleID: "com.example.app\(i)",
+                udid: String(format: "AAAAAAAA-AAAA-4AAA-8AAA-%012x", i),
+                dataPath: "/private/var/mobile/Containers/Data/Application/AAAAAAAA-AAAA-4AAA-8AAA-\(String(format: "%012x", i))",
+                bundlePath: nil
+            )
+        }
+        XCTAssertTrue(AppScanCache.needsDisplayNameRefresh(apps: rawOnly))
+
+        let named = (0..<12).map { i in
+            CachedAppEntry(
+                appName: "App \(i)",
+                bundleID: "com.example.app\(i)",
+                udid: String(format: "BBBBBBBB-BBBB-4BBB-8BBB-%012x", i),
+                dataPath: "/private/var/mobile/Containers/Data/Application/BBBBBBBB-BBBB-4BBB-8BBB-\(String(format: "%012x", i))",
+                bundlePath: nil
+            )
+        }
+        XCTAssertFalse(AppScanCache.needsDisplayNameRefresh(apps: named))
+    }
 }

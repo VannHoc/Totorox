@@ -128,14 +128,18 @@ enum LaunchServicesCandidateExtractor {
         }
     }
 
-    static func identifiers(from data: Data, limit: Int = 65_536) -> [String] {
+    static func identifiers(
+        from data: Data,
+        limit: Int = 65_536,
+        useStructuredParser: Bool = true
+    ) -> [String] {
         guard limit > 0, !data.isEmpty else { return [] }
 
-        // WQFiles 0.9.19 csstore parser: đọc đúng record/string của store.
-        // CHỈ bật trên iOS 26+: trên 18.7.10 bản port gây stack overflow trong
-        // luồng scan nền (EXC_BAD_ACCESS/SIGBUS, ___chkstk_darwin). iOS 18 dùng
-        // lại bộ lọc byte cũ đã chạy ổn trước khi port.
-        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26,
+        // WQFiles 0.9.19 csstore parser: đọc đúng record/string của store trên mọi
+        // bản iOS hỗ trợ (gồm iOS 16–18 lẫn 26–27). Stack overflow cũ trên 18.7.10
+        // đã được chứng minh & sửa ở đệ quy metadata/enumeration (ContainerStore),
+        // không phải do parser này.
+        if useStructuredParser,
            let snapshot = LaunchServicesStoreParser.parse(data) {
             let parsed = snapshot.identifiers.filter {
                 ContainerBundleCandidateResolver.isValidBundleIdentifier($0) &&

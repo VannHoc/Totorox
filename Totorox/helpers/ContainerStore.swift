@@ -754,14 +754,18 @@ enum ContainerStore {
                         log("browser: LaunchServices store path remembered \(ContainerDiscoveryMerger.canonicalPath(cachePath))")
                     }
                     let remaining = maximumCandidateCount - identifiers.count
-                    // Port WQFiles csstore chỉ dùng trên iOS 26+ (xem ghi chú trong
-                    // LaunchServicesCandidateExtractor.identifiers).
-                    let snapshot: LSStoreSnapshot? =
-                        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26
-                            ? LaunchServicesStoreParser.parse(data)
-                            : nil
+                    // Dùng LaunchServicesStoreParser trên mọi bản iOS (gồm iOS 16–18
+                    // dùng hotd0g/kernel exploit lẫn iOS 26–27) để đọc đúng displayName,
+                    // bundleName, bundlePath và container map trực tiếp từ `.csstore`.
+                    // Khi parser trả nil, truyền `useStructuredParser: false` để tránh
+                    // parse lặp 2 lần cùng file `.csstore` 12+ MB.
+                    let snapshot = LaunchServicesStoreParser.parse(data)
                     let extracted = snapshot?.identifiers
-                        ?? LaunchServicesCandidateExtractor.identifiers(from: data, limit: remaining)
+                        ?? LaunchServicesCandidateExtractor.identifiers(
+                            from: data,
+                            limit: remaining,
+                            useStructuredParser: false
+                        )
                     for identifier in extracted where seenIdentifiers.insert(identifier).inserted {
                         identifiers.append(identifier)
                     }
@@ -784,10 +788,12 @@ enum ContainerStore {
                         lsLayouts.append("\(name):\(snapshot.layout)")
                     }
                     log("browser: LaunchServices store \(name) bytes=\(data.count) candidates=\(identifiers.count) " +
-                        "layout=\(snapshot?.layout ?? "unknown") mapped=\(snapshot?.bundleIDByContainerPath.count ?? 0)")
-                    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26,
-                       kgvnMissingDiag.isEmpty,
-                       snapshot?.pathByBundleID["com.garena.game.kgvn"] == nil {
+                        "layout=\(snapshot?.layout ?? "unknown") mapped=\(snapshot?.bundleIDByContainerPath.count ?? 0) " +
+                        "names=\(snapshot?.displayNameByBundleID.count ?? 0)")
+                    let kgvnHasName = snapshot?.displayNameByBundleID["com.garena.game.kgvn"] != nil
+                        || snapshot?.bundleNameByBundleID["com.garena.game.kgvn"] != nil
+                    if kgvnMissingDiag.isEmpty,
+                       (snapshot?.pathByBundleID["com.garena.game.kgvn"] == nil || !kgvnHasName) {
                         kgvnMissingDiag = LaunchServicesStoreParser.diagnosticLines(for: "com.garena.game.kgvn", in: data)
                     }
                 }
@@ -855,7 +861,8 @@ enum ContainerStore {
             let path = lsPaths.first { $0.value == bid }?.key ?? "-"
             log("browser: name probe \(bid) display=\(display) path=\(path)")
         }
-        if lsPaths.first(where: { $0.value == "com.garena.game.kgvn" }) == nil {
+        let kgvnDisplay = lsNames["com.garena.game.kgvn"] ?? lsBundleNames["com.garena.game.kgvn"]
+        if lsPaths.first(where: { $0.value == "com.garena.game.kgvn" }) == nil || kgvnDisplay == nil {
             for diagLine in kgvnMissingDiag {
                 log(diagLine)
             }
@@ -920,13 +927,32 @@ enum ContainerStore {
     static func launchServicesDisplayName(for bundleID: String) -> String? {
         guard !bundleID.isEmpty else { return nil }
         guard let store = ContainerMetadataCache.shared.cachedLSStore else { return nil }
-        return store.displayNameByBundleID[bundleID] ?? store.bundleNameByBundleID[bundleID]
+        if let exact = store.displayNameByBundleID[bundleID] ?? store.bundleNameByBundleID[bundleID] {
+            return exact
+        }
+        if let match = store.displayNameByBundleID.first(where: {
+            $0.key.caseInsensitiveCompare(bundleID) == .orderedSame
+        }) {
+            return match.value
+        }
+        if let match = store.bundleNameByBundleID.first(where: {
+            $0.key.caseInsensitiveCompare(bundleID) == .orderedSame
+        }) {
+            return match.value
+        }
+        return nil
     }
 
     /// Đường dẫn `.app` từ csstore để đọc `Info.plist` / icon khi metadata container không có tên.
     static func launchServicesBundlePath(for bundleID: String) -> String? {
         guard !bundleID.isEmpty else { return nil }
-        return ContainerMetadataCache.shared.cachedLSStore?.bundlePathByBundleID[bundleID]
+        guard let store = ContainerMetadataCache.shared.cachedLSStore else { return nil }
+        if let exact = store.bundlePathByBundleID[bundleID] {
+            return exact
+        }
+        return store.bundlePathByBundleID.first(where: {
+            $0.key.caseInsensitiveCompare(bundleID) == .orderedSame
+        })?.value
     }
 
     /// Đọc `CFBundleDisplayName` / `CFBundleName` trực tiếp từ một đường dẫn `.app` nếu truy cập được.

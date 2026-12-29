@@ -181,6 +181,14 @@ enum LaunchServicesStoreParser {
         "com.apple.podcasts": ["Podcasts", "Podcast", "播客"]
     ]
 
+    private static let builtinNamesLower: [String: Set<String>] = {
+        var map: [String: Set<String>] = [:]
+        for (bid, names) in builtinNames {
+            map[bid.lowercased()] = names
+        }
+        return map
+    }()
+
     // MARK: - Entry point
 
     /// Chống re-enter: log/NSLog từ parser có thể bị log-capture gọi ngược vào
@@ -280,15 +288,15 @@ enum LaunchServicesStoreParser {
             }
         }
 
-        // Chạy autoLayout khi layout biết trước map thiếu đáng kể path (VD iOS 26.5.x
-        // có thêm record phụ hoặc đổi một phần cấu trúc dù extension đã chiếm >50%),
-        // hoặc khi layout cứng map được container nhưng sai offset field tên (display quá ít).
+        // Chạy autoLayout khi layout biết trước map thiếu đáng kể path (VD iOS 16–18 hoặc 26.5.x
+        // có kích thước record khác bảng cứng), hoặc khi layout cứng map được container nhưng sai
+        // offset field tên (display quá ít).
         let missingPaths = storePathCount - bestContainers.count
         let namesSeverelyMissing = bestContainers.count >= 20 && bestDisplay.count * 4 < bestContainers.count
         let knownFails = storePathCount >= 20 && (bestContainers.count * 2 < storePathCount || missingPaths >= 10 || namesSeverelyMissing)
         var finalContainers = bestContainers
         var finalDisplay = bestDisplay
-        let finalBundleName = bestBundleName
+        var finalBundleName = bestBundleName
         var finalBundlePaths = bestBundlePaths
         var finalLayout = bestLayout
         if bestContainers.isEmpty || knownFails {
@@ -304,6 +312,11 @@ enum LaunchServicesStoreParser {
                         mergedDisplay[k] = v
                     }
                     finalDisplay = mergedDisplay
+                    var mergedBundleName = auto.bundleName
+                    for (k, v) in bestBundleName where mergedBundleName[k] == nil {
+                        mergedBundleName[k] = v
+                    }
+                    finalBundleName = mergedBundleName
                     var mergedBundlePaths = auto.bundlePaths
                     for (k, v) in bestBundlePaths where mergedBundlePaths[k] == nil {
                         mergedBundlePaths[k] = v
@@ -316,17 +329,57 @@ enum LaunchServicesStoreParser {
                         mergedDisplay[k] = v
                     }
                     finalDisplay = mergedDisplay
+                    for (k, v) in auto.bundleName where finalBundleName[k] == nil {
+                        finalBundleName[k] = v
+                    }
                     for (k, v) in auto.bundlePaths where finalBundlePaths[k] == nil {
                         finalBundlePaths[k] = v
                     }
                 }
-            } else if bestContainers.isEmpty {
-                return nil
             }
+        }
+
+        // Fallback neo theo bundle ID Apple chuẩn khi store không nhúng trực tiếp path container
+        // vào record Bundle (một số bản iOS 16–18 lưu Container unit ID thay vì string path)
+        // hoặc khi autoLayout chưa giải mã được tên hiển thị.
+        if finalContainers.isEmpty || finalDisplay.count < 10 {
+            if let nameOnly = nameOnlyAutoLayout(data, b, n, heap) {
+                if finalContainers.isEmpty {
+                    finalContainers = nameOnly.containers
+                    finalDisplay = nameOnly.display
+                    finalBundleName = nameOnly.bundleName
+                    finalBundlePaths = nameOnly.bundlePaths
+                    finalLayout = nameOnly.layout
+                } else {
+                    if nameOnly.display.count > finalDisplay.count {
+                        var mergedDisplay = nameOnly.display
+                        for (k, v) in finalDisplay where mergedDisplay[k] == nil {
+                            mergedDisplay[k] = v
+                        }
+                        finalDisplay = mergedDisplay
+                    } else {
+                        for (k, v) in nameOnly.display where finalDisplay[k] == nil {
+                            finalDisplay[k] = v
+                        }
+                    }
+                    for (k, v) in nameOnly.bundleName where finalBundleName[k] == nil {
+                        finalBundleName[k] = v
+                    }
+                    for (k, v) in nameOnly.bundlePaths where finalBundlePaths[k] == nil {
+                        finalBundlePaths[k] = v
+                    }
+                }
+            }
+        }
+
+        if finalContainers.isEmpty && finalDisplay.isEmpty && finalBundleName.isEmpty && finalBundlePaths.isEmpty {
+            return nil
         }
 
         var identifiersSet = Set<String>(finalContainers.values)
         identifiersSet.formUnion(finalDisplay.keys)
+        identifiersSet.formUnion(finalBundleName.keys)
+        identifiersSet.formUnion(finalBundlePaths.keys)
         let identifiers = identifiersSet.sorted()
 
         var pathByBundleID: [String: String] = [:]
@@ -336,7 +389,8 @@ enum LaunchServicesStoreParser {
 
         let groupIDs = groupIDsFromStore(data, b)
         logOnce("launchservices: layout=\(finalLayout) paths=\(storePathCount) mapped=\(finalContainers.count) " +
-                "names=\(finalDisplay.count) groups=\(groupIDs.count)")
+                "names=\(finalDisplay.count) bundleNames=\(finalBundleName.count) " +
+                "appPaths=\(finalBundlePaths.count) groups=\(groupIDs.count)")
 
         return LSStoreSnapshot(
             identifiers: identifiers,
@@ -587,9 +641,168 @@ enum LaunchServicesStoreParser {
     private struct AutoResult {
         let containers: [String: String]
         let display: [String: String]
+        let bundleName: [String: String]
         let bundlePaths: [String: String]
         let layout: String
         let conflictedPaths: Set<String>
+    }
+
+    private struct DetectedOffsets {
+        let displayOffset: UInt32?
+        let displayMatches: Int
+        let bundleNameOffset: UInt32?
+        let appPathOffset: UInt32?
+        let appPathHits: Int
+    }
+
+    private static func detectNameAndAppPathOffsets(
+        _ b: [UInt8],
+        _ n: Int,
+        bodies: [Int],
+        recordSize: UInt32,
+        bundleOffset: UInt32,
+        excludedOffsets: Set<UInt32>,
+        strings: [NSNumber: String],
+        appPaths: [NSNumber: Any]
+    ) -> DetectedOffsets {
+        struct NameCandidate {
+            let offset: UInt32
+            let builtinMatches: Int
+            let validNames: Int
+        }
+        var nameCandidates: [NameCandidate] = []
+        var bestAppPathOff: UInt32?
+        var bestAppPathHits = 0
+
+        var off: UInt32 = 0
+        while off + 4 <= recordSize {
+            defer { off += 4 }
+            if off == bundleOffset || excludedOffsets.contains(off) { continue }
+            var matchedBuiltins = Set<String>()
+            var distinctNamedApps = Set<String>()
+            var pathHits = 0
+            for body in bodies {
+                guard body + Int(bundleOffset) + 4 <= n,
+                      body + Int(off) + 4 <= n,
+                      let bref = u32(b, body + Int(bundleOffset)),
+                      let vref = u32(b, body + Int(off)),
+                      bref != 0, bref & 3 == 0,
+                      vref != 0, vref & 3 == 0 else { continue }
+                let vKey = NSNumber(value: vref >> 2)
+                if appPaths[vKey] is String {
+                    pathHits += 1
+                }
+                guard let bid = strings[NSNumber(value: bref >> 2)],
+                      looksLikeBundleID(bid) else { continue }
+                let lowerBid = bid.lowercased()
+                if let candidate = safeName(strings[vKey]),
+                   !candidate.hasPrefix("/"),
+                   candidate.caseInsensitiveCompare(bid) != .orderedSame {
+                    distinctNamedApps.insert(lowerBid)
+                    if let knownSet = builtinNamesLower[lowerBid],
+                       knownSet.contains(candidate) {
+                        matchedBuiltins.insert(lowerBid)
+                    }
+                }
+            }
+            if matchedBuiltins.count >= 2 {
+                nameCandidates.append(NameCandidate(
+                    offset: off,
+                    builtinMatches: matchedBuiltins.count,
+                    validNames: distinctNamedApps.count
+                ))
+            }
+            if pathHits > bestAppPathHits {
+                bestAppPathHits = pathHits
+                bestAppPathOff = off
+            }
+        }
+
+        nameCandidates.sort { lhs, rhs in
+            if lhs.builtinMatches != rhs.builtinMatches {
+                return lhs.builtinMatches > rhs.builtinMatches
+            }
+            if lhs.validNames != rhs.validNames {
+                return lhs.validNames > rhs.validNames
+            }
+            // Trong LSBundleData chuẩn (iOS 16–27), CFBundleDisplayName luôn đứng sau CFBundleName.
+            return lhs.offset > rhs.offset
+        }
+
+        let primary = nameCandidates.first
+        let secondary = nameCandidates.dropFirst().first
+        return DetectedOffsets(
+            displayOffset: primary?.offset,
+            displayMatches: primary?.builtinMatches ?? 0,
+            bundleNameOffset: secondary?.offset,
+            appPathOffset: bestAppPathOff,
+            appPathHits: bestAppPathHits
+        )
+    }
+
+    /// Quét toàn bộ record có kích thước `recordSize` và `bundleOffset` trỏ tới string ref hợp lệ
+    /// (kể cả app sideload / app hệ thống không mang path container `/Data/Application/` trực tiếp)
+    /// rồi chỉ giải mã các field tên và đường dẫn `.app` đã xác minh.
+    private static func extractAllRecordMetadata(
+        _ b: [UInt8],
+        _ n: Int,
+        _ heap: Int,
+        recordSize: UInt32,
+        bundleOffset: UInt32,
+        displayOffset: UInt32?,
+        bundleNameOffset: UInt32?,
+        appPathOffset: UInt32?,
+        display: inout [String: String],
+        bundleName: inout [String: String],
+        bundlePaths: inout [String: String]
+    ) {
+        guard displayOffset != nil || bundleNameOffset != nil || appPathOffset != nil else { return }
+        var bodies: [Int] = []
+        var need = [UInt8](repeating: 0, count: Int(maxStringID / 8))
+        var offset = 0
+        while offset + 8 + Int(recordSize) <= n, bodies.count < maxBundleRecords {
+            defer { offset += 4 }
+            guard let size = u32(b, offset + 4), size == recordSize else { continue }
+            let body = offset + 8
+            guard let bref = u32(b, body + Int(bundleOffset)),
+                  bref != 0, bref & 3 == 0, (bref >> 2) < maxStringID else { continue }
+            bodies.append(body)
+            markNeed(bref, &need)
+            if let dOff = displayOffset, let ref = u32(b, body + Int(dOff)) { markNeed(ref, &need) }
+            if let nOff = bundleNameOffset, let ref = u32(b, body + Int(nOff)) { markNeed(ref, &need) }
+            if let pOff = appPathOffset, let ref = u32(b, body + Int(pOff)) { markNeed(ref, &need) }
+        }
+        guard !bodies.isEmpty else { return }
+        let decoded = passTwo(b, n, need, heap)
+        for body in bodies {
+            guard let bref = u32(b, body + Int(bundleOffset)),
+                  bref & 3 == 0,
+                  let bid = decoded.strings[NSNumber(value: bref >> 2)],
+                  looksLikeBundleID(bid) else { continue }
+            if let dOff = displayOffset,
+               display[bid] == nil,
+               let dref = u32(b, body + Int(dOff)),
+               dref != 0, dref & 3 == 0,
+               let name = safeName(decoded.strings[NSNumber(value: dref >> 2)]),
+               !name.hasPrefix("/") {
+                display[bid] = name
+            }
+            if let nOff = bundleNameOffset,
+               bundleName[bid] == nil,
+               let nref = u32(b, body + Int(nOff)),
+               nref != 0, nref & 3 == 0,
+               let name = safeName(decoded.strings[NSNumber(value: nref >> 2)]),
+               !name.hasPrefix("/") {
+                bundleName[bid] = name
+            }
+            if let pOff = appPathOffset,
+               bundlePaths[bid] == nil,
+               let pref = u32(b, body + Int(pOff)),
+               pref != 0, pref & 3 == 0,
+               let appPath = decoded.appPathStrings[NSNumber(value: pref >> 2)] as? String {
+                bundlePaths[bid] = cleanPath(appPath)
+            }
+        }
     }
 
     private static func autoLayout(_ data: Data, _ b: [UInt8], _ n: Int, _ heap: Int,
@@ -782,68 +995,70 @@ enum LaunchServicesStoreParser {
         guard containers.count * 2 >= pathCount else { return nil }
 
         var display: [String: String] = [:]
+        var autoBundleName: [String: String] = [:]
         var autoBundlePaths: [String: String] = [:]
         let appPaths = decoded.appPathStrings
+        var scannedMetadataSizes = Set<UInt64>()
         for result in results {
-            var bestName: UInt32?
-            var bestMatches = 0
-            var nameOffset: UInt32 = 0
-            while nameOffset + 4 <= result.size {
-                defer { nameOffset += 4 }
-                if nameOffset == result.bundleOffset { continue }
-                var matches = 0
-                for body in collected[result.index] {
-                    guard let bref = u32(b, body + Int(result.bundleOffset)),
-                          let nref = u32(b, body + Int(nameOffset)) else { continue }
-                    guard bref & 3 == 0, nref != 0, nref & 3 == 0 else { continue }
-                    let bid = strings[NSNumber(value: bref >> 2)] ?? ""
-                    if let knownSet = builtinNames[bid],
-                       let candidate = safeName(strings[NSNumber(value: nref >> 2)]),
-                       knownSet.contains(candidate) {
-                        matches += 1
-                    }
-                }
-                if matches > bestMatches { bestMatches = matches; bestName = nameOffset }
-            }
-            if bestMatches >= 2, let chosenName = bestName {
-                for body in collected[result.index] {
-                    guard let bref = u32(b, body + Int(result.bundleOffset)),
-                          let nref = u32(b, body + Int(chosenName)) else { continue }
-                    guard bref & 3 == 0, nref != 0, nref & 3 == 0 else { continue }
-                    guard let bid = strings[NSNumber(value: bref >> 2)],
-                          let name = safeName(strings[NSNumber(value: nref >> 2)]),
-                          looksLikeBundleID(bid), display[bid] == nil else { continue }
+            let detected = detectNameAndAppPathOffsets(
+                b, n,
+                bodies: collected[result.index],
+                recordSize: result.size,
+                bundleOffset: result.bundleOffset,
+                excludedOffsets: [result.containerOffset],
+                strings: strings,
+                appPaths: appPaths
+            )
+            let chosenDisplay = detected.displayMatches >= 2 ? detected.displayOffset : nil
+            let chosenBundleName = detected.displayMatches >= 2 ? detected.bundleNameOffset : nil
+            let chosenPathOff = detected.appPathHits >= 3 ? detected.appPathOffset : nil
+
+            for body in collected[result.index] {
+                guard let bref = u32(b, body + Int(result.bundleOffset)),
+                      bref & 3 == 0,
+                      let bid = strings[NSNumber(value: bref >> 2)],
+                      looksLikeBundleID(bid) else { continue }
+                if let dOff = chosenDisplay,
+                   display[bid] == nil,
+                   let dref = u32(b, body + Int(dOff)),
+                   dref != 0, dref & 3 == 0,
+                   let name = safeName(strings[NSNumber(value: dref >> 2)]),
+                   !name.hasPrefix("/") {
                     display[bid] = name
+                }
+                if let nOff = chosenBundleName,
+                   autoBundleName[bid] == nil,
+                   let nref = u32(b, body + Int(nOff)),
+                   nref != 0, nref & 3 == 0,
+                   let name = safeName(strings[NSNumber(value: nref >> 2)]),
+                   !name.hasPrefix("/") {
+                    autoBundleName[bid] = name
+                }
+                if let pOff = chosenPathOff,
+                   autoBundlePaths[bid] == nil,
+                   let pref = u32(b, body + Int(pOff)),
+                   pref != 0, pref & 3 == 0,
+                   let appPath = appPaths[NSNumber(value: pref >> 2)] as? String {
+                    autoBundlePaths[bid] = cleanPath(appPath)
                 }
             }
 
-            // Đồng thời tìm offset chứa đường dẫn `.app` để fallback đọc Info.plist khi cần.
-            var bestAppPathOff: UInt32?
-            var bestAppPathHits = 0
-            var pathOff: UInt32 = 0
-            while pathOff + 4 <= result.size {
-                defer { pathOff += 4 }
-                if pathOff == result.bundleOffset || pathOff == result.containerOffset { continue }
-                var hits = 0
-                for body in collected[result.index] {
-                    guard let pref = u32(b, body + Int(pathOff)),
-                          pref != 0, pref & 3 == 0,
-                          appPaths[NSNumber(value: pref >> 2)] is String else { continue }
-                    hits += 1
-                }
-                if hits > bestAppPathHits { bestAppPathHits = hits; bestAppPathOff = pathOff }
-            }
-            if bestAppPathHits >= 3, let chosenPathOff = bestAppPathOff {
-                for body in collected[result.index] {
-                    guard let bref = u32(b, body + Int(result.bundleOffset)),
-                          let pref = u32(b, body + Int(chosenPathOff)),
-                          bref & 3 == 0, pref != 0, pref & 3 == 0,
-                          let bid = strings[NSNumber(value: bref >> 2)],
-                          looksLikeBundleID(bid),
-                          autoBundlePaths[bid] == nil,
-                          let appPath = appPaths[NSNumber(value: pref >> 2)] as? String else { continue }
-                    autoBundlePaths[bid] = cleanPath(appPath)
-                }
+            // Bổ sung tên và đường dẫn `.app` từ mọi record cùng kích thước (kể cả app
+            // sideload/hệ thống không mang container path trực tiếp trong record Bundle).
+            let key = (UInt64(result.size) << 16) | UInt64(result.bundleOffset)
+            if (chosenDisplay != nil || chosenBundleName != nil || chosenPathOff != nil),
+               scannedMetadataSizes.insert(key).inserted {
+                extractAllRecordMetadata(
+                    b, n, heap,
+                    recordSize: result.size,
+                    bundleOffset: result.bundleOffset,
+                    displayOffset: chosenDisplay,
+                    bundleNameOffset: chosenBundleName,
+                    appPathOffset: chosenPathOff,
+                    display: &display,
+                    bundleName: &autoBundleName,
+                    bundlePaths: &autoBundlePaths
+                )
             }
         }
 
@@ -865,7 +1080,141 @@ enum LaunchServicesStoreParser {
         listed = listed.filter { $0.value != "__UNLABELED__" }
 
         let parts = results.map { "0x\(String($0.size, radix: 16))@0x\(String($0.containerOffset, radix: 16))" }
-        return AutoResult(containers: listed, display: display, bundlePaths: autoBundlePaths, layout: "auto[\(parts.joined(separator: ","))]", conflictedPaths: allConflicted)
+        return AutoResult(
+            containers: listed,
+            display: display,
+            bundleName: autoBundleName,
+            bundlePaths: autoBundlePaths,
+            layout: "auto[\(parts.joined(separator: ","))]",
+            conflictedPaths: allConflicted
+        )
+    }
+
+    /// Fallback nhận diện layout theo nhóm bundle ID Apple chuẩn (`builtinNames`) khi
+    /// record Bundle không chứa trực tiếp `<string>` path container (vd một số bản iOS 16–18).
+    private static func nameOnlyAutoLayout(
+        _ data: Data,
+        _ b: [UInt8],
+        _ n: Int,
+        _ heap: Int
+    ) -> AutoResult? {
+        var anchorRefs = Set<UInt32>()
+        var pos = 0
+        while pos <= n - 8, anchorRefs.count < 64 {
+            if let sid = u32(b, pos), sid > 0, sid < maxStringID,
+               let len = u32(b, pos + 4), len >= 12, len <= 64,
+               let text = csString(b, pos),
+               builtinNamesLower[text.lowercased()] != nil {
+                anchorRefs.insert(sid << 2)
+            }
+            pos += 4
+        }
+        guard anchorRefs.count >= 3 else { return nil }
+
+        var votes: [UInt64: Int] = [:]
+        var q = 0
+        var matches = 0
+        while q + 4 <= n, matches < 4_096 {
+            defer { q += 4 }
+            guard let val = u32(b, q), val != 0, val & 3 == 0, anchorRefs.contains(val) else { continue }
+            matches += 1
+            var k = 0
+            while k < 0x80 && q >= 8 + k {
+                let hdr = q - 8 - k
+                if let size = u32(b, hdr + 4),
+                   size >= 0x80, size <= 0x800, size % 4 == 0,
+                   UInt32(k) < size, hdr + 8 + Int(size) <= n {
+                    let key = (UInt64(size) << 16) | UInt64(k)
+                    votes[key, default: 0] += 1
+                }
+                k += 4
+            }
+        }
+
+        let ranked = votes
+            .filter { $0.value >= 3 }
+            .sorted { $0.value > $1.value || ($0.value == $1.value && $0.key > $1.key) }
+            .prefix(6)
+        guard !ranked.isEmpty else { return nil }
+
+        var bestDisplay: [String: String] = [:]
+        var bestBundleName: [String: String] = [:]
+        var bestBundlePaths: [String: String] = [:]
+        var bestLabel = ""
+
+        for entry in ranked {
+            let recordSize = UInt32(entry.key >> 16)
+            let bundleOffset = UInt32(entry.key & 0xffff)
+
+            var anchorBodies: [Int] = []
+            var offset = 0
+            while offset + 8 + Int(recordSize) <= n, anchorBodies.count < 256 {
+                defer { offset += 4 }
+                guard let size = u32(b, offset + 4), size == recordSize else { continue }
+                let body = offset + 8
+                guard let bref = u32(b, body + Int(bundleOffset)),
+                      anchorRefs.contains(bref) else { continue }
+                anchorBodies.append(body)
+            }
+            guard anchorBodies.count >= 3 else { continue }
+
+            var anchorNeed = [UInt8](repeating: 0, count: Int(maxStringID / 8))
+            for body in anchorBodies {
+                var f: UInt32 = 0
+                while f + 4 <= recordSize, body + Int(f) + 4 <= n {
+                    if let ref = u32(b, body + Int(f)) { markNeed(ref, &anchorNeed) }
+                    f += 4
+                }
+            }
+            let anchorDecoded = passTwo(b, n, anchorNeed, heap)
+            let detected = detectNameAndAppPathOffsets(
+                b, n,
+                bodies: anchorBodies,
+                recordSize: recordSize,
+                bundleOffset: bundleOffset,
+                excludedOffsets: [],
+                strings: anchorDecoded.strings,
+                appPaths: anchorDecoded.appPathStrings
+            )
+            let validDisplay = detected.displayMatches >= 3
+                || (detected.displayMatches >= 2 && detected.appPathHits >= 3)
+            let validAppPaths = detected.appPathHits >= 3
+            guard validDisplay || detected.appPathHits >= 4 else { continue }
+
+            var display: [String: String] = [:]
+            var bundleName: [String: String] = [:]
+            var bundlePaths: [String: String] = [:]
+            extractAllRecordMetadata(
+                b, n, heap,
+                recordSize: recordSize,
+                bundleOffset: bundleOffset,
+                displayOffset: validDisplay ? detected.displayOffset : nil,
+                bundleNameOffset: validDisplay ? detected.bundleNameOffset : nil,
+                appPathOffset: validAppPaths ? detected.appPathOffset : nil,
+                display: &display,
+                bundleName: &bundleName,
+                bundlePaths: &bundlePaths
+            )
+
+            let candidateScore = display.count * 2 + bundlePaths.count
+            let bestScore = bestDisplay.count * 2 + bestBundlePaths.count
+            if candidateScore > bestScore {
+                bestDisplay = display
+                bestBundleName = bundleName
+                bestBundlePaths = bundlePaths
+                bestLabel = "0x\(String(recordSize, radix: 16))@0x\(String(bundleOffset, radix: 16))"
+            }
+        }
+
+        guard !bestDisplay.isEmpty || !bestBundlePaths.isEmpty else { return nil }
+        return AutoResult(
+            containers: [:],
+            display: bestDisplay,
+            bundleName: bestBundleName,
+            bundlePaths: bestBundlePaths,
+            layout: "auto-names[\(bestLabel)]",
+            conflictedPaths: []
+        )
     }
 
     private static func autoCollect(_ b: [UInt8], _ n: Int, _ heap: Int,

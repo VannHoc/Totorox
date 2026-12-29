@@ -226,7 +226,7 @@ struct CachedAppEntry: Codable {
 }
 
 struct AppScanSnapshot: Codable {
-    static let currentSchemaVersion: Int = 3
+    static let currentSchemaVersion: Int = 4
 
     let schemaVersion: Int
     let apps: [CachedAppEntry]
@@ -279,6 +279,20 @@ enum AppScanCache {
     static func isCompleteSnapshot(appCount: Int, bundleIDCount: Int, containerUUIDCount: Int) -> Bool {
         guard appCount > 2 else { return false }
         return bundleIDCount > 0 || containerUUIDCount >= 5 || appCount >= 40
+    }
+
+    /// True when most cached apps only have raw bundle IDs instead of real display names
+    /// (for example after restoring a snapshot produced before `.csstore` parsing was available).
+    static func needsDisplayNameRefresh(apps: [CachedAppEntry]) -> Bool {
+        guard apps.count >= 10 else { return false }
+        let rawCount = apps.reduce(into: 0) { count, entry in
+            let name = entry.appName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let bid = entry.bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty || name.caseInsensitiveCompare(bid) == .orderedSame {
+                count += 1
+            }
+        }
+        return rawCount * 5 >= apps.count * 3
     }
 
     private static var fileURL: URL? {
@@ -390,10 +404,12 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             }
             await self.waitForPrivilegesIfNeeded()
 
+            let needsNames = AppScanCache.needsDisplayNameRefresh(apps: snapshot.apps)
+
             // 1. Primary check: LaunchServices csstore bundle ID set
-            if !snapshot.bundleIDs.isEmpty {
+            if !snapshot.bundleIDs.isEmpty || needsNames {
                 let current = ContainerStore.launchServicesStoreIdentifiers()
-                if !current.isEmpty {
+                if !snapshot.bundleIDs.isEmpty, !current.isEmpty {
                     let savedSet = Set(snapshot.bundleIDs)
                     let currentSet = Set(ContainerMetadataCache.shared.rawLaunchServicesIDs ?? current)
                     if savedSet != currentSet {
@@ -401,6 +417,25 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
                         AppScanCache.invalidate()
                         _ = await self.scanAllContainers(forceRefresh: true)
                         return
+                    }
+                }
+            }
+
+            // 1b. Enrich restored snapshot names if csstore or bundle Info.plist can now resolve them
+            if needsNames || ContainerMetadataCache.shared.cachedLSStore != nil {
+                let enriched = self.enrichCachedAppsWithDisplayNames(allowBundleRootScan: needsNames)
+                if enriched > 0 {
+                    let refreshed = self.buildSortedSnapshotFromCache()
+                    let lsIDs = ContainerMetadataCache.shared.rawLaunchServicesIDs
+                        ?? ContainerMetadataCache.shared.cachedLaunchServicesIDs
+                        ?? snapshot.bundleIDs
+                    AppScanCache.store(refreshed,
+                                       bundleIDs: lsIDs,
+                                       containerUUIDs: snapshot.containerUUIDs)
+                    log("browser: enriched \(enriched) restored app names in background")
+                    await MainActor.run {
+                        self.apps = refreshed
+                        NotificationCenter.default.post(name: .totoroxContainersDidUpdate, object: nil)
                     }
                 }
             }
@@ -603,7 +638,8 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
     /// Bổ sung lại tên hiển thị, đường dẫn `.app` và icon cho các app đã đăng ký từ Stage 1
     /// trước khi `.csstore` được đọc ở Stage 2, và fallback sang quét `Info.plist` trong thư mục
     /// `.app` (đặc biệt trên iOS 16–18 hoặc bản iOS mới khi `.csstore` thiếu tên).
-    private func enrichCachedAppsWithDisplayNames(allowBundleRootScan: Bool) {
+    @discardableResult
+    private func enrichCachedAppsWithDisplayNames(allowBundleRootScan: Bool) -> Int {
         let currentApps: [AppContainerInfo] = withCacheLock {
             var unique: [String: AppContainerInfo] = [:]
             for (k, v) in cacheByBundleID where k == v.bundleID {
@@ -611,8 +647,9 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             }
             return Array(unique.values)
         }
-        guard !currentApps.isEmpty else { return }
+        guard !currentApps.isEmpty else { return 0 }
 
+        var renamedCount = 0
         var stillMissingName = 0
         for app in currentApps {
             let needsName = app.appName.caseInsensitiveCompare(app.bundleID) == .orderedSame
@@ -634,6 +671,9 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             }
             let newIcon = app.appIcon ?? bPath.flatMap { iconForBundlePath($0) }
             if newName != app.appName || bPath != app.bundlePath || (app.appIcon == nil && newIcon != nil) {
+                if newName != app.appName {
+                    renamedCount += 1
+                }
                 storeInCache(AppContainerInfo(
                     appName: newName,
                     bundleID: app.bundleID,
@@ -648,11 +688,11 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
             }
         }
 
-        // Nếu vẫn còn app bị tên = bundle ID (ví dụ iOS 16–18 tắt csstore parser hoặc layout mới),
+        // Nếu vẫn còn app bị tên = bundle ID (ví dụ layout mới chưa nhận diện được tên),
         // quét Info.plist ở `/var/containers/Bundle/Application`, `/Applications`, `/System/Applications`.
-        guard allowBundleRootScan, stillMissingName > 0 else { return }
+        guard allowBundleRootScan, stillMissingName > 0 else { return renamedCount }
         let bundleCatalog = ContainerStore.applicationBundleMetadataCatalog()
-        guard !bundleCatalog.isEmpty else { return }
+        guard !bundleCatalog.isEmpty else { return renamedCount }
 
         var upgraded = 0
         for app in currentApps where app.appName.caseInsensitiveCompare(app.bundleID) == .orderedSame {
@@ -678,6 +718,7 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
         if upgraded > 0 {
             log("browser: enriched \(upgraded) app names from application bundle Info.plist")
         }
+        return renamedCount + upgraded
     }
 
     /// Starts a non-blocking background container scan if not already running or completed.
