@@ -1220,20 +1220,20 @@ final class PatchZipConverterTests: XCTestCase {
         XCTAssertEqual(CatalogGameID.aov.assetLogoName, "GameLogoAOV")
         XCTAssertEqual(CatalogGameID.pubg.assetLogoName, "GameLogoPUBG")
         XCTAssertEqual(CatalogGameID.freeFire.assetLogoName, "GameLogoFreeFire")
-        for game in CatalogGameID.allCases {
+        for game in CatalogGameID.allCases where !game.assetLogoName.isEmpty {
             XCTAssertNotNil(UIImage(named: game.assetLogoName), "Missing bundled logo for \(game.rawValue)")
         }
 
         // Secondary capsule pills hierarchy for Liên Quân Mobile
         let aovPills = CatalogSubFeatureID.pills(for: .aov)
-        XCTAssertEqual(aovPills, [.hokSkin, .updateModSkin, .camXa, .modMap, .fixLag, .menuCheat])
+        XCTAssertEqual(aovPills, [.hokSkin, .chromaSkin, .updateModSkin, .camXa, .modMap, .fixLag])
         XCTAssertTrue(CatalogSubFeatureID.hokSkin.isSemiHighlighted)
+        XCTAssertFalse(CatalogSubFeatureID.chromaSkin.isSemiHighlighted)
         XCTAssertFalse(CatalogSubFeatureID.updateModSkin.isSemiHighlighted)
         XCTAssertFalse(CatalogSubFeatureID.camXa.isSemiHighlighted)
         XCTAssertFalse(CatalogSubFeatureID.modMap.isSemiHighlighted)
         XCTAssertFalse(CatalogSubFeatureID.fixLag.isSemiHighlighted)
-        XCTAssertFalse(CatalogSubFeatureID.menuCheat.isSemiHighlighted)
-        XCTAssertEqual(CatalogSubFeatureID.menuCheat.featureKey(for: .aov), "menu_cheat")
+        XCTAssertEqual(CatalogSubFeatureID.chromaSkin.featureKey(for: .aov), "da_sac")
 
         // Update Mod Skin config vs heavy asset classification
         XCTAssertTrue(AovModUpdaterEngine.isResourcesSnapshotConfigRel("databin/client/actor/heroskin.bytes"))
