@@ -63,7 +63,7 @@ private struct ModShareItem: Identifiable {
     let urls: [URL]
 }
 
-private struct CustomSkinCartItem: Identifiable, Equatable {
+private struct CustomSkinCartItem: Identifiable, Equatable, Codable {
     let skin: APIService.CustomSkinCatalogItem
     let overrideMode: String
     let targetSkinIDs: [Int]
@@ -73,6 +73,62 @@ private struct CustomSkinCartItem: Identifiable, Equatable {
     var id: String {
         let sorted = targetSkinIDs.sorted().map(String.init).joined(separator: ",")
         return "\(skin.heroID)_\(skin.skinID)_\(overrideMode)_\(sorted)"
+    }
+}
+
+private struct PersistedModStoreCart: Codable {
+    var cartIDs: [Int]
+    var customCartItems: [CustomSkinCartItem]
+    var updatedAt: TimeInterval
+}
+
+private enum ModStoreCartStorage {
+    private static let keyPrefix = "totorox.modstore.cart.v1."
+
+    static func storageKey(account: String, section: String) -> String {
+        let cleanAcc = account
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: " ", with: "_")
+        let cleanSec = section
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return "\(keyPrefix)\(cleanAcc.isEmpty ? "guest" : cleanAcc).\(cleanSec.isEmpty ? "default" : cleanSec)"
+    }
+
+    static func load(forKey key: String) -> PersistedModStoreCart {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let decoded = try? JSONDecoder().decode(PersistedModStoreCart.self, from: data) else {
+            return PersistedModStoreCart(cartIDs: [], customCartItems: [], updatedAt: 0)
+        }
+        var seenModIDs: Set<Int> = []
+        let dedupModIDs = decoded.cartIDs.filter { seenModIDs.insert($0).inserted }
+        var seenCustomIDs: Set<String> = []
+        let dedupCustom = decoded.customCartItems.filter { seenCustomIDs.insert($0.id).inserted }
+        return PersistedModStoreCart(
+            cartIDs: dedupModIDs,
+            customCartItems: dedupCustom,
+            updatedAt: decoded.updatedAt
+        )
+    }
+
+    static func save(cartIDs: [Int], customCartItems: [CustomSkinCartItem], forKey key: String) {
+        if cartIDs.isEmpty && customCartItems.isEmpty {
+            UserDefaults.standard.removeObject(forKey: key)
+            return
+        }
+        var seenModIDs: Set<Int> = []
+        let dedupModIDs = cartIDs.filter { seenModIDs.insert($0).inserted }
+        var seenCustomIDs: Set<String> = []
+        let dedupCustom = customCartItems.filter { seenCustomIDs.insert($0.id).inserted }
+        let payload = PersistedModStoreCart(
+            cartIDs: dedupModIDs,
+            customCartItems: dedupCustom,
+            updatedAt: Date().timeIntervalSince1970
+        )
+        if let data = try? JSONEncoder().encode(payload) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
     }
 }
 
@@ -271,6 +327,7 @@ struct ModStoreView: View {
     // Cart & 3-Day Purchased Storage (AOV Mod Skin)
     @State private var cartIDs: [Int] = []
     @State private var customCartItems: [CustomSkinCartItem] = []
+    @State private var loadedCartStorageKey: String = ""
     @State private var cartBuildProgressText: String? = nil
     @State private var purchasedMods: [ModCatalogItem] = []
     @State private var showCartSheet: Bool = false
@@ -462,6 +519,74 @@ struct ModStoreView: View {
         mods.filter { selectedIDs.contains($0.id) }
     }
 
+    private var currentCartStorageKey: String {
+        let acct = license.username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = license.deviceIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ModStoreCartStorage.storageKey(
+            account: acct.isEmpty ? fallback : acct,
+            section: config.featureKey
+        )
+    }
+
+    private func restorePersistedCartIfNeeded() {
+        let key = currentCartStorageKey
+        guard loadedCartStorageKey != key else { return }
+        let saved = ModStoreCartStorage.load(forKey: key)
+        cartIDs = saved.cartIDs
+        customCartItems = saved.customCartItems
+        loadedCartStorageKey = key
+    }
+
+    private func persistCurrentCart() {
+        let key = currentCartStorageKey
+        guard loadedCartStorageKey == key else { return }
+        ModStoreCartStorage.save(cartIDs: cartIDs, customCartItems: customCartItems, forKey: key)
+    }
+
+    private func reconcileCustomCartWithCatalog() {
+        guard !customCartItems.isEmpty else { return }
+        let skinMap = Dictionary(uniqueKeysWithValues: customSkins.map { ($0.skinID, $0) })
+        if !skinMap.isEmpty {
+            var refreshed: [CustomSkinCartItem] = []
+            for item in customCartItems {
+                guard let latestSkin = skinMap[item.skin.skinID] else { continue }
+                let updatedPrice: Int
+                if item.overrideMode == "all" {
+                    updatedPrice = latestSkin.modAllPriceVnd
+                } else {
+                    let cnt = max(1, item.targetSkinIDs.count)
+                    updatedPrice = latestSkin.customPickBasePriceVnd + max(0, cnt - 1) * latestSkin.customPickStepPriceVnd
+                }
+                refreshed.append(
+                    CustomSkinCartItem(
+                        skin: latestSkin,
+                        overrideMode: item.overrideMode,
+                        targetSkinIDs: item.targetSkinIDs,
+                        targetSummary: item.targetSummary,
+                        priceVnd: updatedPrice
+                    )
+                )
+            }
+            if refreshed != customCartItems {
+                customCartItems = refreshed
+            }
+        }
+        if !customPurchases.isEmpty {
+            let ownedExactIDs: Set<String> = Set(
+                customPurchases.filter(\.isPurchasedActive).map { p in
+                    let sorted = (p.overrideMode == "pick" ? p.targetSkinIDs.sorted() : [])
+                        .map(String.init)
+                        .joined(separator: ",")
+                    return "\(p.heroID)_\(p.sourceSkinID)_\(p.overrideMode)_\(sorted)"
+                }
+            )
+            let filtered = customCartItems.filter { !ownedExactIDs.contains($0.id) }
+            if filtered != customCartItems {
+                customCartItems = filtered
+            }
+        }
+    }
+
     private var cartMods: [ModCatalogItem] {
         let map = Dictionary(uniqueKeysWithValues: mods.map { ($0.id, $0) })
         return cartIDs.compactMap { map[$0] }.filter { !$0.isPurchasedActive && $0.resolvedPriceVnd > 0 }
@@ -495,6 +620,7 @@ struct ModStoreView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: showBottomDock)
         .onAppear {
+            restorePersistedCartIfNeeded()
             if isAOVCatalog {
                 selectedIDs.removeAll()
                 categoryFilter = .all
@@ -509,6 +635,9 @@ struct ModStoreView: View {
                 }
             }
         }
+        .onChange(of: cartIDs) { _ in persistCurrentCart() }
+        .onChange(of: customCartItems) { _ in persistCurrentCart() }
+        .onChange(of: license.username) { _ in restorePersistedCartIfNeeded() }
         .onReceive(NotificationCenter.default.publisher(for: ModStoreCache.didChangeNotification)) { _ in
             refreshCachedState()
         }
@@ -1876,10 +2005,12 @@ struct ModStoreView: View {
             if !customCat.customSkins.isEmpty {
                 errorMessage = nil
             }
+            reconcileCustomCartWithCatalog()
         }
 
         if isAOVCatalog, let customPurchasedResult, case .success(let customOwned) = customPurchasedResult {
             customPurchases = customOwned
+            reconcileCustomCartWithCatalog()
         }
 
         if let purchasedResult, case .success(let owned) = purchasedResult {
