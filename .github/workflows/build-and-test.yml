@@ -48,7 +48,7 @@ jobs:
       - name: Run Unit Tests
         run: |
           set -o pipefail
-          SIM_ID=$(xcodebuild -project Totorox.xcodeproj -scheme Totorox -showdestinations 2>/dev/null | grep "platform:iOS Simulator" | grep -i "iPhone" | head -n 1 | sed -n 's/.*id:\([^,}]*\).*/\1/p' || true)
+          SIM_ID=$(xcodebuild -project Totorox.xcodeproj -scheme Totorox -showdestinations 2>/dev/null | grep "platform:iOS Simulator" | grep -v "placeholder" | grep "name:iPhone" | head -n 1 | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}' || true)
           if [ -z "$SIM_ID" ]; then
             SIM_ID=$(xcrun simctl list devices available | grep -i "iPhone" | head -n 1 | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}' || true)
           fi
