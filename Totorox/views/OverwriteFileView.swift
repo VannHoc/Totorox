@@ -204,11 +204,7 @@ struct OverwriteFileView: View {
                         // MARK: - Khối 3: Gói tệp bản vá
                         patchPackageCard
 
-                        // MARK: - Tùy chọn tăng tốc Smart Diff & Cảnh báo chồng phiên mod
-                        if selectedPatchURL?.pathExtension.lowercased() != "toto" {
-                            smartDiffOptionsCard
-                        }
-
+                        // MARK: - Cảnh báo chồng phiên mod (Smart Diff luôn bật ngầm)
                         if let app = selectedApp {
                             let activeCount = backupManager.activeSessions(forBundleID: app.bundleID).count
                             if activeCount > 0 {
@@ -1112,33 +1108,6 @@ struct OverwriteFileView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
     
-    // MARK: - Tùy chọn Smart Diff (Bỏ qua tệp giống hệt)
-    private var smartDiffOptionsCard: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "bolt.horizontal.circle.fill")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(TotoroxTheme.mintAccent)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(language.text("overwrite.options.smart_diff"))
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                Text(language.text("overwrite.options.smart_diff_hint"))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 8)
-
-            Toggle("", isOn: $enableSmartDiff)
-                .labelsHidden()
-                .tint(TotoroxTheme.mintAccent)
-                .disabled(isExecuting)
-        }
-        .modifier(TotoroxCardModifier(cornerRadius: 14, padding: 12))
-    }
-
     // MARK: - Nút Thực thi Đè File
     private var executeButton: some View {
         Button {
