@@ -642,6 +642,12 @@ struct ModStoreView: View {
         .onReceive(NotificationCenter.default.publisher(for: ModStoreCache.didChangeNotification)) { _ in
             refreshCachedState()
         }
+        .onReceive(NotificationCenter.default.publisher(for: LiveSyncManager.didSyncNotification)) { _ in
+            guard !isDownloading, !isPurchasing, !isLoading else { return }
+            Task {
+                await fetchCatalogAsync(silent: true)
+            }
+        }
         .onChange(of: showCartSheet) { _ in syncModalEffectsPause() }
         .onChange(of: selectedDetailMod != nil) { _ in syncModalEffectsPause() }
         .onChange(of: activeCustomOverrideSkin != nil) { _ in syncModalEffectsPause() }

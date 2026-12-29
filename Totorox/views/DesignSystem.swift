@@ -3684,8 +3684,18 @@ struct InAppNotificationsSheet: View {
     @ViewBuilder
     private func forumNotificationRow(_ item: APIService.InAppNotificationItem) -> some View {
         let isDark = colorScheme == .dark
-        let accent: Color = (item.kind == "forum_like") ? .pink : TotoroxTheme.mintAccent
-        let iconName: String = (item.kind == "forum_like") ? "heart.fill" : "bubble.left.and.bubble.right.fill"
+        let accent: Color = {
+            if item.isAccountAlert {
+                return item.kind == "skin_revoked" ? .orange : Color(red: 0.12, green: 0.72, blue: 0.45)
+            }
+            return (item.kind == "forum_like") ? .pink : TotoroxTheme.mintAccent
+        }()
+        let iconName: String = {
+            if item.isAccountAlert {
+                return item.kind == "skin_revoked" ? "arrow.uturn.backward.circle.fill" : "banknote.fill"
+            }
+            return (item.kind == "forum_like") ? "heart.fill" : "bubble.left.and.bubble.right.fill"
+        }()
 
         Button {
             TotoroxHaptics.lightTap()
@@ -3806,5 +3816,172 @@ private struct AdminPopupHostOverlayModifier: ViewModifier {
 extension View {
     func adminControlledPopupOverlay(suppressed: Bool) -> some View {
         modifier(AdminPopupHostOverlayModifier(suppressed: suppressed))
+    }
+
+    func accountAlertPopupOverlay(suppressed: Bool) -> some View {
+        modifier(AccountAlertPopupOverlayModifier(suppressed: suppressed))
+    }
+}
+
+private struct AccountAlertPopupCard: View {
+    let alert: APIService.InAppNotificationItem
+    let onAcknowledge: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isRevokeOnly: Bool {
+        alert.kind == "skin_revoked"
+    }
+
+    private var accentColor: Color {
+        if isRevokeOnly {
+            return Color(red: 0.96, green: 0.56, blue: 0.12)
+        }
+        return Color(red: 0.10, green: 0.74, blue: 0.48)
+    }
+
+    private var iconName: String {
+        if isRevokeOnly {
+            return "arrow.uturn.backward.circle.fill"
+        }
+        if alert.kind == "skin_revoke_refund" {
+            return "checkmark.seal.fill"
+        }
+        return "banknote.fill"
+    }
+
+    private var formattedAmount: String? {
+        guard let amt = alert.amountVnd, amt > 0 else { return nil }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.groupingSeparator = "."
+        let numStr = formatter.string(from: NSNumber(value: amt)) ?? "\(amt)"
+        return "+\(numStr)đ"
+    }
+
+    private var walletBadgeText: String? {
+        guard let ct = alert.creditType, !ct.isEmpty else { return nil }
+        return ct == "bonus" ? "Tiền khuyến mãi" : "Ví nạp thật"
+    }
+
+    var body: some View {
+        let isDark = colorScheme == .dark
+        VStack(spacing: 18) {
+            ZStack {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [accentColor.opacity(isDark ? 0.34 : 0.22), accentColor.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 72, height: 72)
+                Image(systemName: iconName)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(accentColor)
+            }
+            .padding(.top, 4)
+
+            VStack(spacing: 8) {
+                Text(alert.title.isEmpty ? "Thông báo tài khoản" : alert.title)
+                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                    .foregroundStyle(TotoroxTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+
+                if let amountText = formattedAmount {
+                    HStack(spacing: 8) {
+                        Text(amountText)
+                            .font(.system(size: 26, weight: .black, design: .monospaced))
+                            .foregroundStyle(accentColor)
+                        if let walletLabel = walletBadgeText {
+                            Text(walletLabel)
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(accentColor)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(accentColor.opacity(isDark ? 0.20 : 0.12))
+                                .clipShape(Capsule())
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(accentColor.opacity(isDark ? 0.14 : 0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(accentColor.opacity(0.35), lineWidth: 1)
+                    )
+                }
+            }
+
+            if !alert.body.isEmpty {
+                ScrollView(.vertical, showsIndicators: true) {
+                    Text(alert.body)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxHeight: 170)
+                .padding(13)
+                .background(TotoroxTheme.pageBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 11, weight: .bold))
+                Text("Số dư ví & danh sách Đã mua đã tự động cập nhật")
+                    .font(.system(size: 11.5, weight: .semibold))
+            }
+            .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.85))
+
+            Button {
+                TotoroxHaptics.success()
+                onAcknowledge()
+            } label: {
+                Text("Đã hiểu")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(accentColor)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            }
+            .buttonStyle(TotoroxPressScaleStyle(scale: 0.98))
+        }
+        .padding(22)
+        .background(TotoroxTheme.cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(accentColor.opacity(isDark ? 0.45 : 0.30), lineWidth: 1.4)
+        )
+        .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.18), radius: 26, y: 12)
+    }
+}
+
+private struct AccountAlertPopupOverlayModifier: ViewModifier {
+    let suppressed: Bool
+    @ObservedObject private var notifManager = InAppNotificationManager.shared
+
+    func body(content: Content) -> some View {
+        content
+            .totoroxCenteredOverlay(
+                isPresented: !suppressed && notifManager.activeAccountAlert != nil,
+                maxWidth: 380,
+                dismissOnBackdropTap: false,
+                onDismiss: {
+                    notifManager.dismissActiveAccountAlert()
+                }
+            ) {
+                if let alert = notifManager.activeAccountAlert {
+                    AccountAlertPopupCard(
+                        alert: alert,
+                        onAcknowledge: { notifManager.dismissActiveAccountAlert() }
+                    )
+                }
+            }
     }
 }

@@ -4738,6 +4738,8 @@ extension APIService {
         let kind: String
         let title: String
         let body: String
+        let amountVnd: Int?
+        let creditType: String?
         let actorUsername: String?
         let postId: Int?
         let postTitle: String?
@@ -4746,9 +4748,15 @@ extension APIService {
         let createdAt: Int
         let createdAtVn: String
 
+        var isAccountAlert: Bool {
+            source == "account"
+        }
+
         private enum CodingKeys: String, CodingKey {
             case source, kind, title, body
             case itemId = "id"
+            case amountVnd = "amount_vnd"
+            case creditType = "credit_type"
             case actorUsername = "actor_username"
             case postId = "post_id"
             case postTitle = "post_title"

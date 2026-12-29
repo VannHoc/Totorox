@@ -97,7 +97,8 @@ struct TotoroxApp: App {
                     await AppPopupManager.shared.refreshAndTrigger(
                         placement: (showLaunchSplash || showOnboarding) ? "" : "app_open"
                     )
-                    await InAppNotificationManager.shared.refreshIfAuthenticated()
+                    await LiveSyncManager.shared.syncNow(force: true)
+                    LiveSyncManager.shared.startForegroundLoop()
                 }
             }
             .fullScreenCover(isPresented: $bootstrapManager.mustUpdate) {
@@ -107,6 +108,7 @@ struct TotoroxApp: App {
                 )
             }
             .adminControlledPopupOverlay(suppressed: showLaunchSplash || showOnboarding || bootstrapManager.mustUpdate)
+            .accountAlertPopupOverlay(suppressed: showLaunchSplash || showOnboarding || bootstrapManager.mustUpdate)
             // --------------------------------
             .onAppear {
                 themeManager.applyToAllWindows()
@@ -129,16 +131,16 @@ struct TotoroxApp: App {
             .onChange(of: scenePhase) { phase in
                 if phase == .active {
                     themeManager.applyToAllWindows()
+                    LiveSyncManager.shared.startForegroundLoop()
+                } else {
+                    LiveSyncManager.shared.stopForegroundLoop()
                 }
                 guard phase == .active, !showOnboarding else { return }
                 appState.detectSupport()
                 Task {
-                    await LicenseManager.shared.refresh()
-                    if !bootstrapManager.mustUpdate {
-                        if !showLaunchSplash {
-                            await AppPopupManager.shared.refreshAndTrigger(placement: "app_open")
-                        }
-                        await InAppNotificationManager.shared.refreshIfAuthenticated()
+                    await LiveSyncManager.shared.syncNow(force: false)
+                    if !bootstrapManager.mustUpdate, !showLaunchSplash {
+                        await AppPopupManager.shared.refreshAndTrigger(placement: "app_open")
                     }
                 }
             }

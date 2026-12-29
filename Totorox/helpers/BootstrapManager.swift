@@ -203,7 +203,7 @@ final class AppPopupManager: ObservableObject {
     }
 }
 
-// MARK: - Phần 2: Thông báo trong app (chỉ kiểm tra khi mở app / quay lại app, chỉ nằm trong chuông)
+// MARK: - Phần 2: Thông báo trong app + Popup lớn hoàn tiền / thu hồi skin
 
 @MainActor
 final class InAppNotificationManager: ObservableObject {
@@ -212,8 +212,11 @@ final class InAppNotificationManager: ObservableObject {
     @Published private(set) var notifications: [APIService.InAppNotificationItem] = []
     @Published private(set) var unreadCount: Int = 0
     @Published private(set) var isLoading: Bool = false
+    /// Popup lớn ưu tiên cao cho các thông báo quan trọng của tài khoản (hoàn tiền, thu hồi skin).
+    @Published var activeAccountAlert: APIService.InAppNotificationItem? = nil
 
     private var inFlightTask: Task<Void, Never>? = nil
+    private var dismissedAlertIds: Set<Int> = []
 
     private init() {}
 
@@ -223,9 +226,10 @@ final class InAppNotificationManager: ObservableObject {
         notifications = []
         unreadCount = 0
         isLoading = false
+        activeAccountAlert = nil
+        dismissedAlertIds.removeAll()
     }
 
-    /// Chỉ gọi khi mở app / quay lại app (`scenePhase == .active`) hoặc khi người dùng bấm mở/tải lại chuông.
     func refreshIfAuthenticated() async {
         let token = LicenseManager.shared.authToken
         let hwid = LicenseManager.shared.deviceIdentifier
@@ -242,13 +246,41 @@ final class InAppNotificationManager: ObservableObject {
             self.isLoading = true
             defer { self.isLoading = false }
             if case .success(let resp) = await APIService.shared.fetchNotifications(limit: 40, token: token, hwid: hwid) {
+                let prevAlertId = self.activeAccountAlert?.itemId
                 self.notifications = resp.notifications
                 self.unreadCount = max(0, resp.unreadCount)
+                self.enqueueNextUnreadAccountAlert(previousAlertId: prevAlertId)
             }
         }
         inFlightTask = task
         await task.value
         inFlightTask = nil
+    }
+
+    private func enqueueNextUnreadAccountAlert(previousAlertId: Int? = nil) {
+        guard activeAccountAlert == nil else { return }
+        if let next = notifications.first(where: {
+            $0.isAccountAlert && !$0.isRead && !dismissedAlertIds.contains($0.itemId)
+        }) {
+            activeAccountAlert = next
+            if next.itemId != previousAlertId {
+                // Tự động làm mới ví tiền & danh sách skin đã mua ngay khi có thông báo hoàn tiền/thu hồi
+                Task {
+                    await LicenseManager.shared.refresh()
+                    LiveSyncManager.shared.broadcastDataChanged()
+                }
+            }
+        }
+    }
+
+    func dismissActiveAccountAlert() {
+        guard let current = activeAccountAlert else { return }
+        dismissedAlertIds.insert(current.itemId)
+        activeAccountAlert = nil
+        Task {
+            await markRead(current)
+            enqueueNextUnreadAccountAlert()
+        }
     }
 
     func markRead(_ item: APIService.InAppNotificationItem) async {
@@ -275,6 +307,7 @@ final class InAppNotificationManager: ObservableObject {
             notifications[idx].isRead = true
         }
         unreadCount = 0
+        activeAccountAlert = nil
         let token = LicenseManager.shared.authToken
         let hwid = LicenseManager.shared.deviceIdentifier
         guard !token.isEmpty else { return }
@@ -286,5 +319,66 @@ final class InAppNotificationManager: ObservableObject {
         ) {
             unreadCount = max(0, resp.unreadCount)
         }
+    }
+}
+
+// MARK: - Phần 3: Tự động đồng bộ định kỳ khi đang mở app (Live Sync)
+
+/// Tự động làm mới tài khoản, ví tiền, bảng giá tính năng (gộp/update/skin), thông báo hoàn tiền
+/// và bắn tín hiệu cập nhật Kho Mod / Đã mua mỗi 45 giây khi app đang hoạt động.
+@MainActor
+final class LiveSyncManager: ObservableObject {
+    static let shared = LiveSyncManager()
+    static let didSyncNotification = Notification.Name("totorox.liveSync.dataDidRefresh")
+
+    /// Chu kỳ tự động làm mới khi app đang mở trên màn hình (45 giây — mượt, tiết kiệm pin & dưới ngưỡng rate limit).
+    static let foregroundIntervalSeconds: TimeInterval = 45
+    /// Chống spam khi người dùng chuyển qua lại app liên tục (tối thiểu 10 giây giữa 2 lần sync).
+    static let minDebounceSeconds: TimeInterval = 10
+
+    @Published private(set) var lastSyncedAt: Date? = nil
+    private var loopTask: Task<Void, Never>? = nil
+    private var isSyncing: Bool = false
+
+    private init() {}
+
+    func startForegroundLoop() {
+        guard loopTask == nil else { return }
+        loopTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(Self.foregroundIntervalSeconds * 1_000_000_000))
+                guard !Task.isCancelled else { break }
+                await self?.syncNow(force: false)
+            }
+        }
+    }
+
+    func stopForegroundLoop() {
+        loopTask?.cancel()
+        loopTask = nil
+    }
+
+    func syncNow(force: Bool = false) async {
+        guard LicenseManager.shared.hasStoredSession else { return }
+        if !force, let last = lastSyncedAt, Date().timeIntervalSince(last) < Self.minDebounceSeconds {
+            return
+        }
+        guard !isSyncing else { return }
+        isSyncing = true
+        defer {
+            isSyncing = false
+            lastSyncedAt = Date()
+        }
+
+        async let licenseRefresh: Void = LicenseManager.shared.refresh()
+        async let featuresRefresh: Void = LicenseManager.shared.refreshFeatures()
+        async let notifRefresh: Void = InAppNotificationManager.shared.refreshIfAuthenticated()
+        _ = await (licenseRefresh, featuresRefresh, notifRefresh)
+
+        broadcastDataChanged()
+    }
+
+    func broadcastDataChanged() {
+        NotificationCenter.default.post(name: Self.didSyncNotification, object: nil)
     }
 }
