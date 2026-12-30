@@ -3990,8 +3990,8 @@ private struct AccountAlertPopupCard: View {
 
     private static func stripTechnicalClutter(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Strip leading "Skin tự chọn #466:" or "Mod #45:" or "Mục:"
-        if let regex = try? NSRegularExpression(pattern: #"^(?:Skin tự chọn|Mod)\s*#\d+\s*:\s*"#, options: [.caseInsensitive]) {
+        // Strip leading "Skin tự chọn #466:" or "Mod #45:" or "Mua 1 gói mod:"
+        if let regex = try? NSRegularExpression(pattern: #"^(?:(?:Skin tự chọn|Mod)\s*#\d+\s*:\s*|Mua\s+\d+\s+gói\s+mod\s*:\s*)"#, options: [.caseInsensitive]) {
             text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
         }
         // Strip parenthesized archive filenames like "(Tulen_Satoru_Gojo_Pick1_1.64.1.toto)"
@@ -4125,49 +4125,16 @@ private struct AccountAlertPopupCard: View {
                     }
                     .padding(.horizontal, 2)
 
-                    ScrollView(.vertical, showsIndicators: rows.count > 3) {
-                        VStack(spacing: 0) {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
-                                HStack(spacing: 10) {
-                                    skinRowAvatar(row, isDark: isDark)
-
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(row.titleText)
-                                            .font(.system(size: 13.5, weight: .bold))
-                                            .foregroundStyle(TotoroxTheme.textPrimary)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-
-                                        if let sub = row.targetSummary, !sub.isEmpty {
-                                            Text(sub)
-                                                .font(.system(size: 11.5, weight: .medium))
-                                                .foregroundStyle(TotoroxTheme.textSecondary)
-                                                .lineLimit(1)
-                                                .truncationMode(.tail)
-                                        }
-                                    }
-
-                                    Spacer(minLength: 6)
-
-                                    if let p = row.priceVnd, p > 0 {
-                                        Text(Self.formatDotVND(p))
-                                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                                            .monospacedDigit()
-                                            .foregroundStyle(TotoroxTheme.textSecondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .padding(.vertical, 9)
-                                .padding(.horizontal, 11)
-
-                                if idx < rows.count - 1 {
-                                    Divider()
-                                        .padding(.leading, 61)
-                                }
+                    Group {
+                        if rows.count <= 3 {
+                            skinRowsListView(rows, isDark: isDark)
+                        } else {
+                            ScrollView(.vertical, showsIndicators: true) {
+                                skinRowsListView(rows, isDark: isDark)
                             }
+                            .frame(maxHeight: 230)
                         }
                     }
-                    .frame(maxHeight: rows.count <= 3 ? CGFloat(rows.count * 58) : 196)
                     .background(TotoroxTheme.pageBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
@@ -4230,6 +4197,50 @@ private struct AccountAlertPopupCard: View {
                 .strokeBorder(accentColor.opacity(isDark ? 0.40 : 0.24), lineWidth: 1.2)
         )
         .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.16), radius: 24, y: 10)
+    }
+
+    @ViewBuilder
+    private func skinRowsListView(_ rows: [DisplaySkinRow], isDark: Bool) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
+                HStack(alignment: .top, spacing: 10) {
+                    skinRowAvatar(row, isDark: isDark)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(row.titleText)
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if let sub = row.targetSummary, !sub.isEmpty {
+                            Text(sub)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let p = row.priceVnd, p > 0 {
+                        Text(Self.formatDotVND(p))
+                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .lineLimit(1)
+                            .padding(.top, 1)
+                    }
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 11)
+
+                if idx < rows.count - 1 {
+                    Divider()
+                        .padding(.leading, 61)
+                }
+            }
+        }
     }
 
     @ViewBuilder
