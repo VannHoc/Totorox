@@ -5347,6 +5347,9 @@ extension APIService {
         let label: String
         let bundleCount: Int
         let hasRecipe: Bool?
+        let needsStockBundles: Bool?
+        let searchPrefixes: [String]?
+        let searchSubdirs: [String]?
 
         var id: String { skinId }
 
@@ -5358,6 +5361,9 @@ extension APIService {
             case label
             case bundleCount = "bundle_count"
             case hasRecipe = "has_recipe"
+            case needsStockBundles = "needs_stock_bundles"
+            case searchPrefixes = "search_prefixes"
+            case searchSubdirs = "search_subdirs"
         }
     }
 
@@ -5495,6 +5501,47 @@ extension APIService {
                 return .success(decoded)
             }
             let detail = Self.parseErrorDetail(from: data) ?? "Không thể mở file để phân tích skin."
+            return .failure(.serverRejected(status: http.statusCode, message: detail))
+        } catch let err as APIServiceError {
+            return .failure(err)
+        } catch {
+            return .failure(.transport(error.localizedDescription))
+        }
+    }
+
+    func skinColorAttachBundles(
+        sessionId: String,
+        zipURL: URL,
+        token: String,
+        hwid: String
+    ) async -> Result<SkinColorOpenResponse, APIServiceError> {
+        let url = baseURL.appendingPathComponent("api/v1/skin-color/attach-bundles")
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let multipart = try buildMultipartBody(
+                fields: ["session_id": sessionId],
+                fileURLs: [zipURL],
+                fileFieldName: "file"
+            )
+            defer { try? FileManager.default.removeItem(at: multipart.fileURL) }
+
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.timeoutInterval = APIService.mergeTimeout
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("multipart/form-data; boundary=\(multipart.boundary)", forHTTPHeaderField: "Content-Type")
+            applyAuthHeaders(to: &request, token: token, hwid: cleanHWID)
+            signRequest(&request)
+
+            let (data, response) = try await session.upload(for: request, fromFile: multipart.fileURL)
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(.invalidResponse)
+            }
+            if (200...299).contains(http.statusCode) {
+                let decoded = try decoder.decode(SkinColorOpenResponse.self, from: data)
+                return .success(decoded)
+            }
+            let detail = Self.parseErrorDetail(from: data) ?? "Không thể nạp thêm dữ liệu 3D từ game."
             return .failure(.serverRejected(status: http.statusCode, message: detail))
         } catch let err as APIServiceError {
             return .failure(err)

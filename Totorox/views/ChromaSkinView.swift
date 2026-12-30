@@ -99,6 +99,7 @@ struct ChromaSkinView: View {
 
     // Async state
     @State private var isOpening: Bool = false
+    @State private var openingMessage: String = ""
     @State private var isInspecting: Bool = false
     @State private var isExporting: Bool = false
     @State private var statusBanner: String? = nil
@@ -277,7 +278,11 @@ struct ChromaSkinView: View {
                 HStack(spacing: 10) {
                     ProgressView()
                         .tint(TotoroxTheme.mintAccent)
-                    Text(isVi ? "Đang tải & phân tích skin trong gói..." : "Uploading & scanning skins...")
+                    Text(
+                        openingMessage.isEmpty
+                            ? (isVi ? "Đang tải & phân tích skin trong gói..." : "Uploading & scanning skins...")
+                            : openingMessage
+                    )
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                 }
@@ -583,10 +588,15 @@ struct ChromaSkinView: View {
                         }
                     }
                 } else {
+                    let curBundleCount = skins.first(where: { $0.skinId == selectedSkinId })?.bundleCount ?? 0
                     Text(
-                        isVi
-                            ? "Skin này chỉ chứa hiệu ứng/chất liệu (không có ảnh xem trước), vẫn đổi màu đầy đủ khi xuất."
-                            : "This skin contains effects/materials only and will still be recolored on export."
+                        curBundleCount == 0
+                            ? (isVi
+                                ? "Chưa tìm thấy tệp 3D/ảnh của skin này trên máy. Hãy mở Liên Quân tải đủ gói tài nguyên của skin rồi chọn lại file."
+                                : "Skin 3D/texture bundles were not found on this device. Download skin resources in-game first, then re-open.")
+                            : (isVi
+                                ? "Skin này chỉ chứa hiệu ứng/chất liệu (không có ảnh xem trước), vẫn đổi màu đầy đủ khi xuất."
+                                : "This skin contains effects/materials only and will still be recolored on export.")
                     )
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(TotoroxTheme.textSecondary)
@@ -1132,6 +1142,7 @@ struct ChromaSkinView: View {
         }
 
         isOpening = true
+        openingMessage = isVi ? "Đang tải & phân tích skin trong gói..." : "Uploading & scanning skins..."
         exportResult = nil
         statusBanner = nil
         inspectDataBySkin = [:]
@@ -1143,11 +1154,51 @@ struct ChromaSkinView: View {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-            let res = await APIService.shared.skinColorOpen(fileURL: url, token: token, hwid: hwid)
-            await MainActor.run {
-                isOpening = false
-                switch res {
-                case .success(let info):
+            let openRes = await APIService.shared.skinColorOpen(fileURL: url, token: token, hwid: hwid)
+            switch openRes {
+            case .failure(let err):
+                await MainActor.run {
+                    isOpening = false
+                    openingMessage = ""
+                    errorEndpoint = "/api/v1/skin-color/open"
+                    alertMessage = err.localizedDescription
+                }
+            case .success(var info):
+                // Nếu gói là mod nhẹ (không chứa sẵn .assetbundle 3D/texture), tự động lấy đúng các
+                // bundle gốc của skin đó từ Documents/Extra & Documents/Resources của game trên iPhone.
+                let skinsNeedingAssets = info.skins.filter {
+                    ($0.needsStockBundles == true) || ($0.bundleCount == 0)
+                }
+                if !skinsNeedingAssets.isEmpty {
+                    await MainActor.run {
+                        openingMessage = isVi
+                            ? "Đang lấy dữ liệu 3D & ảnh gốc của skin từ game trên máy..."
+                            : "Fetching original skin textures from installed game..."
+                    }
+                    if let collected = await LocalGameBundleFetcher.collectBundlesZip(for: skinsNeedingAssets) {
+                        defer { try? FileManager.default.removeItem(at: collected.zipURL) }
+                        if collected.count > 0 {
+                            await MainActor.run {
+                                openingMessage = isVi
+                                    ? "Đang gửi \(collected.count) tệp ảnh/hiệu ứng gốc để đổi màu..."
+                                    : "Uploading \(collected.count) skin asset bundle(s)..."
+                            }
+                            let attachRes = await APIService.shared.skinColorAttachBundles(
+                                sessionId: info.sessionId,
+                                zipURL: collected.zipURL,
+                                token: token,
+                                hwid: hwid
+                            )
+                            if case .success(let refreshed) = attachRes {
+                                info = refreshed
+                            }
+                        }
+                    }
+                }
+
+                await MainActor.run {
+                    isOpening = false
+                    openingMessage = ""
                     sessionId = info.sessionId
                     sourceFilename = info.filename
                     skins = info.skins
@@ -1157,9 +1208,6 @@ struct ChromaSkinView: View {
                         draftsBySkin[first.skinId] = SkinChromaDraft(enabled: info.skins.count == 1)
                         selectSkin(first.skinId)
                     }
-                case .failure(let err):
-                    errorEndpoint = "/api/v1/skin-color/open"
-                    alertMessage = err.localizedDescription
                 }
             }
         }
@@ -1285,6 +1333,116 @@ struct ChromaSkinView: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Local Game Container Bundle Fetcher (Auto-Supplement Light .toto Mods)
+
+private enum LocalGameBundleFetcher {
+    struct CollectedResult: Sendable {
+        let zipURL: URL
+        let count: Int
+    }
+
+    private static let maxUploadBytes: Int64 = 85 * 1024 * 1024
+
+    static func collectBundlesZip(for skins: [APIService.SkinColorSkinSummary]) async -> CollectedResult? {
+        let targets: [(prefixes: [String], subdirs: [String])] = skins.compactMap { sk in
+            let pfs = (sk.searchPrefixes ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
+            let sds = (sk.searchSubdirs ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
+            guard !pfs.isEmpty, !sds.isEmpty else { return nil }
+            return (pfs, sds)
+        }
+        guard !targets.isEmpty else { return nil }
+
+        return await Task.detached(priority: .userInitiated) {
+            let fm = FileManager.default
+            var docsPath: String?
+            for bid in CatalogGameID.aov.bundleCandidates {
+                if let path = ContainerStore.resolveAppContainerPath(bundleID: bid)
+                    ?? ContainerStore.launchServicesExistingContainerPath(for: bid) {
+                    _ = ContainerStore.grantContainerAccess(path, requireWrite: false)
+                    let docs = (path as NSString).appendingPathComponent("Documents")
+                    var isDir: ObjCBool = false
+                    if fm.fileExists(atPath: docs, isDirectory: &isDir), isDir.boolValue {
+                        docsPath = docs
+                        break
+                    }
+                }
+            }
+            guard let docs = docsPath else { return nil }
+
+            // Quét Documents/Extra/<ver> trước (nơi chứa skin 3D & _raw_h/_raw_mat), sau đó Documents/Resources/<ver>
+            var versionRoots: [URL] = []
+            for parentName in ["Extra", "Resources"] {
+                let parentURL = URL(fileURLWithPath: docs, isDirectory: true)
+                    .appendingPathComponent(parentName, isDirectory: true)
+                if let subDirs = try? fm.contentsOfDirectory(
+                    at: parentURL,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                ) {
+                    for sub in subDirs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                        let abDir = sub.appendingPathComponent("assetbundle", isDirectory: true)
+                        var isD: ObjCBool = false
+                        if fm.fileExists(atPath: abDir.path, isDirectory: &isD), isD.boolValue {
+                            versionRoots.append(sub)
+                        }
+                    }
+                }
+            }
+            guard !versionRoots.isEmpty else { return nil }
+
+            var seenRel = Set<String>()
+            var matchedFiles: [(rel: String, url: URL, size: Int64)] = []
+            var totalBytes: Int64 = 0
+
+            for root in versionRoots {
+                for target in targets {
+                    for sub in target.subdirs {
+                        let dirURL = root.appendingPathComponent(sub, isDirectory: true)
+                        guard let entries = try? fm.contentsOfDirectory(
+                            at: dirURL,
+                            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+                            options: [.skipsHiddenFiles]
+                        ) else {
+                            continue
+                        }
+                        for fileURL in entries {
+                            let fname = fileURL.lastPathComponent
+                            let lowName = fname.lowercased()
+                            guard lowName.hasSuffix(".assetbundle") else { continue }
+                            guard target.prefixes.contains(where: { lowName.hasPrefix($0) }) else { continue }
+                            let rel = "\(sub)/\(fname)"
+                            let relKey = rel.lowercased()
+                            if seenRel.contains(relKey) { continue }
+                            let sz = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) } ?? 0
+                            guard sz > 0 else { continue }
+                            if totalBytes + sz > maxUploadBytes { continue }
+                            seenRel.insert(relKey)
+                            matchedFiles.append((rel, fileURL, sz))
+                            totalBytes += sz
+                        }
+                    }
+                }
+            }
+
+            guard !matchedFiles.isEmpty else { return nil }
+
+            let tempZip = fm.temporaryDirectory
+                .appendingPathComponent("totorox_chroma_stock_\(UUID().uuidString.prefix(8)).zip")
+            do {
+                let writer = try PatchZipConverter.ZipArchiveWriter(destinationURL: tempZip)
+                for item in matchedFiles {
+                    try writer.addFile(path: item.rel, from: item.url)
+                }
+                try writer.finish()
+                return CollectedResult(zipURL: tempZip, count: matchedFiles.count)
+            } catch {
+                try? fm.removeItem(at: tempZip)
+                return nil
+            }
+        }.value
     }
 }
 
