@@ -1,0 +1,44 @@
+workflows:
+  build-unsigned-ipa:
+    name: Build Unsigned IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Generate Xcode project (XcodeGen)
+        script: |
+          # *.xcodeproj bị .gitignore, được sinh ra từ project.yml
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -list -project Totorox.xcodeproj
+
+      - name: Build Unsigned .app
+        script: |
+          xcodebuild \
+            -project Totorox.xcodeproj \
+            -scheme Totorox \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Package .ipa
+        script: |
+          rm -rf Payload Totorox-4.1.ipa
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -r -9 Totorox-4.1.ipa Payload
+          ls -lh Totorox-4.1.ipa
+    artifacts:
+      - Totorox-4.1.ipa
