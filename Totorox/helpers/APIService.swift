@@ -4731,6 +4731,31 @@ extension APIService {
         }
     }
 
+    struct AccountAlertSkinItem: Decodable, Equatable, Sendable, Identifiable {
+        var id: String { "\(hero)|\(skin)|\(priceVnd ?? 0)" }
+        let hero: String
+        let skin: String
+        let priceVnd: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case hero, skin
+            case priceVnd = "price_vnd"
+        }
+    }
+
+    struct AccountAlertDetails: Decodable, Equatable, Sendable {
+        let revokedCount: Int?
+        let balanceAfter: Int?
+        let reason: String?
+        let items: [AccountAlertSkinItem]?
+
+        private enum CodingKeys: String, CodingKey {
+            case reason, items
+            case revokedCount = "revoked_count"
+            case balanceAfter = "balance_after"
+        }
+    }
+
     struct InAppNotificationItem: Decodable, Identifiable, Equatable, Sendable {
         var id: String { "\(source)-\(itemId)" }
         let itemId: Int
@@ -4740,6 +4765,7 @@ extension APIService {
         let body: String
         let amountVnd: Int?
         let creditType: String?
+        let details: AccountAlertDetails?
         let actorUsername: String?
         let postId: Int?
         let postTitle: String?
@@ -4753,7 +4779,7 @@ extension APIService {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case source, kind, title, body
+            case source, kind, title, body, details
             case itemId = "id"
             case amountVnd = "amount_vnd"
             case creditType = "credit_type"

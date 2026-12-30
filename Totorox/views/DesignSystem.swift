@@ -3828,15 +3828,22 @@ private struct AccountAlertPopupCard: View {
     let onAcknowledge: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
+    private struct DisplaySkinRow: Identifiable {
+        let id: Int
+        let hero: String
+        let skin: String
+        let priceVnd: Int?
+    }
+
     private var isRevokeOnly: Bool {
         alert.kind == "skin_revoked"
     }
 
     private var accentColor: Color {
         if isRevokeOnly {
-            return Color(red: 0.96, green: 0.56, blue: 0.12)
+            return Color(red: 0.94, green: 0.54, blue: 0.12)
         }
-        return Color(red: 0.10, green: 0.74, blue: 0.48)
+        return Color(red: 0.09, green: 0.72, blue: 0.46)
     }
 
     private var iconName: String {
@@ -3849,13 +3856,17 @@ private struct AccountAlertPopupCard: View {
         return "banknote.fill"
     }
 
-    private var formattedAmount: String? {
-        guard let amt = alert.amountVnd, amt > 0 else { return nil }
+    private static func formatDotVND(_ value: Int, prefixPlus: Bool = false) -> String {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.groupingSeparator = "."
-        let numStr = formatter.string(from: NSNumber(value: amt)) ?? "\(amt)"
-        return "+\(numStr)đ"
+        let numStr = formatter.string(from: NSNumber(value: abs(value))) ?? "\(abs(value))"
+        return "\(prefixPlus ? "+" : "")\(numStr)đ"
+    }
+
+    private var formattedAmount: String? {
+        guard let amt = alert.amountVnd, amt > 0 else { return nil }
+        return Self.formatDotVND(amt, prefixPlus: true)
     }
 
     private var walletBadgeText: String? {
@@ -3863,102 +3874,331 @@ private struct AccountAlertPopupCard: View {
         return ct == "bonus" ? "Tiền khuyến mãi" : "Ví nạp thật"
     }
 
+    private var resolvedBalanceAfter: Int? {
+        if let bal = alert.details?.balanceAfter, bal >= 0 {
+            return bal
+        }
+        // Fallback parse for legacy alerts created before structured details
+        if let range = alert.body.range(of: "Số dư mới:") {
+            let tail = alert.body[range.upperBound...]
+            let digits = tail.prefix(while: { $0.isNumber || $0 == "," || $0 == "." || $0 == " " })
+                .filter(\.isNumber)
+            if let val = Int(digits) {
+                return val
+            }
+        }
+        return nil
+    }
+
+    private var resolvedReason: String? {
+        if let r = alert.details?.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty {
+            return r
+        }
+        for line in alert.body.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.hasPrefix("Lý do:") {
+                let val = trimmed.dropFirst("Lý do:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !val.isEmpty { return val }
+            }
+        }
+        return nil
+    }
+
+    private var resolvedRevokedCount: Int {
+        if let c = alert.details?.revokedCount, c > 0 {
+            return c
+        }
+        return resolvedRows.count
+    }
+
+    private var resolvedRows: [DisplaySkinRow] {
+        if let items = alert.details?.items, !items.isEmpty {
+            return items.enumerated().map { idx, item in
+                let cleanHero = item.hero.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleanSkin = Self.stripTechnicalClutter(item.skin)
+                return DisplaySkinRow(
+                    id: idx,
+                    hero: cleanHero,
+                    skin: cleanSkin.isEmpty ? cleanHero : cleanSkin,
+                    priceVnd: (item.priceVnd ?? 0) > 0 ? item.priceVnd : nil
+                )
+            }
+        }
+        // Fallback parser for legacy raw body text (strips .toto/.zip filenames & #IDs)
+        var out: [DisplaySkinRow] = []
+        for rawLine in alert.body.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty
+                || line.hasPrefix("Đã hoàn ")
+                || line.hasPrefix("Đã thu hồi ")
+                || line.hasPrefix("Số dư mới:")
+                || line.hasPrefix("Lý do:")
+                || line.hasPrefix("Cộng +") {
+                continue
+            }
+            let content: String
+            if line.hasPrefix("Gói skin:") {
+                content = String(line.dropFirst("Gói skin:".count))
+            } else if line.hasPrefix("•") {
+                content = String(line.dropFirst(1))
+            } else {
+                content = line
+            }
+            let parts = content.components(separatedBy: ", ")
+            for part in parts {
+                let cleaned = Self.stripTechnicalClutter(part)
+                guard !cleaned.isEmpty else { continue }
+                let (h, s) = Self.splitHeroAndSkin(cleaned)
+                out.append(DisplaySkinRow(id: out.count, hero: h, skin: s, priceVnd: nil))
+            }
+        }
+        return out
+    }
+
+    private static func stripTechnicalClutter(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Strip leading "Skin tự chọn #466:" or "Mod #45:" or "Mục:"
+        if let regex = try? NSRegularExpression(pattern: #"^(?:Skin tự chọn|Mod)\s*#\d+\s*:\s*"#, options: [.caseInsensitive]) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        }
+        // Strip parenthesized archive filenames like "(Tulen_Satoru_Gojo_Pick1_1.64.1.toto)"
+        if let regex = try? NSRegularExpression(pattern: #"\s*\([^)]*\.(?:toto|zip|3105)\)"#, options: [.caseInsensitive]) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        }
+        // Strip trailing "(+N mục khác)" if glued on
+        if let regex = try? NSRegularExpression(pattern: #"\s*\(\+\d+\s+mục khác\)"#, options: [.caseInsensitive]) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func splitHeroAndSkin(_ cleaned: String) -> (String, String) {
+        for sep in [" · ", " - "] {
+            if let range = cleaned.range(of: sep) {
+                let h = String(cleaned[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let s = String(cleaned[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !h.isEmpty && !s.isEmpty {
+                    return (h, s)
+                }
+            }
+        }
+        return ("", cleaned)
+    }
+
+    private var subtitleText: String {
+        let count = resolvedRevokedCount
+        if isRevokeOnly {
+            return count > 0 ? "Đã gỡ \(count) gói skin khỏi mục Đã mua" : "Đã cập nhật mục Đã mua của bạn"
+        }
+        if alert.kind == "skin_revoke_refund", count > 0 {
+            return "Đã thu hồi \(count) gói skin lỗi và hoàn tiền ví"
+        }
+        return "Tiền đã được cộng trực tiếp vào số dư ví"
+    }
+
     var body: some View {
         let isDark = colorScheme == .dark
-        VStack(spacing: 18) {
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [accentColor.opacity(isDark ? 0.34 : 0.22), accentColor.opacity(0.08)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 72, height: 72)
-                Image(systemName: iconName)
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(accentColor)
+        let rows = resolvedRows
+
+        VStack(spacing: 16) {
+            // 1. Compact Header
+            VStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(accentColor.opacity(isDark ? 0.22 : 0.13))
+                        .frame(width: 56, height: 56)
+                    Image(systemName: iconName)
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(accentColor)
+                }
+
+                VStack(spacing: 4) {
+                    Text(alert.title.isEmpty ? "Thông báo tài khoản" : alert.title)
+                        .font(.system(size: 19, weight: .heavy, design: .rounded))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .multilineTextAlignment(.center)
+
+                    Text(subtitleText)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
 
-            VStack(spacing: 8) {
-                Text(alert.title.isEmpty ? "Thông báo tài khoản" : alert.title)
-                    .font(.system(size: 20, weight: .heavy, design: .rounded))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .multilineTextAlignment(.center)
-
-                if let amountText = formattedAmount {
+            // 2. Hero Amount & New Balance Receipt Box
+            if let amountText = formattedAmount {
+                VStack(spacing: 10) {
                     HStack(spacing: 8) {
                         Text(amountText)
-                            .font(.system(size: 26, weight: .black, design: .monospaced))
+                            .font(.system(size: 26, weight: .black, design: .rounded))
+                            .monospacedDigit()
                             .foregroundStyle(accentColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+
                         if let walletLabel = walletBadgeText {
                             Text(walletLabel)
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundStyle(accentColor)
+                                .lineLimit(1)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4)
-                                .background(accentColor.opacity(isDark ? 0.20 : 0.12))
+                                .background(accentColor.opacity(isDark ? 0.22 : 0.14))
                                 .clipShape(Capsule())
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(accentColor.opacity(isDark ? 0.14 : 0.08))
+
+                    if let bal = resolvedBalanceAfter {
+                        Divider()
+                            .overlay(accentColor.opacity(0.18))
+
+                        HStack {
+                            Text("Số dư ví mới")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(TotoroxTheme.textSecondary)
+                            Spacer()
+                            Text(Self.formatDotVND(bal))
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(TotoroxTheme.textPrimary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .background(accentColor.opacity(isDark ? 0.11 : 0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(accentColor.opacity(0.28), lineWidth: 1)
+                )
+            }
+
+            // 3. Clean Scannable Skin Receipt List
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Danh sách skin (\(rows.count))")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                        Spacer()
+                        if rows.count > 4 {
+                            Text("Cuộn xem hết")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.7))
+                        }
+                    }
+                    .padding(.horizontal, 2)
+
+                    ScrollView(.vertical, showsIndicators: rows.count > 4) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
+                                HStack(spacing: 10) {
+                                    Circle()
+                                        .fill(accentColor.opacity(0.75))
+                                        .frame(width: 6, height: 6)
+
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        if !row.hero.isEmpty && !row.skin.lowercased().hasPrefix(row.hero.lowercased()) {
+                                            Text("\(row.hero) · \(row.skin)")
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                        } else {
+                                            Text(row.skin)
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                        }
+                                    }
+
+                                    Spacer(minLength: 6)
+
+                                    if let p = row.priceVnd, p > 0 {
+                                        Text(Self.formatDotVND(p))
+                                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundStyle(TotoroxTheme.textSecondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .padding(.vertical, 9)
+                                .padding(.horizontal, 12)
+
+                                if idx < rows.count - 1 {
+                                    Divider()
+                                        .padding(.leading, 28)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: rows.count <= 4 ? CGFloat(rows.count * 38) : 168)
+                    .background(TotoroxTheme.pageBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(accentColor.opacity(0.35), lineWidth: 1)
+                            .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.8)
                     )
                 }
             }
 
-            if !alert.body.isEmpty {
-                ScrollView(.vertical, showsIndicators: true) {
-                    Text(alert.body)
-                        .font(.system(size: 14, weight: .medium))
+            // 4. Reason Callout (only if admin provided one)
+            if let reason = resolvedReason {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(accentColor)
+                        .padding(.top, 1)
+                    Text("Lý do: \(reason)")
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                         .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
-                .frame(maxHeight: 170)
-                .padding(13)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
                 .background(TotoroxTheme.pageBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 11, weight: .bold))
-                Text("Số dư ví & danh sách Đã mua đã tự động cập nhật")
-                    .font(.system(size: 11.5, weight: .semibold))
-            }
-            .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.85))
+            // 5. Primary CTA
+            VStack(spacing: 10) {
+                Button {
+                    TotoroxHaptics.success()
+                    onAcknowledge()
+                } label: {
+                    Text("Đã hiểu")
+                        .font(.system(size: 15.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13.5)
+                        .background(accentColor)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(TotoroxPressScaleStyle(scale: 0.98))
 
-            Button {
-                TotoroxHaptics.success()
-                onAcknowledge()
-            } label: {
-                Text("Đã hiểu")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(accentColor)
-                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("Ví & mục Đã mua đã tự đồng bộ")
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+                .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.75))
             }
-            .buttonStyle(TotoroxPressScaleStyle(scale: 0.98))
         }
-        .padding(22)
+        .padding(20)
         .background(TotoroxTheme.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(accentColor.opacity(isDark ? 0.45 : 0.30), lineWidth: 1.4)
+                .strokeBorder(accentColor.opacity(isDark ? 0.40 : 0.24), lineWidth: 1.2)
         )
-        .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.18), radius: 26, y: 12)
+        .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.16), radius: 24, y: 10)
     }
 }
 
