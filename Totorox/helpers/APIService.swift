@@ -4732,13 +4732,17 @@ extension APIService {
     }
 
     struct AccountAlertSkinItem: Decodable, Equatable, Sendable, Identifiable {
-        var id: String { "\(hero)|\(skin)|\(priceVnd ?? 0)" }
+        var id: String { "\(hero)|\(skin)|\(targetSummary ?? "")|\(priceVnd ?? 0)" }
         let hero: String
         let skin: String
+        let targetSummary: String?
+        let iconUrl: String?
         let priceVnd: Int?
 
         private enum CodingKeys: String, CodingKey {
             case hero, skin
+            case targetSummary = "target_summary"
+            case iconUrl = "icon_url"
             case priceVnd = "price_vnd"
         }
     }

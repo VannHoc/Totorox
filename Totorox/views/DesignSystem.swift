@@ -3832,7 +3832,37 @@ private struct AccountAlertPopupCard: View {
         let id: Int
         let hero: String
         let skin: String
+        let targetSummary: String?
+        let iconURL: URL?
         let priceVnd: Int?
+
+        var titleText: String {
+            if !hero.isEmpty && !skin.lowercased().hasPrefix(hero.lowercased()) {
+                return "\(hero) · \(skin)"
+            }
+            return skin.isEmpty ? hero : skin
+        }
+
+        var initials: String {
+            let src = !hero.isEmpty ? hero : skin
+            let words = src.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            if words.count >= 2 {
+                return String(words[0].prefix(1) + words[1].prefix(1)).uppercased()
+            }
+            return String(src.prefix(2)).uppercased()
+        }
+    }
+
+    private static func resolveIconURL(_ raw: String?) -> URL? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        if trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://") {
+            return URL(string: trimmed)
+        }
+        let base = APIService.shared.baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let path = trimmed.hasPrefix("/") ? trimmed : "/\(trimmed)"
+        return URL(string: base + path)
     }
 
     private var isRevokeOnly: Bool {
@@ -3916,10 +3946,13 @@ private struct AccountAlertPopupCard: View {
             return items.enumerated().map { idx, item in
                 let cleanHero = item.hero.trimmingCharacters(in: .whitespacesAndNewlines)
                 let cleanSkin = Self.stripTechnicalClutter(item.skin)
+                let cleanTarget = item.targetSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
                 return DisplaySkinRow(
                     id: idx,
                     hero: cleanHero,
                     skin: cleanSkin.isEmpty ? cleanHero : cleanSkin,
+                    targetSummary: (cleanTarget?.isEmpty == false) ? cleanTarget : nil,
+                    iconURL: Self.resolveIconURL(item.iconUrl),
                     priceVnd: (item.priceVnd ?? 0) > 0 ? item.priceVnd : nil
                 )
             }
@@ -3949,7 +3982,7 @@ private struct AccountAlertPopupCard: View {
                 let cleaned = Self.stripTechnicalClutter(part)
                 guard !cleaned.isEmpty else { continue }
                 let (h, s) = Self.splitHeroAndSkin(cleaned)
-                out.append(DisplaySkinRow(id: out.count, hero: h, skin: s, priceVnd: nil))
+                out.append(DisplaySkinRow(id: out.count, hero: h, skin: s, targetSummary: nil, iconURL: nil, priceVnd: nil))
             }
         }
         return out
@@ -4092,25 +4125,23 @@ private struct AccountAlertPopupCard: View {
                     }
                     .padding(.horizontal, 2)
 
-                    ScrollView(.vertical, showsIndicators: rows.count > 4) {
+                    ScrollView(.vertical, showsIndicators: rows.count > 3) {
                         VStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
                                 HStack(spacing: 10) {
-                                    Circle()
-                                        .fill(accentColor.opacity(0.75))
-                                        .frame(width: 6, height: 6)
+                                    skinRowAvatar(row, isDark: isDark)
 
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        if !row.hero.isEmpty && !row.skin.lowercased().hasPrefix(row.hero.lowercased()) {
-                                            Text("\(row.hero) · \(row.skin)")
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .foregroundStyle(TotoroxTheme.textPrimary)
-                                                .lineLimit(1)
-                                                .truncationMode(.tail)
-                                        } else {
-                                            Text(row.skin)
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(row.titleText)
+                                            .font(.system(size: 13.5, weight: .bold))
+                                            .foregroundStyle(TotoroxTheme.textPrimary)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+
+                                        if let sub = row.targetSummary, !sub.isEmpty {
+                                            Text(sub)
+                                                .font(.system(size: 11.5, weight: .medium))
+                                                .foregroundStyle(TotoroxTheme.textSecondary)
                                                 .lineLimit(1)
                                                 .truncationMode(.tail)
                                         }
@@ -4120,23 +4151,23 @@ private struct AccountAlertPopupCard: View {
 
                                     if let p = row.priceVnd, p > 0 {
                                         Text(Self.formatDotVND(p))
-                                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
                                             .monospacedDigit()
                                             .foregroundStyle(TotoroxTheme.textSecondary)
                                             .lineLimit(1)
                                     }
                                 }
                                 .padding(.vertical, 9)
-                                .padding(.horizontal, 12)
+                                .padding(.horizontal, 11)
 
                                 if idx < rows.count - 1 {
                                     Divider()
-                                        .padding(.leading, 28)
+                                        .padding(.leading, 61)
                                 }
                             }
                         }
                     }
-                    .frame(maxHeight: rows.count <= 4 ? CGFloat(rows.count * 38) : 168)
+                    .frame(maxHeight: rows.count <= 3 ? CGFloat(rows.count * 58) : 196)
                     .background(TotoroxTheme.pageBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
@@ -4199,6 +4230,45 @@ private struct AccountAlertPopupCard: View {
                 .strokeBorder(accentColor.opacity(isDark ? 0.40 : 0.24), lineWidth: 1.2)
         )
         .shadow(color: Color.black.opacity(isDark ? 0.45 : 0.16), radius: 24, y: 10)
+    }
+
+    @ViewBuilder
+    private func skinRowAvatar(_ row: DisplaySkinRow, isDark: Bool) -> some View {
+        let fallback = ZStack {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [accentColor.opacity(isDark ? 0.36 : 0.24), accentColor.opacity(isDark ? 0.18 : 0.10)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            Text(row.initials.isEmpty ? "SK" : row.initials)
+                .font(.system(size: 12, weight: .black, design: .rounded))
+                .foregroundStyle(accentColor)
+        }
+
+        if let url = row.iconURL {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let img):
+                    img
+                        .resizable()
+                        .scaledToFill()
+                default:
+                    fallback
+                }
+            }
+            .frame(width: 40, height: 40)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.7)
+            )
+        } else {
+            fallback
+                .frame(width: 40, height: 40)
+        }
     }
 }
 
