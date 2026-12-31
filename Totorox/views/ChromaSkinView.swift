@@ -91,22 +91,18 @@ struct ChromaSkinView: View {
     @State private var draftsBySkin: [String: SkinChromaDraft] = [:]
 
     // Current skin editing state
-    @State private var selectedTextureIndex: Int = 0
-    @State private var originalPreviewImage: UIImage? = nil
-    @State private var recoloredPreviewImage: UIImage? = nil
     @State private var showAdvancedRanges: Bool = false
     @State private var outputName: String = ""
+    @FocusState private var isOutputNameFocused: Bool
 
     // Async state
     @State private var isOpening: Bool = false
     @State private var openingMessage: String = ""
-    @State private var isInspecting: Bool = false
     @State private var isExporting: Bool = false
     @State private var statusBanner: String? = nil
     @State private var errorEndpoint = "/api/v1/skin-color/open"
     @State private var alertMessage: String? = nil
     @State private var exportResult: APIService.SkinColorExportResult? = nil
-    @State private var previewTask: Task<Void, Never>? = nil
     @State private var inspectTask: Task<Void, Never>? = nil
 
     private var isVi: Bool { language == .vietnamese }
@@ -126,7 +122,6 @@ struct ChromaSkinView: View {
             set: { newValue in
                 guard let sid = selectedSkinId else { return }
                 draftsBySkin[sid] = newValue
-                scheduleLivePreview()
             }
         )
     }
@@ -151,28 +146,60 @@ struct ChromaSkinView: View {
     )
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                headerCard
-                step1PickFileCard
+        ScrollViewReader { scrollProxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    headerCard
+                    step1PickFileCard
 
-                if sessionId != nil {
-                    if skins.count > 1 {
-                        multiSkinStripCard
+                    if sessionId != nil {
+                        if skins.count > 1 {
+                            multiSkinStripCard
+                        }
+                        step2EditorCard
+                        step3ExportCard
+                            .id("step3_export_card")
                     }
-                    step2EditorCard
-                    step3ExportCard
-                }
 
-                if let result = exportResult {
-                    exportResultCard(result)
+                    if let result = exportResult {
+                        exportResultCard(result)
+                            .id("export_result_card")
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, isEmbedded ? 10 : 14)
+                .padding(.bottom, isOutputNameFocused ? 290 : 36)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: isOutputNameFocused) { focused in
+                if focused {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            scrollProxy.scrollTo("step3_export_card", anchor: .center)
+                        }
+                    }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, isEmbedded ? 10 : 14)
-            .padding(.bottom, 32)
+            .onChange(of: exportResult?.fileURL) { newURL in
+                if newURL != nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            scrollProxy.scrollTo("export_result_card", anchor: .bottom)
+                        }
+                    }
+                }
+            }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button(isVi ? "Xong" : "Done") {
+                    isOutputNameFocused = false
+                }
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(TotoroxTheme.mintAccent)
+            }
+        }
         .sheet(item: $activeSheet) { mode in
             switch mode {
             case .pickFile:
@@ -194,7 +221,6 @@ struct ChromaSkinView: View {
             endpoint: errorEndpoint
         )
         .onDisappear {
-            previewTask?.cancel()
             inspectTask?.cancel()
         }
     }
@@ -424,9 +450,6 @@ struct ChromaSkinView: View {
                                     Button {
                                         TotoroxHaptics.lightTap()
                                         draftsBySkin[skin.skinId]?.enabled = false
-                                        if selectedSkinId == skin.skinId {
-                                            scheduleLivePreview()
-                                        }
                                     } label: {
                                         Image(systemName: "xmark.circle.fill")
                                             .font(.system(size: 13))
@@ -547,63 +570,19 @@ struct ChromaSkinView: View {
                 }
             }
 
-            // Preview area
-            if isInspecting {
-                HStack(spacing: 10) {
-                    ProgressView().tint(TotoroxTheme.mintAccent)
-                    Text(isVi ? "Đang tải hình ảnh skin..." : "Loading skin textures...")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(TotoroxTheme.textSecondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
-            } else if let insp = currentInspect {
-                if !insp.textures.isEmpty {
-                    HStack(spacing: 10) {
-                        previewBox(
-                            title: isVi ? "Màu gốc" : "Original",
-                            image: originalPreviewImage
-                        )
-                        previewBox(
-                            title: isVi ? "Sau khi đổi" : "Recolored",
-                            image: draft.enabled ? (recoloredPreviewImage ?? originalPreviewImage) : originalPreviewImage
-                        )
-                    }
-
-                    if insp.textures.count > 1 {
-                        HStack {
-                            Text(isVi ? "Xem ảnh khác (\(selectedTextureIndex + 1)/\(insp.textures.count))" : "Texture (\(selectedTextureIndex + 1)/\(insp.textures.count))")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(TotoroxTheme.textSecondary)
-                            Spacer()
-                            Button {
-                                TotoroxHaptics.lightTap()
-                                selectedTextureIndex = (selectedTextureIndex + 1) % insp.textures.count
-                                loadSelectedTexture()
-                            } label: {
-                                Label(isVi ? "Đổi ảnh xem" : "Next preview", systemImage: "photo.on.rectangle")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundStyle(TotoroxTheme.mintAccent)
-                            }
-                        }
-                    }
-                } else {
-                    let curBundleCount = skins.first(where: { $0.skinId == selectedSkinId })?.bundleCount ?? 0
-                    Text(
-                        curBundleCount == 0
-                            ? (isVi
-                                ? "Chưa tìm thấy tệp 3D/ảnh của skin này trên máy. Hãy mở Liên Quân tải đủ gói tài nguyên của skin rồi chọn lại file."
-                                : "Skin 3D/texture bundles were not found on this device. Download skin resources in-game first, then re-open.")
-                            : (isVi
-                                ? "Skin này chỉ chứa hiệu ứng/chất liệu (không có ảnh xem trước), vẫn đổi màu đầy đủ khi xuất."
-                                : "This skin contains effects/materials only and will still be recolored on export.")
-                    )
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(TotoroxTheme.textSecondary)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.08)))
-                }
+            // Warning only if skin has 0 bundles (missing on device)
+            let curBundleCount = skins.first(where: { $0.skinId == selectedSkinId })?.bundleCount ?? 0
+            if curBundleCount == 0 {
+                Text(
+                    isVi
+                        ? "Chưa tìm thấy tệp 3D/ảnh của skin này trên máy. Hãy mở Liên Quân tải đủ gói tài nguyên của skin rồi chọn lại file."
+                        : "Skin 3D/texture bundles were not found on this device. Download skin resources in-game first, then re-open."
+                )
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(TotoroxTheme.textSecondary)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.08)))
             }
 
             // Preset swatches
@@ -901,9 +880,6 @@ struct ChromaSkinView: View {
                                     Button {
                                         TotoroxHaptics.lightTap()
                                         draftsBySkin[skin.skinId]?.enabled = false
-                                        if selectedSkinId == skin.skinId {
-                                            scheduleLivePreview()
-                                        }
                                     } label: {
                                         Image(systemName: "xmark.circle.fill")
                                             .font(.system(size: 12))
@@ -927,6 +903,11 @@ struct ChromaSkinView: View {
                 isVi ? "Tên file xuất ra..." : "Output filename...",
                 text: $outputName
             )
+            .focused($isOutputNameFocused)
+            .submitLabel(.done)
+            .onSubmit {
+                isOutputNameFocused = false
+            }
             .font(.system(size: 13.5, weight: .medium))
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -934,9 +915,17 @@ struct ChromaSkinView: View {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .fill(isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.035))
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(
+                        isOutputNameFocused ? TotoroxTheme.mintAccent.opacity(0.8) : Color.clear,
+                        lineWidth: 1.2
+                    )
+            )
 
             Button {
                 TotoroxHaptics.lightTap()
+                isOutputNameFocused = false
                 exportChromaPackage()
             } label: {
                 HStack(spacing: 8) {
@@ -966,7 +955,7 @@ struct ChromaSkinView: View {
                 )
                 .shadow(color: Color(red: 0.56, green: 0.36, blue: 0.98).opacity(0.32), radius: 8, y: 3)
             }
-            .disabled(isExporting || isOpening || isInspecting || activeConfiguredSkinCount == 0)
+            .disabled(isExporting || isOpening || activeConfiguredSkinCount == 0)
             .opacity((isExporting || activeConfiguredSkinCount == 0) ? 0.65 : 1.0)
             .buttonStyle(TotoroxPressScaleStyle(scale: 0.985))
 
@@ -1075,36 +1064,6 @@ struct ChromaSkinView: View {
         }
     }
 
-    private func previewBox(title: String, image: UIImage?) -> some View {
-        VStack(spacing: 5) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isDark ? Color.black.opacity(0.35) : Color.black.opacity(0.06))
-                if let img = image {
-                    Image(uiImage: img)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(6)
-                } else {
-                    Image(systemName: "photo")
-                        .font(.system(size: 22))
-                        .foregroundStyle(TotoroxTheme.textSecondary.opacity(0.4))
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 136)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.6)
-            )
-
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(TotoroxTheme.textSecondary)
-        }
-    }
-
     private func scopeTogglePill(title: String, isOn: Binding<Bool>) -> some View {
         Button {
             TotoroxHaptics.lightTap()
@@ -1147,8 +1106,6 @@ struct ChromaSkinView: View {
         statusBanner = nil
         inspectDataBySkin = [:]
         draftsBySkin = [:]
-        originalPreviewImage = nil
-        recoloredPreviewImage = nil
 
         Task {
             let scoped = url.startAccessingSecurityScopedResource()
@@ -1215,20 +1172,17 @@ struct ChromaSkinView: View {
 
     private func selectSkin(_ skinId: String) {
         selectedSkinId = skinId
-        selectedTextureIndex = 0
         if draftsBySkin[skinId] == nil {
             draftsBySkin[skinId] = SkinChromaDraft(enabled: skins.count == 1)
         }
 
         if inspectDataBySkin[skinId] != nil {
-            loadSelectedTexture()
             return
         }
 
         guard let sid = sessionId else { return }
         let token = license.authToken
         let hwid = license.deviceIdentifier
-        isInspecting = true
         inspectTask?.cancel()
         inspectTask = Task {
             let res = await APIService.shared.skinColorInspect(
@@ -1239,46 +1193,9 @@ struct ChromaSkinView: View {
             )
             if Task.isCancelled { return }
             await MainActor.run {
-                guard selectedSkinId == skinId else { return }
-                isInspecting = false
-                switch res {
-                case .success(let insp):
+                if case .success(let insp) = res {
                     inspectDataBySkin[skinId] = insp
-                    loadSelectedTexture()
-                case .failure(let err):
-                    errorEndpoint = "/api/v1/skin-color/inspect"
-                    alertMessage = err.localizedDescription
                 }
-            }
-        }
-    }
-
-    private func loadSelectedTexture() {
-        guard let insp = currentInspect,
-              selectedTextureIndex >= 0,
-              selectedTextureIndex < insp.textures.count,
-              let b64 = insp.textures[selectedTextureIndex].pngBase64,
-              let data = Data(base64Encoded: b64),
-              let img = UIImage(data: data) else {
-            originalPreviewImage = nil
-            recoloredPreviewImage = nil
-            return
-        }
-        originalPreviewImage = img
-        scheduleLivePreview()
-    }
-
-    private func scheduleLivePreview() {
-        guard let src = originalPreviewImage else { return }
-        let draft = currentDraft
-        previewTask?.cancel()
-        previewTask = Task.detached(priority: .userInitiated) {
-            try? await Task.sleep(nanoseconds: 25_000_000)
-            if Task.isCancelled { return }
-            let rendered = ChromaPixelPreview.apply(to: src, draft: draft)
-            if Task.isCancelled { return }
-            await MainActor.run {
-                self.recoloredPreviewImage = rendered
             }
         }
     }
@@ -1298,7 +1215,7 @@ struct ChromaSkinView: View {
                 fallback.enabled = true
                 payloads[cur] = fallback.toPayload()
             } else {
-                errorEndpoint = "/api/v1/skin-color/export"
+                errorEndpoint = "/api/v1/skin-color/export-start"
                 alertMessage = isVi
                     ? "Bạn chưa chọn màu cho skin nào trong gói."
                     : "Please pick a color for at least one skin first."
@@ -1307,16 +1224,33 @@ struct ChromaSkinView: View {
         }
 
         isExporting = true
-        statusBanner = isVi ? "Đang nén lại texture & hiệu ứng trên máy chủ..." : "Processing textures & effects..."
+        statusBanner = isVi ? "Đang gửi yêu cầu đổi màu lên máy chủ..." : "Starting chroma export..."
 
         Task {
-            let res = await APIService.shared.skinColorExport(
+            let res = await APIService.shared.skinColorExportAsync(
                 sessionId: sid,
                 recipes: payloads,
                 outputName: outputName,
                 token: token,
                 hwid: hwid
-            )
+            ) { status, elapsed in
+                Task { @MainActor in
+                    let sec = Int(round(elapsed))
+                    if status == "queued" {
+                        self.statusBanner = self.isVi
+                            ? "Đang xếp hàng xử lý trên máy chủ... (\(sec)s)"
+                            : "Queued on server... (\(sec)s)"
+                    } else if status == "running" {
+                        self.statusBanner = self.isVi
+                            ? "Đang đổi màu & nén lại file .toto... (\(sec)s)"
+                            : "Recoloring & packing .toto... (\(sec)s)"
+                    } else if status == "completed" {
+                        self.statusBanner = self.isVi
+                            ? "Đang tải file Đa sắc về máy..."
+                            : "Downloading Chroma file..."
+                    }
+                }
+            }
             await MainActor.run {
                 isExporting = false
                 switch res {
@@ -1328,7 +1262,7 @@ struct ChromaSkinView: View {
                     TotoroxHaptics.success()
                 case .failure(let err):
                     statusBanner = nil
-                    errorEndpoint = "/api/v1/skin-color/export"
+                    errorEndpoint = "/api/v1/skin-color/export-start"
                     alertMessage = err.localizedDescription
                 }
             }
@@ -1443,113 +1377,6 @@ private enum LocalGameBundleFetcher {
                 return nil
             }
         }.value
-    }
-}
-
-// MARK: - On-Device Fast Pixel Preview (Matches skin_color_engine.py RGB Transform)
-
-private enum ChromaPixelPreview {
-    static func apply(to image: UIImage, draft: SkinChromaDraft) -> UIImage {
-        guard draft.enabled, let cg = image.cgImage else { return image }
-        let w = cg.width
-        let h = cg.height
-        guard w > 0, h > 0 else { return image }
-
-        let bytesPerRow = w * 4
-        var buf = [UInt8](repeating: 0, count: h * bytesPerRow)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: &buf,
-            width: w,
-            height: h,
-            bitsPerComponent: 8,
-            bytesPerRow: bytesPerRow,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return image
-        }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-
-        let gRGB = hexToRGB(draft.globalHex)
-        let gStrength = Float(draft.globalStrength)
-        let parsedRanges: [(sr: Float, sg: Float, sb: Float, tr: Float, tg: Float, tb: Float, tol: Float, str: Float)] =
-            draft.ranges.map { r in
-                let s = hexToRGB(r.sourceHex)
-                let t = hexToRGB(r.targetHex)
-                return (s.0, s.1, s.2, t.0, t.1, t.2, Float(max(0.02, r.tolerance)), Float(r.strength))
-            }
-
-        let pixelCount = w * h
-        for i in 0..<pixelCount {
-            let idx = i * 4
-            let a = buf[idx + 3]
-            if a == 0 { continue }
-
-            let af = Float(a) / 255.0
-            let r = min(1.0, (Float(buf[idx]) / 255.0) / af)
-            let g = min(1.0, (Float(buf[idx + 1]) / 255.0) / af)
-            let b = min(1.0, (Float(buf[idx + 2]) / 255.0) / af)
-
-            let lum = 0.299 * r + 0.587 * g + 0.114 * b
-            let maxC = max(r, max(g, b))
-            let minC = min(r, min(g, b))
-            let sat = maxC > 0.0001 ? (maxC - minC) / maxC : 0.0
-
-            var outR = r
-            var outG = g
-            var outB = b
-
-            if !draft.selectiveOnly {
-                var weight = gStrength
-                if draft.preserveNeutral {
-                    let satW = min(1.0, max(0.0, (sat - 0.06) / 0.16))
-                    let lumW = (lum < 0.08 || lum > 0.94) ? Float(0.25) : Float(1.0)
-                    weight *= satW * lumW
-                }
-                let tgtR = min(1.0, gRGB.0 * (0.28 + 1.15 * lum))
-                let tgtG = min(1.0, gRGB.1 * (0.28 + 1.15 * lum))
-                let tgtB = min(1.0, gRGB.2 * (0.28 + 1.15 * lum))
-                outR = outR * (1.0 - weight) + tgtR * weight
-                outG = outG * (1.0 - weight) + tgtG * weight
-                outB = outB * (1.0 - weight) + tgtB * weight
-            }
-
-            for rng in parsedRanges {
-                let dr = r - rng.sr
-                let dg = g - rng.sg
-                let db = b - rng.sb
-                let dist = sqrt(dr * dr + dg * dg + db * db) / 1.7320508
-                if dist < rng.tol {
-                    let falloff = (1.0 - dist / rng.tol) * rng.str
-                    let tgtR = min(1.0, rng.tr * (0.28 + 1.15 * lum))
-                    let tgtG = min(1.0, rng.tg * (0.28 + 1.15 * lum))
-                    let tgtB = min(1.0, rng.tb * (0.28 + 1.15 * lum))
-                    outR = outR * (1.0 - falloff) + tgtR * falloff
-                    outG = outG * (1.0 - falloff) + tgtG * falloff
-                    outB = outB * (1.0 - falloff) + tgtB * falloff
-                }
-            }
-
-            buf[idx] = UInt8(min(255, max(0, Int(outR * af * 255.0))))
-            buf[idx + 1] = UInt8(min(255, max(0, Int(outG * af * 255.0))))
-            buf[idx + 2] = UInt8(min(255, max(0, Int(outB * af * 255.0))))
-        }
-
-        guard let outCG = ctx.makeImage() else { return image }
-        return UIImage(cgImage: outCG, scale: image.scale, orientation: image.imageOrientation)
-    }
-
-    private static func hexToRGB(_ hex: String) -> (Float, Float, Float) {
-        let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
-        var val: UInt64 = 0
-        guard Scanner(string: cleaned).scanHexInt64(&val), cleaned.count == 6 else {
-            return (0.02, 0.71, 0.83)
-        }
-        let r = Float((val >> 16) & 0xFF) / 255.0
-        let g = Float((val >> 8) & 0xFF) / 255.0
-        let b = Float(val & 0xFF) / 255.0
-        return (r, g, b)
     }
 }
 

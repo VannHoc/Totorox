@@ -5573,6 +5573,211 @@ extension APIService {
         )
     }
 
+    struct SkinColorExportJobStartResponse: Decodable, Sendable {
+        let ok: Bool
+        let jobId: String
+        let status: String
+
+        enum CodingKeys: String, CodingKey {
+            case ok
+            case jobId = "job_id"
+            case status
+        }
+    }
+
+    struct SkinColorExportJobStatusResponse: Decodable, Sendable {
+        let ok: Bool
+        let jobId: String
+        let status: String
+        let error: String?
+        let filename: String?
+        let elapsedSeconds: Double?
+
+        enum CodingKeys: String, CodingKey {
+            case ok
+            case jobId = "job_id"
+            case status
+            case error
+            case filename
+            case elapsedSeconds = "elapsed_seconds"
+        }
+    }
+
+    func skinColorExportAsync(
+        sessionId: String,
+        recipes: [String: SkinColorRecipePayload],
+        outputName: String,
+        token: String,
+        hwid: String,
+        onStatus: (@Sendable (String, Double) -> Void)? = nil
+    ) async -> Result<SkinColorExportResult, APIServiceError> {
+        struct ExportReq: Encodable {
+            let session_id: String
+            let recipes: [String: SkinColorRecipePayload]
+            let output_name: String
+        }
+        let cleanHWID = hwid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let bodyData = try? JSONEncoder().encode(
+            ExportReq(session_id: sessionId, recipes: recipes, output_name: outputName)
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+
+        // 1. Khởi chạy tác vụ nền trên server (trả về ngay < 1s, tránh Cloudflare 100s timeout)
+        let startURL = baseURL.appendingPathComponent("api/v1/skin-color/export-start")
+        let startRes: Result<SkinColorExportJobStartResponse, APIServiceError> = await sendJSON(
+            url: startURL,
+            method: "POST",
+            token: token,
+            hwid: cleanHWID,
+            bodyData: bodyData,
+            timeout: 60
+        )
+
+        let jobId: String
+        switch startRes {
+        case .success(let started):
+            jobId = started.jobId
+            onStatus?(started.status, 0)
+        case .failure(let err):
+            if err.httpStatusCode == 404 {
+                // Fallback cho server bản cũ chưa có export-start
+                return await skinColorExport(
+                    sessionId: sessionId,
+                    recipes: recipes,
+                    outputName: outputName,
+                    token: token,
+                    hwid: cleanHWID
+                )
+            }
+            return .failure(err)
+        }
+
+        // 2. Poll trạng thái mỗi 1.5s (tối đa 10 phút)
+        let maxPollAttempts = 400
+        for _ in 0..<maxPollAttempts {
+            if Task.isCancelled {
+                return .failure(.transport("Đã hủy tác vụ xuất file."))
+            }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+
+            guard var comp = URLComponents(
+                url: baseURL.appendingPathComponent("api/v1/skin-color/export-status"),
+                resolvingAgainstBaseURL: false
+            ) else {
+                return .failure(.invalidConfiguration)
+            }
+            comp.queryItems = [URLQueryItem(name: "job_id", value: jobId)]
+            guard let statusURL = comp.url else {
+                return .failure(.invalidConfiguration)
+            }
+
+            let stRes: Result<SkinColorExportJobStatusResponse, APIServiceError> = await sendJSON(
+                url: statusURL,
+                method: "GET",
+                token: token,
+                hwid: cleanHWID,
+                timeout: 30
+            )
+            switch stRes {
+            case .failure(let err):
+                // Lỗi mạng thoáng qua khi poll thì bỏ qua thử lại, lỗi HTTP 4xx thì dừng ngay
+                if err.httpStatusCode >= 400 && err.httpStatusCode < 500 {
+                    return .failure(err)
+                }
+            case .success(let st):
+                onStatus?(st.status, st.elapsedSeconds ?? 0)
+                if st.status == "failed" {
+                    return .failure(.serverRejected(
+                        status: 400,
+                        message: st.error ?? "Không thể xuất file đa sắc."
+                    ))
+                }
+                if st.status == "completed" {
+                    return await skinColorDownloadExportResult(
+                        jobId: jobId,
+                        outputName: outputName,
+                        token: token,
+                        hwid: cleanHWID
+                    )
+                }
+            }
+        }
+        return .failure(.transport("Quá thời gian chờ máy chủ xử lý file Đa sắc. Vui lòng thử lại."))
+    }
+
+    private func skinColorDownloadExportResult(
+        jobId: String,
+        outputName: String,
+        token: String,
+        hwid: String
+    ) async -> Result<SkinColorExportResult, APIServiceError> {
+        guard var comp = URLComponents(
+            url: baseURL.appendingPathComponent("api/v1/skin-color/export-result"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            return .failure(.invalidConfiguration)
+        }
+        comp.queryItems = [URLQueryItem(name: "job_id", value: jobId)]
+        guard let url = comp.url else {
+            return .failure(.invalidConfiguration)
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = APIService.mergeTimeout
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+        applyAuthHeaders(to: &request, token: token, hwid: hwid)
+        signRequest(&request)
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(.invalidResponse)
+            }
+            guard (200...299).contains(http.statusCode) else {
+                let detail = Self.parseErrorDetail(from: data) ?? "Không thể tải file đa sắc."
+                return .failure(.serverRejected(status: http.statusCode, message: detail))
+            }
+
+            let rawHeaderName = http.value(forHTTPHeaderField: "X-Totorox-Filename")?
+                .removingPercentEncoding?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallbackName = outputName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Totorox_DaSac.toto"
+                : (outputName.lowercased().hasSuffix(".toto") ? outputName : "\(outputName).toto")
+            let finalName = (rawHeaderName?.isEmpty == false) ? rawHeaderName! : fallbackName
+
+            let outDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("TotoroxChromaExports", isDirectory: true)
+            try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+            let destURL = outDir.appendingPathComponent("\(UUID().uuidString.prefix(8))_\(finalName)")
+            try data.write(to: destURL, options: .atomic)
+
+            let sha = http.value(forHTTPHeaderField: "X-Totorox-SHA256") ?? ""
+            let texCount = Int(http.value(forHTTPHeaderField: "X-Totorox-Patched-Textures") ?? "") ?? 0
+            let matCount = Int(http.value(forHTTPHeaderField: "X-Totorox-Patched-Materials") ?? "") ?? 0
+            let ptCount = Int(http.value(forHTTPHeaderField: "X-Totorox-Patched-Particles") ?? "") ?? 0
+            let remUses = Int(http.value(forHTTPHeaderField: "X-Totorox-Remaining-Uses") ?? "")
+            let usedCnt = Int(http.value(forHTTPHeaderField: "X-Totorox-Used-Count") ?? "")
+
+            return .success(SkinColorExportResult(
+                fileURL: destURL,
+                filename: finalName,
+                sha256: sha,
+                patchedTextures: texCount,
+                patchedMaterials: matCount,
+                patchedParticles: ptCount,
+                remainingUses: remUses,
+                usedCount: usedCnt
+            ))
+        } catch let err as APIServiceError {
+            return .failure(err)
+        } catch {
+            return .failure(.transport(error.localizedDescription))
+        }
+    }
+
     func skinColorExport(
         sessionId: String,
         recipes: [String: SkinColorRecipePayload],
