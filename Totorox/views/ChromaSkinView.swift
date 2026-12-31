@@ -570,21 +570,6 @@ struct ChromaSkinView: View {
                 }
             }
 
-            // Warning only if skin has 0 bundles (missing on device)
-            let curBundleCount = skins.first(where: { $0.skinId == selectedSkinId })?.bundleCount ?? 0
-            if curBundleCount == 0 {
-                Text(
-                    isVi
-                        ? "Chưa tìm thấy tệp 3D/ảnh của skin này trên máy. Hãy mở Liên Quân tải đủ gói tài nguyên của skin rồi chọn lại file."
-                        : "Skin 3D/texture bundles were not found on this device. Download skin resources in-game first, then re-open."
-                )
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(TotoroxTheme.textSecondary)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.08)))
-            }
-
             // Preset swatches
             VStack(alignment: .leading, spacing: 8) {
                 Text(isVi ? "Màu gợi ý nhanh" : "Quick Presets")
@@ -1120,39 +1105,9 @@ struct ChromaSkinView: View {
                     errorEndpoint = "/api/v1/skin-color/open"
                     alertMessage = err.localizedDescription
                 }
-            case .success(var info):
-                // Nếu gói là mod nhẹ (không chứa sẵn .assetbundle 3D/texture), tự động lấy đúng các
-                // bundle gốc của skin đó từ Documents/Extra & Documents/Resources của game trên iPhone.
-                let skinsNeedingAssets = info.skins.filter {
-                    ($0.needsStockBundles == true) || ($0.bundleCount == 0)
-                }
-                if !skinsNeedingAssets.isEmpty {
-                    await MainActor.run {
-                        openingMessage = isVi
-                            ? "Đang lấy dữ liệu 3D & ảnh gốc của skin từ game trên máy..."
-                            : "Fetching original skin textures from installed game..."
-                    }
-                    if let collected = await LocalGameBundleFetcher.collectBundlesZip(for: skinsNeedingAssets) {
-                        defer { try? FileManager.default.removeItem(at: collected.zipURL) }
-                        if collected.count > 0 {
-                            await MainActor.run {
-                                openingMessage = isVi
-                                    ? "Đang gửi \(collected.count) tệp ảnh/hiệu ứng gốc để đổi màu..."
-                                    : "Uploading \(collected.count) skin asset bundle(s)..."
-                            }
-                            let attachRes = await APIService.shared.skinColorAttachBundles(
-                                sessionId: info.sessionId,
-                                zipURL: collected.zipURL,
-                                token: token,
-                                hwid: hwid
-                            )
-                            if case .success(let refreshed) = attachRes {
-                                info = refreshed
-                            }
-                        }
-                    }
-                }
-
+            case .success(let info):
+                // Mở nhanh ngay lập tức (kể cả gói 20+ tướng); chỉ lấy & gửi bundle 3D của đúng
+                // những skin khách thực sự chọn đổi màu ở bước Xuất (chia từng đợt <= 20 MB).
                 await MainActor.run {
                     isOpening = false
                     openingMessage = ""
@@ -1224,9 +1179,79 @@ struct ChromaSkinView: View {
         }
 
         isExporting = true
-        statusBanner = isVi ? "Đang gửi yêu cầu đổi màu lên máy chủ..." : "Starting chroma export..."
+        statusBanner = isVi ? "Đang chuẩn bị dữ liệu đổi màu..." : "Preparing chroma assets..."
+
+        let selectedSkinsSnapshot = skins.filter { payloads[$0.skinId] != nil }
+        let skinsNeedingStock = selectedSkinsSnapshot.filter {
+            ($0.needsStockBundles == true) || ($0.bundleCount == 0)
+        }
 
         Task {
+            // Bước A: Nếu các skin đã chọn là bản mod nhẹ chưa có bundle 3D, chỉ lấy đúng bundle
+            // của những skin đó từ game trên iPhone và gửi theo từng đợt <= 20 MB (tránh chạm trần 100 MB).
+            if !skinsNeedingStock.isEmpty {
+                await MainActor.run {
+                    self.statusBanner = self.isVi
+                        ? "Đang lấy dữ liệu 3D của \(skinsNeedingStock.count) skin từ game trên máy..."
+                        : "Reading 3D assets for \(skinsNeedingStock.count) skin(s) from game..."
+                }
+                let batches = await LocalGameBundleFetcher.collectBundleZipBatches(for: skinsNeedingStock)
+                defer {
+                    for b in batches {
+                        try? FileManager.default.removeItem(at: b.zipURL)
+                    }
+                }
+
+                if batches.isEmpty {
+                    let anyHasZero = skinsNeedingStock.contains { $0.bundleCount == 0 }
+                    if anyHasZero {
+                        await MainActor.run {
+                            self.isExporting = false
+                            self.statusBanner = nil
+                            self.errorEndpoint = "/api/v1/skin-color/attach-bundles"
+                            self.alertMessage = self.isVi
+                                ? "Chưa tìm thấy tệp 3D/ảnh của skin đã chọn trong game trên máy. Hãy mở Liên Quân tải đủ gói tài nguyên skin rồi thử lại."
+                                : "Could not find 3D/texture bundles for the selected skin(s) in the installed game. Please download skin resources in-game first."
+                        }
+                        return
+                    }
+                } else {
+                    for (idx, batch) in batches.enumerated() {
+                        await MainActor.run {
+                            self.statusBanner = self.isVi
+                                ? "Đang gửi dữ liệu 3D lên máy chủ (đợt \(idx + 1)/\(batches.count) · \(batch.count) tệp)..."
+                                : "Uploading 3D assets (batch \(idx + 1)/\(batches.count))..."
+                        }
+                        let attachRes = await APIService.shared.skinColorAttachBundles(
+                            sessionId: sid,
+                            zipURL: batch.zipURL,
+                            token: token,
+                            hwid: hwid
+                        )
+                        switch attachRes {
+                        case .success(let refreshed):
+                            await MainActor.run {
+                                self.skins = refreshed.skins
+                            }
+                        case .failure(let err):
+                            await MainActor.run {
+                                self.isExporting = false
+                                self.statusBanner = nil
+                                self.errorEndpoint = "/api/v1/skin-color/attach-bundles"
+                                self.alertMessage = err.localizedDescription
+                            }
+                            return
+                        }
+                    }
+                }
+            }
+
+            await MainActor.run {
+                self.statusBanner = self.isVi
+                    ? "Đang gửi yêu cầu đổi màu lên máy chủ..."
+                    : "Starting chroma export..."
+            }
+
             let res = await APIService.shared.skinColorExportAsync(
                 sessionId: sid,
                 recipes: payloads,
@@ -1278,16 +1303,17 @@ private enum LocalGameBundleFetcher {
         let count: Int
     }
 
-    private static let maxUploadBytes: Int64 = 85 * 1024 * 1024
+    /// Chia nhỏ từng đợt tối đa 20 MB để gửi gói 20+ tướng không bao giờ chạm trần 100 MB của Cloudflare.
+    private static let maxBatchBytes: Int64 = 20 * 1024 * 1024
 
-    static func collectBundlesZip(for skins: [APIService.SkinColorSkinSummary]) async -> CollectedResult? {
+    static func collectBundleZipBatches(for skins: [APIService.SkinColorSkinSummary]) async -> [CollectedResult] {
         let targets: [(prefixes: [String], subdirs: [String])] = skins.compactMap { sk in
             let pfs = (sk.searchPrefixes ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
             let sds = (sk.searchSubdirs ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
             guard !pfs.isEmpty, !sds.isEmpty else { return nil }
             return (pfs, sds)
         }
-        guard !targets.isEmpty else { return nil }
+        guard !targets.isEmpty else { return [] }
 
         return await Task.detached(priority: .userInitiated) {
             let fm = FileManager.default
@@ -1304,9 +1330,8 @@ private enum LocalGameBundleFetcher {
                     }
                 }
             }
-            guard let docs = docsPath else { return nil }
+            guard let docs = docsPath else { return [] }
 
-            // Quét Documents/Extra/<ver> trước (nơi chứa skin 3D & _raw_h/_raw_mat), sau đó Documents/Resources/<ver>
             var versionRoots: [URL] = []
             for parentName in ["Extra", "Resources"] {
                 let parentURL = URL(fileURLWithPath: docs, isDirectory: true)
@@ -1325,11 +1350,10 @@ private enum LocalGameBundleFetcher {
                     }
                 }
             }
-            guard !versionRoots.isEmpty else { return nil }
+            guard !versionRoots.isEmpty else { return [] }
 
             var seenRel = Set<String>()
             var matchedFiles: [(rel: String, url: URL, size: Int64)] = []
-            var totalBytes: Int64 = 0
 
             for root in versionRoots {
                 for target in targets {
@@ -1352,30 +1376,48 @@ private enum LocalGameBundleFetcher {
                             if seenRel.contains(relKey) { continue }
                             let sz = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { Int64($0) } ?? 0
                             guard sz > 0 else { continue }
-                            if totalBytes + sz > maxUploadBytes { continue }
                             seenRel.insert(relKey)
                             matchedFiles.append((rel, fileURL, sz))
-                            totalBytes += sz
                         }
                     }
                 }
             }
 
-            guard !matchedFiles.isEmpty else { return nil }
+            guard !matchedFiles.isEmpty else { return [] }
 
-            let tempZip = fm.temporaryDirectory
-                .appendingPathComponent("totorox_chroma_stock_\(UUID().uuidString.prefix(8)).zip")
-            do {
-                let writer = try PatchZipConverter.ZipArchiveWriter(destinationURL: tempZip)
-                for item in matchedFiles {
-                    try writer.addFile(path: item.rel, from: item.url)
+            // Gom thành các batch ZIP <= 20 MB
+            var fileBatches: [[(rel: String, url: URL, size: Int64)]] = []
+            var currentBatch: [(rel: String, url: URL, size: Int64)] = []
+            var currentBytes: Int64 = 0
+            for item in matchedFiles {
+                if !currentBatch.isEmpty && currentBytes + item.size > maxBatchBytes {
+                    fileBatches.append(currentBatch)
+                    currentBatch = []
+                    currentBytes = 0
                 }
-                try writer.finish()
-                return CollectedResult(zipURL: tempZip, count: matchedFiles.count)
-            } catch {
-                try? fm.removeItem(at: tempZip)
-                return nil
+                currentBatch.append(item)
+                currentBytes += item.size
             }
+            if !currentBatch.isEmpty {
+                fileBatches.append(currentBatch)
+            }
+
+            var results: [CollectedResult] = []
+            for (idx, batch) in fileBatches.enumerated() {
+                let tempZip = fm.temporaryDirectory
+                    .appendingPathComponent("totorox_chroma_b\(idx)_\(UUID().uuidString.prefix(8)).zip")
+                do {
+                    let writer = try PatchZipConverter.ZipArchiveWriter(destinationURL: tempZip)
+                    for item in batch {
+                        try writer.addFile(path: item.rel, from: item.url)
+                    }
+                    try writer.finish()
+                    results.append(CollectedResult(zipURL: tempZip, count: batch.count))
+                } catch {
+                    try? fm.removeItem(at: tempZip)
+                }
+            }
+            return results
         }.value
     }
 }
