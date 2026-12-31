@@ -39,6 +39,22 @@ private let chromaPresets: [ChromaPreset] = [
     ChromaPreset(id: "platinum", nameVi: "Bạch Kim", nameEn: "Platinum", hex: "#CBD5E1"),
 ]
 
+// MARK: - Persistent Saved Chroma History Model
+
+private struct ChromaHistoryItem: Identifiable, Codable, Equatable, Sendable {
+    let id: String
+    let filename: String
+    let filePath: String
+    let skinCount: Int
+    let fileSizeBytes: Int64
+    let createdAt: Date
+    let patchedTextures: Int
+    let patchedMaterials: Int
+    let patchedParticles: Int
+
+    var fileURL: URL { URL(fileURLWithPath: filePath) }
+}
+
 // MARK: - Local Recipe State per Skin
 
 private struct SkinChromaDraft: Equatable {
@@ -103,7 +119,11 @@ struct ChromaSkinView: View {
     @State private var errorEndpoint = "/api/v1/skin-color/open"
     @State private var alertMessage: String? = nil
     @State private var exportResult: APIService.SkinColorExportResult? = nil
+    @State private var savedHistory: [ChromaHistoryItem] = []
     @State private var inspectTask: Task<Void, Never>? = nil
+
+    private static let historyStorageKey = "totorox.chroma.history.v1"
+    private static let maxSavedHistoryCount = 25
 
     private var isVi: Bool { language == .vietnamese }
     private var isDark: Bool { themeManager.mode == .dark }
@@ -165,6 +185,10 @@ struct ChromaSkinView: View {
                         exportResultCard(result)
                             .id("export_result_card")
                     }
+
+                    if !savedHistory.isEmpty {
+                        savedHistorySection
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, isEmbedded ? 10 : 14)
@@ -220,6 +244,9 @@ struct ChromaSkinView: View {
             action: "skin_color",
             endpoint: errorEndpoint
         )
+        .onAppear {
+            loadSavedHistory()
+        }
         .onDisappear {
             inspectTask?.cancel()
         }
@@ -977,6 +1004,9 @@ struct ChromaSkinView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(TotoroxTheme.textSecondary)
                         .lineLimit(1)
+                    Text(isVi ? "Đã tự động lưu vào mục Bản Đa sắc đã lưu bên dưới" : "Automatically saved to Saved Chroma list below")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
                 }
                 Spacer()
             }
@@ -1009,11 +1039,11 @@ struct ChromaSkinView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 13, weight: .bold))
-                        Text(isVi ? "Chia sẻ" : "Share")
+                        Text(isVi ? "Lưu / Chia sẻ" : "Save / Share")
                             .font(.system(size: 13.5, weight: .bold))
                     }
                     .foregroundStyle(TotoroxTheme.textPrimary)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 11)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -1031,6 +1061,114 @@ struct ChromaSkinView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(TotoroxTheme.mintAccent.opacity(0.45), lineWidth: 1)
+        )
+    }
+
+    // MARK: - Saved Chroma History Section
+
+    private var savedHistorySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                HStack(spacing: 6) {
+                    Image(systemName: "folder.fill.badge.plus")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.mintAccent)
+                    Text(isVi ? "Bản Đa sắc đã lưu (\(savedHistory.count))" : "Saved Chroma Packs (\(savedHistory.count))")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                }
+                Spacer()
+                Button {
+                    TotoroxHaptics.lightTap()
+                    clearAllSavedHistory()
+                } label: {
+                    Text(isVi ? "Xóa tất cả" : "Clear all")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.red.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(spacing: 8) {
+                ForEach(savedHistory) { item in
+                    HStack(spacing: 10) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 34, height: 34)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(prismGradient))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.filename)
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(TotoroxTheme.textPrimary)
+                                .lineLimit(1)
+                            Text(
+                                "\(item.skinCount) skin · \(ByteCountFormatter.string(fromByteCount: item.fileSizeBytes, countStyle: .file)) · \(item.createdAt.formatted(date: .numeric, time: .shortened))"
+                            )
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(TotoroxTheme.textSecondary)
+                            .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        HStack(spacing: 6) {
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                navCoordinator.navigateToOverwrite(
+                                    patchURL: item.fileURL,
+                                    bundleID: "com.garena.game.kgvn"
+                                )
+                            } label: {
+                                Image(systemName: "bolt.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 30, height: 30)
+                                    .background(Circle().fill(TotoroxTheme.mintAccent))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                activeSheet = .share(item.fileURL)
+                            } label: {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(TotoroxTheme.textPrimary)
+                                    .frame(width: 30, height: 30)
+                                    .background(Circle().fill(isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.06)))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                TotoroxHaptics.lightTap()
+                                deleteSavedHistoryItem(item)
+                            } label: {
+                                Image(systemName: "trash.fill")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(Color.red.opacity(0.85))
+                                    .frame(width: 30, height: 30)
+                                    .background(Circle().fill(Color.red.opacity(0.12)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(10)
+                    .background(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(isDark ? Color.white.opacity(0.04) : Color.black.opacity(0.025))
+                    )
+                }
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(TotoroxTheme.activeCardBackground)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(TotoroxTheme.cardBorderColor, lineWidth: 0.7)
         )
     }
 
@@ -1280,10 +1418,11 @@ struct ChromaSkinView: View {
                 isExporting = false
                 switch res {
                 case .success(let out):
-                    exportResult = out
+                    let persisted = persistExportedChromaFile(out, skinCount: payloads.count)
+                    exportResult = persisted
                     statusBanner = isVi
-                        ? "Đã đổi \(out.patchedTextures) ảnh · \(out.patchedMaterials) chất liệu · \(out.patchedParticles) hiệu ứng."
-                        : "Patched \(out.patchedTextures) textures · \(out.patchedMaterials) materials · \(out.patchedParticles) VFX."
+                        ? "Đã đổi \(persisted.patchedTextures) ảnh · \(persisted.patchedMaterials) chất liệu · \(persisted.patchedParticles) hiệu ứng."
+                        : "Patched \(persisted.patchedTextures) textures · \(persisted.patchedMaterials) materials · \(persisted.patchedParticles) VFX."
                     TotoroxHaptics.success()
                 case .failure(let err):
                     statusBanner = nil
@@ -1292,6 +1431,115 @@ struct ChromaSkinView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Persistent Saved Chroma Storage (Documents/TotoroxChromaSaved)
+
+    private static func savedChromaDirectoryURL() -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return docs.appendingPathComponent("TotoroxChromaSaved", isDirectory: true)
+    }
+
+    private func persistExportedChromaFile(
+        _ rawResult: APIService.SkinColorExportResult,
+        skinCount: Int
+    ) -> APIService.SkinColorExportResult {
+        let fm = FileManager.default
+        let dir = Self.savedChromaDirectoryURL()
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let baseName = rawResult.filename.isEmpty ? "Totorox_DaSac.toto" : rawResult.filename
+        var destURL = dir.appendingPathComponent(baseName)
+        if fm.fileExists(atPath: destURL.path) {
+            let stem = (baseName as NSString).deletingPathExtension
+            let ext = (baseName as NSString).pathExtension
+            let ts = Int(Date().timeIntervalSince1970)
+            let uniqueName = ext.isEmpty ? "\(stem)_\(ts)" : "\(stem)_\(ts).\(ext)"
+            destURL = dir.appendingPathComponent(uniqueName)
+        }
+
+        var finalURL = rawResult.fileURL
+        do {
+            try fm.copyItem(at: rawResult.fileURL, to: destURL)
+            try? fm.removeItem(at: rawResult.fileURL)
+            finalURL = destURL
+        } catch {
+            // Giữ file tạm nếu copy thất bại
+        }
+
+        let fileSize = (try? fm.attributesOfItem(atPath: finalURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+        let entry = ChromaHistoryItem(
+            id: UUID().uuidString,
+            filename: finalURL.lastPathComponent,
+            filePath: finalURL.path,
+            skinCount: max(1, skinCount),
+            fileSizeBytes: fileSize,
+            createdAt: Date(),
+            patchedTextures: rawResult.patchedTextures,
+            patchedMaterials: rawResult.patchedMaterials,
+            patchedParticles: rawResult.patchedParticles
+        )
+
+        savedHistory.insert(entry, at: 0)
+        if savedHistory.count > Self.maxSavedHistoryCount {
+            let overflow = savedHistory.suffix(from: Self.maxSavedHistoryCount)
+            for old in overflow {
+                try? fm.removeItem(atPath: old.filePath)
+            }
+            savedHistory.removeLast(savedHistory.count - Self.maxSavedHistoryCount)
+        }
+        savePersistedHistory()
+
+        return APIService.SkinColorExportResult(
+            fileURL: finalURL,
+            filename: finalURL.lastPathComponent,
+            sha256: rawResult.sha256,
+            patchedTextures: rawResult.patchedTextures,
+            patchedMaterials: rawResult.patchedMaterials,
+            patchedParticles: rawResult.patchedParticles,
+            remainingUses: rawResult.remainingUses,
+            usedCount: rawResult.usedCount
+        )
+    }
+
+    private func loadSavedHistory() {
+        guard let data = UserDefaults.standard.data(forKey: Self.historyStorageKey),
+              let decoded = try? JSONDecoder().decode([ChromaHistoryItem].self, from: data) else {
+            return
+        }
+        let existing = decoded.filter { FileManager.default.fileExists(atPath: $0.filePath) }
+        savedHistory = existing
+        if existing.count != decoded.count {
+            savePersistedHistory()
+        }
+    }
+
+    private func savePersistedHistory() {
+        if let data = try? JSONEncoder().encode(savedHistory) {
+            UserDefaults.standard.set(data, forKey: Self.historyStorageKey)
+        }
+    }
+
+    private func deleteSavedHistoryItem(_ item: ChromaHistoryItem) {
+        savedHistory.removeAll { $0.id == item.id }
+        if !savedHistory.contains(where: { $0.filePath == item.filePath }) {
+            try? FileManager.default.removeItem(atPath: item.filePath)
+        }
+        if exportResult?.fileURL.path == item.filePath {
+            exportResult = nil
+        }
+        savePersistedHistory()
+    }
+
+    private func clearAllSavedHistory() {
+        let fm = FileManager.default
+        for item in savedHistory {
+            try? fm.removeItem(atPath: item.filePath)
+        }
+        savedHistory.removeAll()
+        exportResult = nil
+        savePersistedHistory()
     }
 }
 
