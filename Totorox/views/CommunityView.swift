@@ -586,28 +586,41 @@ struct CommunityView: View {
 
     private func myLeaderboardCard(_ me: LeaderboardMeInfo) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                AvatarWithTitleClusterView(
+            HStack(alignment: .center, spacing: 12) {
+                TitleAvatarFrameView(
                     username: me.username,
                     frame: me.frame,
-                    avatarSize: 46,
+                    size: 46,
                     customImage: me.isAnonymous ? nil : avatarStore.avatarImage(for: me.userId),
                     avatarUrl: me.isAnonymous ? nil : me.avatarUrl,
                     isAnonymous: me.isAnonymous,
                     animate: true
                 )
+                .frame(width: 52, height: 52)
 
-                VStack(alignment: .leading, spacing: 5) {
-                    if let rank = me.rank {
-                        LeaderboardMedalBadge(rank: rank)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(me.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : me.username)
+                            .font(.system(size: 16.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.textPrimary)
+                            .lineLimit(1)
+                            .allowsTightening(true)
+                            .minimumScaleFactor(0.75)
+
+                        if let rank = me.rank {
+                            LeaderboardMedalBadge(rank: rank)
+                        }
                     }
 
-                    Text(me.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : me.username)
-                        .font(.system(size: 16.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(TotoroxTheme.textPrimary)
-                        .lineLimit(1)
-                        .allowsTightening(true)
-                        .minimumScaleFactor(0.75)
+                    if let frame = me.frame {
+                        TitleBadgePillView(
+                            frame: frame,
+                            compact: true,
+                            animate: true,
+                            sizeScale: 0.76,
+                            maxWidth: 172
+                        )
+                    }
 
                     Text(
                         me.rank.map { language.text("community.leaderboard.my_rank_fmt", $0, formatVND(me.totalTopupVnd)) }
@@ -618,7 +631,6 @@ struct CommunityView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.80)
                 }
-                .padding(.top, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
@@ -941,34 +953,47 @@ struct CommunityView: View {
             Text("#\(entry.rank)")
                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                 .foregroundStyle(entry.isMe ? TotoroxTheme.mintAccent : TotoroxTheme.textSecondary)
-                .frame(minWidth: 30, alignment: .leading)
+                .frame(width: 32, alignment: .leading)
 
-            AvatarWithTitleClusterView(
+            TitleAvatarFrameView(
                 username: entry.displayName,
                 frame: entry.frame,
-                avatarSize: 34,
+                size: 36,
                 customImage: (entry.isMe && !entry.isAnonymous) ? avatarStore.avatarImage(for: entry.userId) : nil,
                 avatarUrl: entry.isAnonymous ? nil : entry.avatarUrl,
                 isAnonymous: entry.isAnonymous,
                 animate: true
             )
+            .frame(width: 42, height: 42)
 
-            HStack(spacing: 5) {
-                Text(entry.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : entry.displayName)
-                    .font(.system(size: rowTitleSize, weight: .semibold))
-                    .foregroundStyle(TotoroxTheme.textPrimary)
-                    .lineLimit(1)
-                    .allowsTightening(true)
-                    .minimumScaleFactor(0.75)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text(entry.isAnonymous ? (isVietnamese ? "Ẩn danh" : "Anonymous") : entry.displayName)
+                        .font(.system(size: rowTitleSize, weight: .semibold))
+                        .foregroundStyle(TotoroxTheme.textPrimary)
+                        .lineLimit(1)
+                        .allowsTightening(true)
+                        .minimumScaleFactor(0.78)
 
-                if entry.isMe {
-                    Text(language.text("community.leaderboard.you_tag"))
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(TotoroxTheme.mintAccent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.18 : 0.12))
-                        .clipShape(Capsule())
+                    if entry.isMe {
+                        Text(language.text("community.leaderboard.you_tag"))
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(TotoroxTheme.mintAccent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(TotoroxTheme.mintAccent.opacity(isDark ? 0.18 : 0.12))
+                            .clipShape(Capsule())
+                    }
+                }
+
+                if let frame = entry.frame {
+                    TitleBadgePillView(
+                        frame: frame,
+                        compact: true,
+                        animate: true,
+                        sizeScale: 0.72,
+                        maxWidth: 156
+                    )
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -981,7 +1006,7 @@ struct CommunityView: View {
                 .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(entry.isMe ? TotoroxTheme.mintAccent.opacity(isDark ? 0.16 : 0.10) : Color.clear)
         .overlay(alignment: .leading) {
