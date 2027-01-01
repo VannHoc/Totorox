@@ -14,6 +14,8 @@ final class EvoProfileThinClientTests: XCTestCase {
         XCTAssertTrue(AovModMergerEngine.isEvoProfileInventoryPath("Resources/1.64.1/Vanhoc_Milo/vanhoc_milo_167.assetbundle"))
         XCTAssertTrue(AovModMergerEngine.isEvoProfileInventoryPath("Resources/1.64.1/AssetBundle/ResourcePackerInfoSetAll.assetbundle"))
         XCTAssertTrue(AovModMergerEngine.isEvoProfileInventoryPath("Resources/1.64.1/Languages/VN_Garena_VN/languageMap.txt"))
+        XCTAssertTrue(AovModMergerEngine.isEvoProfileInventoryPath("Resources/1.64.1/Languages/VN_Garena_VN/lanMapIncremental.txt"))
+        XCTAssertTrue(AovModMergerEngine.isServerConfigPath("Resources/1.64.1/Languages/VN_Garena_VN/lanMapIncremental.txt"))
 
         XCTAssertFalse(AovModMergerEngine.isEvoProfileInventoryPath("Resources/1.64.1/Databin/__totorox_evo_profile.json"))
         XCTAssertFalse(AovModMergerEngine.isEvoProfileInventoryPath("Resources/1.64.1/Sound/iOS/Vietnamese/Hero_WuKong_Show.bnk"))

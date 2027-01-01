@@ -670,6 +670,8 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 || normalizedKey.hasSuffix("resourceverificationinfosetall.assetbundle")
             let isLanguageMap = normalizedKey.hasSuffix("/languagemap.txt")
                 || normalizedKey == "languagemap.txt"
+                || normalizedKey.hasSuffix("/lanmapincremental.txt")
+                || normalizedKey == "lanmapincremental.txt"
             let isCorePkg = normalizedKey.hasSuffix("kernellua.pkg.bytes")
                 || normalizedKey.hasSuffix("heroinfolua.pkg.bytes")
                 || normalizedKey.hasSuffix("commonactions.pkg.bytes")
@@ -1656,7 +1658,9 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 && !key.contains("loadingnotice")
                 && !key.contains("allshared")
                 && !isRPackRedirectPath("/" + key))
-        let clientOnly = key.hasPrefix("languages/") && !key.hasSuffix("languagemap.txt")
+        let clientOnly = key.hasPrefix("languages/")
+            && !key.hasSuffix("languagemap.txt")
+            && !key.hasSuffix("lanmapincremental.txt")
         return key != "databin/__totorox_evo_profile.json"
             && !heavy
             && !clientOnly
@@ -1728,6 +1732,8 @@ public final class AovModMergerEngine: @unchecked Sendable {
             || lower == "version.txt"
             || lower.hasSuffix("/languagemap.txt")
             || lower == "languagemap.txt"
+            || lower.hasSuffix("/lanmapincremental.txt")
+            || lower == "lanmapincremental.txt"
             || lower.hasSuffix("resourcepackerinfosetall.assetbundle")
             || lower.hasSuffix("resourceverificationinfosetall.assetbundle")
     }

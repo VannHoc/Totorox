@@ -2698,6 +2698,12 @@ struct OverwriteFileView: View {
                     rootURL: rawExtractedRoot,
                     targetBundleID: targetApp.bundleID
                 )
+                AovRVerSyncEngine.rebaseStagedRVerIfNeeded(
+                    stagingRoot: rawExtractedRoot,
+                    targetBaseRoot: destinationDir,
+                    mappings: mappings,
+                    log: log
+                )
             }
             let preflight = await engine.preflightMappedFiles(
                 mappings,

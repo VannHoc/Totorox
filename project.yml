@@ -108,8 +108,8 @@ targets:
       base:
         PRODUCT_NAME: Totorox
         PRODUCT_BUNDLE_IDENTIFIER: com.vannhoc.totorox
-        MARKETING_VERSION: "4.1"
-        CURRENT_PROJECT_VERSION: "11"
+        MARKETING_VERSION: "4.1.1"
+        CURRENT_PROJECT_VERSION: "12"
         ENABLE_TESTABILITY: YES
         HEADER_SEARCH_PATHS:
           - "$(SRCROOT)/Totorox"

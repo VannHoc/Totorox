@@ -606,6 +606,13 @@ public enum TotoInstaller {
         do {
             let res = try reader.extract(to: staging)
 
+            // Tự động đồng bộ RVer theo bản gốc trên thiết bị nếu lệch hotfix (VD mod .15 cài lên game .16+)
+            _ = AovRVerSyncEngine.rebaseStagedRVerIfNeeded(
+                stagingRoot: staging,
+                targetBaseRoot: base,
+                stagedRelativePaths: res.files
+            )
+
             let touched = (res.files + res.deletes).filter { !isInside($0, dirs: replaceDirs) }
             var replacedExistingDirs: [String] = []
             var backups: [String] = []

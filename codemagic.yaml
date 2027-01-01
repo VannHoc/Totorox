@@ -35,10 +35,10 @@ workflows:
 
       - name: Package .ipa
         script: |
-          rm -rf Payload Totorox-4.1.ipa
+          rm -rf Payload Totorox-4.1.1.ipa
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/*.app Payload/
-          zip -r -9 Totorox-4.1.ipa Payload
-          ls -lh Totorox-4.1.ipa
+          zip -r -9 Totorox-4.1.1.ipa Payload
+          ls -lh Totorox-4.1.1.ipa
     artifacts:
-      - Totorox-4.1.ipa
+      - Totorox-4.1.1.ipa

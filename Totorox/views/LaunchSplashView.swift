@@ -37,7 +37,7 @@ struct LaunchSplashView: View {
     private var appDisplayVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "AppReleaseDisplayVersion") as? String
             ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-            ?? "4.1"
+            ?? "4.1.1"
     }
 
     private static func resolveSplashVideoURL() -> URL? {
