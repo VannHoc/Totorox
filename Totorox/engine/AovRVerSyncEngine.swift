@@ -611,7 +611,9 @@ public enum AovRVerSyncEngine {
         guard uncompressedSize > 0, uncompressedSize < 50_000_000 else {
             throw RVerError.lz4Failed("invalid uncompressedSize \(uncompressedSize)")
         }
-        var output = Data(count: uncompressedSize)
+        // Cấp dư 64 byte tránh quirk của Apple libcompression khi output vừa khít dst_size.
+        let dstCapacity = uncompressedSize + 64
+        var output = Data(count: dstCapacity)
         let decodedSize = output.withUnsafeMutableBytes { dstPtr -> Int in
             compressed.withUnsafeBytes { srcPtr -> Int in
                 guard let dst = dstPtr.bindMemory(to: UInt8.self).baseAddress,
@@ -620,7 +622,7 @@ public enum AovRVerSyncEngine {
                 }
                 return compression_decode_buffer(
                     dst,
-                    uncompressedSize,
+                    dstCapacity,
                     src,
                     compressed.count,
                     nil,
@@ -631,15 +633,13 @@ public enum AovRVerSyncEngine {
         guard decodedSize > 0 else {
             throw RVerError.lz4Failed("compression_decode_buffer returned 0")
         }
-        if decodedSize < uncompressedSize {
-            output.count = decodedSize
-        }
+        output.count = min(decodedSize, uncompressedSize)
         return output
     }
 
     public static func lz4CompressRaw(_ raw: Data) throws -> Data {
         guard !raw.isEmpty else { return Data() }
-        let maxDst = max(64, raw.count + (raw.count / 255) + 32)
+        let maxDst = max(4096, raw.count * 2 + 256)
         var output = Data(count: maxDst)
         let encodedSize = output.withUnsafeMutableBytes { dstPtr -> Int in
             raw.withUnsafeBytes { srcPtr -> Int in
@@ -657,11 +657,32 @@ public enum AovRVerSyncEngine {
                 )
             }
         }
-        guard encodedSize > 0 else {
-            throw RVerError.lz4Failed("compression_encode_buffer returned 0")
+        if encodedSize > 0 {
+            output.count = encodedSize
+            return output
         }
-        output.count = encodedSize
-        return output
+        // Apple libcompression trả về 0 cho COMPRESSION_LZ4_RAW với dữ liệu ngắn/khó nén
+        // (VD UnityFS infoRaw ~91 byte). Fallback sang LZ4 raw literal-only block chuẩn
+        // 100% tương thích UnityFS LZ4_decompress_safe & compression_decode_buffer.
+        return encodeLZ4LiteralOnlyBlock(raw)
+    }
+
+    private static func encodeLZ4LiteralOnlyBlock(_ raw: Data) -> Data {
+        let count = raw.count
+        var out = Data(capacity: count + (count / 255) + 4)
+        if count < 15 {
+            out.append(UInt8(count << 4))
+        } else {
+            out.append(0xF0)
+            var rem = count - 15
+            while rem >= 255 {
+                out.append(255)
+                rem -= 255
+            }
+            out.append(UInt8(rem))
+        }
+        out.append(raw)
+        return out
     }
 
     // MARK: - Binary Helpers

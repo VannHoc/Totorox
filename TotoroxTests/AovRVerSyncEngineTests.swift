@@ -192,7 +192,11 @@ final class AovRVerSyncEngineTests: XCTestCase {
         let tmp = fm.temporaryDirectory.appendingPathComponent("RVerSyncDirect_\(UUID().uuidString)", isDirectory: true)
         let staging = tmp.appendingPathComponent("staging", isDirectory: true)
         let device = tmp.appendingPathComponent("device", isDirectory: true)
-        defer { try? fm.removeItem(at: tmp) }
+        defer {
+            if fm.fileExists(atPath: tmp.path) {
+                try? fm.removeItem(at: tmp)
+            }
+        }
 
         let rvRel = "Resources/1.64.1/assetbundle/resourceverificationinfosetall.assetbundle"
         let heroSkinRel = "Resources/1.64.1/Databin/Client/Actor/heroSkin.bytes"
@@ -262,7 +266,11 @@ final class AovRVerSyncEngineTests: XCTestCase {
         let tmp = fm.temporaryDirectory.appendingPathComponent("RVerSyncMilo_\(UUID().uuidString)", isDirectory: true)
         let staging = tmp.appendingPathComponent("staging", isDirectory: true)
         let device = tmp.appendingPathComponent("device", isDirectory: true)
-        defer { try? fm.removeItem(at: tmp) }
+        defer {
+            if fm.fileExists(atPath: tmp.path) {
+                try? fm.removeItem(at: tmp)
+            }
+        }
 
         let rvRel = "Resources/1.64.1/assetbundle/resourceverificationinfosetall.assetbundle"
         let miloRel = "Resources/1.64.1/Vanhoc_Milo/VANHOC_MILO_3183B6A3DB2A2877"
@@ -326,7 +334,11 @@ final class AovRVerSyncEngineTests: XCTestCase {
         let tmp = fm.temporaryDirectory.appendingPathComponent("RVerSyncSame_\(UUID().uuidString)", isDirectory: true)
         let staging = tmp.appendingPathComponent("staging", isDirectory: true)
         let device = tmp.appendingPathComponent("device", isDirectory: true)
-        defer { try? fm.removeItem(at: tmp) }
+        defer {
+            if fm.fileExists(atPath: tmp.path) {
+                try? fm.removeItem(at: tmp)
+            }
+        }
 
         let rvRel = "Resources/1.64.1/assetbundle/resourceverificationinfosetall.assetbundle"
         let deviceRV = try makeSyntheticRVerBundle(
