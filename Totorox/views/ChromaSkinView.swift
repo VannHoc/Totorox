@@ -1223,6 +1223,21 @@ struct ChromaSkinView: View {
             return
         }
 
+        let is3105Input: Bool = {
+            if url.pathExtension.lowercased() == "3105" { return true }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+            defer { try? h.close() }
+            let head = (try? h.read(upToCount: 10)) ?? Data()
+            return head.starts(with: Data("3105PATCH\0".utf8))
+        }()
+        if is3105Input {
+            errorEndpoint = "/api/v1/skin-color/open"
+            alertMessage = AppLanguage.current.text("error.unsupported_3105")
+            return
+        }
+
         isOpening = true
         openingMessage = isVi ? "Đang tải & phân tích skin trong gói..." : "Uploading & scanning skins..."
         exportResult = nil

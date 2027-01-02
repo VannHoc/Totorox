@@ -197,44 +197,12 @@ struct PatchProject: Codable, Identifiable, Hashable {
     }
 }
 
-enum PatchProjectAccessPolicy {
-    static func canInspectContents(
-        project: PatchProject,
-        isAuthorCopy: Bool
-    ) -> Bool {
-        !project.isPrivate || isAuthorCopy
-    }
-
-    static func shouldMaterializeWorkspace(
-        project: PatchProject,
-        isAuthorCopy: Bool
-    ) -> Bool {
-        canInspectContents(project: project, isAuthorCopy: isAuthorCopy)
-    }
-}
-
 struct PatchPackageSummary: Equatable, Identifiable {
     var id: UUID { packageID }
     let packageID: UUID
     let schemaVersion: Int
     let isPasswordProtected: Bool
     let keyFingerprint: Data
-}
-
-struct PatchPackageOrigin: Codable, Equatable, Hashable {
-    let repositoryName: String
-    let repositoryURL: URL
-    let packageIdentifier: String
-}
-
-struct EncodedPatchPackage {
-    let data: Data
-    let contentKey: Data
-}
-
-struct DecodedPatchPackage {
-    let project: PatchProject
-    let contentKey: Data
 }
 
 enum PatchPackageError: Error, Equatable {
@@ -332,7 +300,6 @@ enum PatchPackageLimits {
 }
 
 enum PatchPathValidator {
-    private static let applicationRoot = "/private/var/mobile/Containers/Data/Application"
 
     static func canonicalBundleIdentifier(_ rawValue: String) throws -> String {
         let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -386,41 +353,5 @@ enum PatchPathValidator {
             throw PatchPackageError.unsafeTargetPath
         }
         return components.joined(separator: "/")
-    }
-
-    static func resolveTargetURL(
-        bundleID: String,
-        relativePath: String,
-        containerRoot: URL
-    ) throws -> URL {
-        _ = try canonicalBundleIdentifier(bundleID)
-        let path = try canonicalRelativePath(relativePath)
-        let root = canonicalFileURL(containerRoot)
-
-        guard root.deletingLastPathComponent().path == applicationRoot,
-              UUID(uuidString: root.lastPathComponent) != nil
-        else {
-            throw PatchPackageError.unsafeTargetPath
-        }
-
-        return try resolveContainedTargetURL(relativePath: path, containerRoot: root)
-    }
-
-    static func resolveContainedTargetURL(relativePath: String, containerRoot: URL) throws -> URL {
-        let path = try canonicalRelativePath(relativePath)
-        let root = canonicalFileURL(containerRoot)
-        let target = root.appendingPathComponent(path, isDirectory: false).standardizedFileURL
-        guard target.path.hasPrefix(root.path + "/") else {
-            throw PatchPackageError.unsafeTargetPath
-        }
-        return target
-    }
-
-    static func canonicalFileURL(_ url: URL) -> URL {
-        var path = url.standardizedFileURL.path
-        if path == "/var" || path.hasPrefix("/var/") {
-            path = "/private" + path
-        }
-        return URL(fileURLWithPath: path, isDirectory: url.hasDirectoryPath).standardizedFileURL
     }
 }

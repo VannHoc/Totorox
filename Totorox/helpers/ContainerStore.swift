@@ -252,35 +252,6 @@ enum ContainerStore {
         return map
     }
 
-    static func refreshUUIDMap() {
-        var map = (containerUUIDToBundleIDMap() as? [String: String] ?? [:]).filter { key, val in
-            !val.isEmpty && UUID(uuidString: val) == nil && val.caseInsensitiveCompare(key) != .orderedSame
-        }
-        for (identifier, containerPath) in containerManagerPairs() {
-            // Class-2 identifiers are bundle ids on older builds and the
-            // container UUID on newer ones. Only the bundle-id shape can be
-            // mapped here; the UUID shape is resolved from the container's
-            // metadata plist instead of paying a lease per entry.
-            guard isValidAppBundleID(identifier) else { continue }
-            let uuid = (containerPath as NSString).lastPathComponent
-            guard UUID(uuidString: uuid) != nil,
-                  uuid.caseInsensitiveCompare(identifier) != .orderedSame else { continue }
-            map[uuid] = identifier
-            map[uuid.uppercased()] = identifier
-            map[uuid.lowercased()] = identifier
-        }
-        uuidMapLock.lock()
-        if let existing = _uuidMap {
-            for (k, v) in existing where !v.isEmpty && UUID(uuidString: v) == nil && v.caseInsensitiveCompare(k) != .orderedSame {
-                if map[k] == nil {
-                    map[k] = v
-                }
-            }
-        }
-        _uuidMap = map
-        uuidMapLock.unlock()
-    }
-
     static func clearUUIDMap() {
         uuidMapLock.lock()
         _uuidMap = nil
@@ -418,37 +389,6 @@ enum ContainerStore {
         return nil
     }
 
-    // MARK: Primary — MobileInstallation / LSApplicationWorkspace
-
-    static func installedAppsFromAPI() -> [InstalledApp] {
-        let raw = installedAppInfo() as? [String: [String: Any]] ?? [:]
-        var apps: [InstalledApp] = []
-        var missingContainer = 0
-        for (bundleID, info) in raw {
-            var containerPath = info["container"] as? String ?? ""
-            if containerPath.isEmpty {
-                var lookupError: NSString?
-                if let resolved = MCMActivateContainerPath(2, bundleID, false, &lookupError),
-                   isApplicationContainerPath(resolved) {
-                    containerPath = resolved
-                } else {
-                    missingContainer += 1
-                }
-            }
-            // Skip entries we cannot browse — empty path is dropped by mergers anyway.
-            guard !containerPath.isEmpty else { continue }
-            apps.append(InstalledApp(
-                bundleID: bundleID,
-                name: info["name"] as? String ?? "",
-                containerPath: containerPath,
-                version: info["version"] as? String ?? "",
-                icon: info["icon"] as? UIImage
-            ))
-        }
-        log("browser: LS/API apps=\(apps.count) raw=\(raw.count) missingContainer=\(missingContainer)")
-        return apps
-    }
-
     static func applicationBundleMetadataCatalog() -> [String: ApplicationBundleMetadata] {
         var catalog: [String: ApplicationBundleMetadata] = [:]
         for root in applicationBundleRoots {
@@ -460,119 +400,7 @@ enum ContainerStore {
         return catalog
     }
 
-    static func applyingBundleMetadata(
-        to apps: [InstalledApp],
-        catalog: [String: ApplicationBundleMetadata]
-    ) -> [InstalledApp] {
-        apps.map { app in
-            guard let metadata = catalog[app.bundleID] else { return app }
-            return InstalledApp(
-                bundleID: app.bundleID,
-                name: AppDisplayNamePolicy.resolve(
-                    bundleID: app.bundleID,
-                    candidates: [metadata.displayName, app.name]
-                ),
-                containerPath: app.containerPath,
-                version: app.version.isEmpty ? metadata.version : app.version,
-                icon: app.icon
-            )
-        }
-    }
-
-    static func dynamicAppIdentifiers() -> [String] {
-        var enumerationError: NSString?
-        let identifiers = MCMEnumerateIdentifiersForClass(2, 1_024, &enumerationError)
-        let enumerationDetail = enumerationError.map { String($0) } ?? "none"
-        log("browser: MCM class-2 identifiers=\(identifiers.count) detail=\(enumerationDetail)")
-        return identifiers
-    }
-
-    static func installedAppsFromMCM(
-        identifiers: [String]? = nil,
-        bundleMetadata: [String: ApplicationBundleMetadata] = [:]
-    ) -> [InstalledApp] {
-        let identifiers = identifiers ?? dynamicAppIdentifiers()
-
-        var apps: [InstalledApp] = []
-        for (index, bundleID) in identifiers.enumerated() {
-            var lookupError: NSString?
-            guard let containerPath = MCMActivateContainerPath(2, bundleID, false, &lookupError) else {
-                let lookupDetail = lookupError.map { String($0) } ?? "no path"
-                if index < 3 { log("mcm[\(index)]: \(bundleID) -> \(lookupDetail)") }
-                continue
-            }
-            if index < 3 { log("mcm[\(index)]: \(bundleID) -> \(containerPath)") }
-
-            let rawInfo = appInfoForBundleID(bundleID) as? [String: Any] ?? [:]
-            let metadata = bundleMetadata[bundleID]
-            apps.append(InstalledApp(
-                bundleID: bundleID,
-                name: AppDisplayNamePolicy.resolve(
-                    bundleID: bundleID,
-                    candidates: [metadata?.displayName, rawInfo["name"] as? String]
-                ),
-                containerPath: containerPath,
-                version: rawInfo["version"] as? String ?? metadata?.version ?? "",
-                icon: rawInfo["icon"] as? UIImage
-            ))
-        }
-        log("browser: MCM resolved \(apps.count)/\(identifiers.count) app paths")
-        return apps
-    }
-
     // MARK: LaunchServices store discovery
-
-    static func installedAppsFromMHACandidates(
-        identifiers: [String],
-        bundleMetadata: [String: ApplicationBundleMetadata] = [:],
-        progress: (([InstalledApp]) -> Void)? = nil
-    ) -> [InstalledApp] {
-        guard !identifiers.isEmpty else {
-            log("browser: MHA catalog returned no bundle candidates")
-            return []
-        }
-
-        var apps: [InstalledApp] = []
-        for (index, bundleID) in identifiers.enumerated() {
-            var lookupError: NSString?
-            guard let containerPath = MCMActivateContainerPath(
-                2,
-                bundleID,
-                false,
-                &lookupError
-            ),
-                  isApplicationContainerPath(containerPath) else {
-                if index < 3 {
-                    let detail = lookupError.map { String($0) } ?? "invalid app-data path"
-                    log("mha-candidate[\(index)]: \(bundleID) -> \(detail)")
-                }
-                continue
-            }
-
-            let rawInfo = appInfoForBundleID(bundleID) as? [String: Any] ?? [:]
-            let metadata = bundleMetadata[bundleID]
-            apps.append(InstalledApp(
-                bundleID: bundleID,
-                name: AppDisplayNamePolicy.resolve(
-                    bundleID: bundleID,
-                    candidates: [metadata?.displayName, rawInfo["name"] as? String]
-                ),
-                containerPath: containerPath,
-                version: rawInfo["version"] as? String ?? metadata?.version ?? "",
-                icon: rawInfo["icon"] as? UIImage
-            ))
-            if apps.count <= 5 {
-                log("browser: MHA-C2 resolved \(bundleID) -> \(containerPath)")
-            }
-            if apps.count.isMultiple(of: 8) {
-                progress?(apps)
-            }
-        }
-
-        progress?(apps)
-        log("browser: MHA-C2 resolved \(apps.count)/\(identifiers.count) bundle candidates")
-        return apps
-    }
 
     private static func applicationBundleMetadata(
         at rootPath: String,
@@ -871,12 +699,6 @@ enum ContainerStore {
         return identifiers
     }
 
-    /// Đường dẫn data container lấy trực tiếp từ csstore (không cần MCM activate).
-    static func launchServicesContainerPath(for bundleID: String) -> String? {
-        guard !bundleID.isEmpty else { return nil }
-        return ContainerMetadataCache.shared.cachedLSStore?.pathByBundleID[bundleID]
-    }
-
     /// Mọi path container mà csstore gán cho một bundle ID. Store có thể giữ lại
     /// nhiều UUID của các lần cài cũ; pathByBundleID chỉ lấy ĐẦU TIÊN (thứ tự dict
     /// ngẫu nhiên), nên một lần quét có thể rơi trúng path đã xoá và tưởng app mất.
@@ -974,12 +796,6 @@ enum ContainerStore {
             return nil
         }
         return resolved
-    }
-
-    /// Group id của App Group container từ csstore.
-    static func launchServicesGroupID(forContainerPath path: String) -> String? {
-        let canonical = ContainerDiscoveryMerger.canonicalPath(path)
-        return ContainerMetadataCache.shared.cachedLSStore?.groupIDByContainerPath[canonical]
     }
 
     static func isApplicationContainerPath(_ path: String) -> Bool {
@@ -1904,32 +1720,6 @@ enum ContainerStore {
         return actual.caseInsensitiveCompare(expectedBundleID) != .orderedSame
     }
 
-    static func containersFromFilesystem() -> [InstalledApp] {
-        let grantedDirectories = enumerateDirectoriesWithTraversalGrant(path: appDataRoot)
-        let dirs: [String]
-        if grantedDirectories.isEmpty {
-            dirs = enumerateDirectories(path: appDataRoot)
-            log("browser: filesystem root=\(appDataRoot) no traversal grant, POSIX enumerated \(dirs.count) containers")
-        } else {
-            dirs = grantedDirectories
-            log("browser: filesystem root=\(appDataRoot) traversal enumerated \(dirs.count) containers")
-        }
-        let apps = dirs.compactMap { dir -> InstalledApp? in
-            let uuid = (dir as NSString).lastPathComponent
-            guard UUID(uuidString: uuid) != nil else { return nil }
-            let fallback = ContainerIdentityResolver.fallbackIdentity(containerPath: dir)
-            return InstalledApp(
-                bundleID: fallback.bundleID,
-                name: fallback.displayName,
-                containerPath: dir,
-                version: "",
-                icon: nil
-            )
-        }
-        log("browser: filesystem accepted \(apps.count)/\(dirs.count) app containers")
-        return apps
-    }
-
     static func inferredApp(
         for fallback: InstalledApp,
         knownAppsByBundleID: [String: InstalledApp],
@@ -2052,35 +1842,6 @@ enum ContainerStore {
 
         ContainerMetadataCache.shared.markUnresolved(uuid: uuid)
         return nil
-    }
-
-    static func inferUnidentifiedApps(
-        in apps: [InstalledApp],
-        knownApps: [InstalledApp],
-        launchServicesIdentifiers: Set<String> = []
-    ) -> [InstalledApp] {
-        let knownByBundleID = Dictionary(knownApps.map { ($0.bundleID, $0) }, uniquingKeysWith: { first, _ in first })
-        var inferredCount = 0
-        let result = apps.enumerated().map { index, app -> InstalledApp in
-            guard UUID(uuidString: app.bundleID) != nil,
-                  let inferred = autoreleasepool(invoking: {
-                      inferredApp(
-                        for: app,
-                        knownAppsByBundleID: knownByBundleID,
-                        launchServicesIdentifiers: launchServicesIdentifiers
-                      )
-                  }) else {
-                return app
-            }
-            inferredCount += 1
-            if inferredCount <= 5 {
-                log("browser: inferred \((app.containerPath as NSString).lastPathComponent) -> \(inferred.bundleID)")
-            }
-            return inferred
-        }
-        let unresolvedCount = result.filter { UUID(uuidString: $0.bundleID) != nil }.count
-        log("browser: inferred identities for \(inferredCount)/\(apps.count) merged containers; unresolved=\(unresolvedCount)")
-        return result
     }
 
     // MARK: File browsing
@@ -2537,28 +2298,5 @@ enum ContainerStore {
             )
         }
         return entries
-    }
-
-    static func readTextFile(at path: String, limit: Int = 200_000) -> String {
-        let resolvedPath = ensureContainerAccess(for: path)
-        guard let handle = FileHandle(forReadingAtPath: resolvedPath) else {
-            return "Unable to read file."
-        }
-        defer { try? handle.close() }
-
-        let requestedBytes = max(0, limit)
-        let totalBytes = Int((try? handle.seekToEnd()) ?? 0)
-        _ = try? handle.seek(toOffset: 0)
-        // Read at most `limit` bytes so a multi-gigabyte log or binary is never loaded into memory.
-        let data = (try? handle.read(upToCount: requestedBytes)) ?? Data()
-        let isTruncated = totalBytes > requestedBytes
-
-        if let text = String(data: data, encoding: .utf8) {
-            return isTruncated ? text + "\n… [truncated]" : text
-        }
-        if let text = String(data: data, encoding: .utf16) {
-            return isTruncated ? text + "\n… [truncated]" : text
-        }
-        return "Binary data (\(max(totalBytes, data.count)) bytes) — not text."
     }
 }

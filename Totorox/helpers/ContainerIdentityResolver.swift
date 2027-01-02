@@ -26,15 +26,6 @@ enum ContainerResolution: Equatable {
 }
 
 enum ContainerIdentityResolver {
-    static func fallbackIdentity(containerPath: String) -> ContainerMetadata {
-        let identifier = (containerPath as NSString).lastPathComponent
-        let shortIdentifier = String(identifier.prefix(8))
-        return ContainerMetadata(
-            bundleID: identifier,
-            displayName: "Container \(shortIdentifier)"
-        )
-    }
-
     static func resolve(
         containerPath: String,
         grantAccess: (String) -> Int64,

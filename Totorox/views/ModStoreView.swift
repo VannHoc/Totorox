@@ -3845,30 +3845,6 @@ private struct ModStoreItemRow: View {
         .disabled(isDisabled)
     }
 
-    private func aovSecondaryButton(
-        title: String,
-        symbol: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.system(size: 12.5, weight: .bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .foregroundStyle(accentColor)
-                .frame(maxWidth: .infinity)
-                .frame(height: 42)
-                .background(innerSurfaceColor)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(accentColor.opacity(0.35), lineWidth: 1)
-                )
-        }
-        .buttonStyle(TotoroxPressScaleStyle())
-        .disabled(isDisabled)
-    }
-
     private func avatarBadge(size: CGFloat = 46, cornerRadius: CGFloat = 12) -> some View {
         let info = avatarSymbolOrInitial
         return ZStack {

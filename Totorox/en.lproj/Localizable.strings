@@ -124,7 +124,7 @@
 "onboarding.feature_merge_title" = "Arcane Fusion & Renewal";
 "onboarding.feature_merge_desc" = "Unite multiple mods, enduring through every update.";
 "onboarding.feature_files_title" = "Absolute File Dominion";
-"onboarding.feature_files_desc" = "Command .toto, .3105, and .zip at will.";
+"onboarding.feature_files_desc" = "Command .toto and .zip at will.";
 "onboarding.versions_title" = "Supported iOS";
 "onboarding.versions_subtitle" = "Verified compatible versions.";
 "onboarding.full" = "Full";
@@ -245,11 +245,8 @@
 "auth.title_register" = "Create Account";
 "auth.subtitle_login" = "1 active device per account";
 "auth.subtitle_register" = "Register free, redeem key in Settings";
-"auth.username_label" = "Username";
 "auth.username_placeholder" = "Enter username";
-"auth.password_label" = "Password";
 "auth.password_placeholder" = "Enter password";
-"auth.confirm_password_label" = "Confirm Password";
 "auth.confirm_password_placeholder" = "Re-enter password";
 "auth.login_button" = "Sign In";
 "auth.register_button" = "Create Account";
@@ -288,8 +285,6 @@
 "converter.header.title" = "Format Converter";
 "converter.label.source_format" = "Source";
 "converter.label.target_format" = "Output";
-"converter.dir.zip_to_patch" = ".zip ➔ .3105";
-"converter.dir.patch_to_zip" = ".3105 ➔ .zip";
 "converter.badge.zip_source" = "Source .zip";
 "converter.badge.3105_source" = "Source .3105";
 "converter.badge.toto_source" = "Source .toto";
@@ -298,7 +293,6 @@
 "converter.dropzone.pick_3105" = "Select .3105 file";
 "converter.dropzone.pick_toto" = "Select .toto file";
 "converter.label.toto_author" = "Author Name (.toto)";
-"converter.placeholder.toto_author" = "e.g. Totorox";
 "converter.summary.toto_valid" = ".toto Package: %@\nAuthor: %@ • %lld files • %@\nTarget: %@";
 "converter.summary.toto_signed" = "Signed & Verified";
 "converter.summary.toto_unsigned" = "Local Package";
@@ -419,7 +413,6 @@
 "merge.result.share_output" = "Save / Share .zip File";
 "merge.history.title" = "Mod Merge History";
 "merge.history.clear" = "Clear";
-"merge.history.meta" = "%@ • %lld files • %lld conflicts";
 "merge.history.send_action" = "Overwrite";
 "merge.sterilize.title" = "Sanitize";
 "merge.sterilize.badge_on" = "On";
@@ -511,15 +504,11 @@
 "overwrite.error.decrypt_failed" = "Failed to decrypt .3105 package: %@";
 "overwrite.error.size_limit" = "Patch package exceeds the 3.6 GB extraction limit.";
 "overwrite.error.unzip_failed" = "Failed to extract archive: %@";
-"overwrite.outcome.nav_title" = "Operation Summary";
 "overwrite.outcome.done" = "Done";
 "overwrite.outcome.cancelled" = "Operation Cancelled";
 "overwrite.outcome.success" = "Completed Successfully!";
 "overwrite.outcome.partial" = "Completed with Some Errors";
 "overwrite.outcome.summary" = "Succeeded: %lld • Failed: %lld • Skipped: %lld";
-"overwrite.outcome.succeeded_section" = "Succeeded (%lld)";
-"overwrite.outcome.failed_section" = "Failed (%lld)";
-"overwrite.outcome.skipped_section" = "Skipped (%lld)";
 
 /* --- Tab 2: Folder Explorer --- */
 "folders.quick.documents" = "Documents Folder";
@@ -601,28 +590,9 @@
 "error.replace.symlink_unsupported" = "Symbolic links are not supported.";
 "error.replace.source_too_large" = "Source file exceeds the allowed size limit.";
 "error.replace.failed" = "Could not replace target file.";
-"error.filemanager.source_missing" = "The source item no longer exists.";
-"error.filemanager.destination_missing" = "The destination directory does not exist.";
-"error.filemanager.item_exists" = "An item with that name already exists.";
 "error.filemanager.invalid_name" = "The file or folder name is invalid.";
 "error.filemanager.name_too_long" = "The name exceeds the maximum path length.";
-"error.filemanager.recursive_dest" = "You cannot move or copy a folder inside itself.";
-"error.filemanager.dest_not_dir" = "Destination must be a directory.";
-"error.filemanager.source_is_dir" = "This operation does not support directories.";
-"error.filemanager.dest_is_dir" = "Cannot overwrite a directory with a file.";
 "error.filemanager.symlink_unsupported" = "Symbolic links are not supported.";
-"error.filemanager.insufficient_space" = "There is not enough storage space for this operation.";
-"error.filemanager.source_too_large" = "The item exceeds the supported size limit.";
-"error.filemanager.unsafe_archive" = "The archive contains invalid or unsafe entry paths.";
-"error.filemanager.expansion_too_large" = "Archive expansion exceeds the 3.6 GB limit.";
-"error.filemanager.cannot_create" = "Could not create folder.";
-"error.filemanager.cannot_rename" = "Could not rename the item.";
-"error.filemanager.cannot_delete" = "Could not delete the item.";
-"error.filemanager.cannot_copy" = "Could not copy the item.";
-"error.filemanager.cannot_move" = "Could not move the item.";
-"error.filemanager.cannot_import" = "Could not import the file.";
-"error.filemanager.cannot_archive" = "Could not create ZIP archive.";
-"error.filemanager.cannot_extract" = "Could not extract ZIP archive.";
 "error.fileio.invalid_destination" = "Destination path is invalid or escapes the target folder.";
 
 /* --- Light / Dark Theme & In-App Mod Store --- */
@@ -663,19 +633,15 @@
 "modstore.action.download_save" = "Download & Save / Share";
 "modstore.action.cached_save" = "Save / Share (Saved)";
 "modstore.action.download_n_files" = "Download %lld Mods";
-"modstore.action.merge_and_download" = "Merge & Download %lld Mods";
 "modstore.action.download_short" = "Download";
 "modstore.download_complete" = "Download complete";
 "modstore.download_failed" = "Download failed";
 "modstore.action.save_share" = "Save / Share";
 "modstore.action.overwrite_short" = "Overwrite";
-"modstore.action.send_to_merge_one" = "Download & Send to Merge";
 "modstore.action.send_to_merge_short" = "Send to Merge";
-"modstore.action.share_zip" = "Save / Share .zip File";
 "modstore.action.share_zip_short" = "Save / Share .zip";
 "modstore.action.delete_cached" = "Delete Saved Copy";
 "modstore.action.download_merge" = "Download & Merge %lld Mods";
-"modstore.action.cached_merge" = "Send %lld Saved Mods to Merge";
 "modstore.error.invalid_zip" = "Downloaded file is not a valid .zip archive.";
 "modstore.error.invalid_toto" = "Downloaded file is not a valid .toto package.";
 "modstore.error.toto_merge_unsupported" = "Cannot mix .toto and .zip files in the same merge. Please select files of the same format.";
@@ -695,7 +661,6 @@
 "overwrite.backup.clear_all_message" = "Saved pre-overwrite backup snapshots will be removed from device storage to free up space.";
 "overwrite.backup.badge_ready" = "Restorable";
 "overwrite.backup.badge_restored" = "Restored";
-"overwrite.backup.session_meta" = "%lld files (%lld replaced • %lld added) • %@";
 "overwrite.backup.detail_title" = "Overwritten Files";
 "overwrite.backup.filter_overwritten" = "Replaced (%lld)";
 "overwrite.backup.filter_added" = "Added (%lld)";
@@ -709,7 +674,6 @@
 "overwrite.backup.delete_confirm_message" = "The backup snapshot for this session will be deleted permanently. Current game files will remain untouched.";
 "overwrite.backup.restore_success" = "Restore completed! Reverted %lld original files and removed %lld newly added files.";
 "overwrite.backup.restore_partial" = "Restored %lld original files and removed %lld new files, with %lld errors.";
-"overwrite.backup.missing_snapshot" = "Original backup snapshot for this file is missing.";
 "overwrite.backup.container_activation_failed" = "Could not activate the target app container; restore aborted to avoid writing to a stale path.";
 "overwrite.backup.already_restored" = "This backup session has already been restored.";
 
@@ -731,7 +695,6 @@
 "catalog.sub.cam_xa" = "Drone View";
 "catalog.sub.mod_map" = "Custom Map";
 "catalog.sub.fix_lag" = "Lag Fix";
-"catalog.sub.menu_cheat" = "Cheat Menu";
 "catalog.sub.br_mod_skin" = "Mod Skin";
 "catalog.status.free" = "Free";
 "catalog.status.purchased" = "Unlocked";
@@ -750,9 +713,9 @@
 "modupdater.step1.scan_game" = "Scan on Device";
 "modupdater.step1.pick_zip" = "Choose ZIP";
 "modupdater.step2.title" = "Old Mod File to Update";
-"modupdater.step2.pick_button" = "Select Old Mod (.zip, .3105 or .toto)";
+"modupdater.step2.pick_button" = "Select Old Mod (.zip or .toto)";
 "modupdater.step2.change" = "Change";
-"modupdater.step2.password_placeholder" = "Decryption password (if locked .3105)";
+"modupdater.step2.password_placeholder" = "Decryption password (if locked .toto)";
 "modupdater.step2.upgrade_features" = "Restore full Sound, Recall & Buttons";
 "modupdater.step2.inspect_btn" = "Inspect Heroes & Skins in Old Mod";
 "modupdater.inspect.bundles" = "Preserves %lld 3D/Sound bundles";
@@ -775,6 +738,7 @@
 "modupdater.error.game_not_found" = "Could not find Arena of Valor Resources on this device. Open the game to download resources first, or pick a Resources.zip file.";
 "modupdater.error.invalid_resources" = "Selected file or folder is not a valid Arena of Valor Resources package.";
 "modupdater.error.missing_heroskin_table" = "Resources source is missing required Databin/Client/Actor/heroSkin.bytes.";
+"error.unsupported_3105" = "The .3105 format is not supported.";
 
 /* --- Link4m Verification Gate --- */
 "gate.sheet.title" = "Complete Link Verification";
@@ -791,7 +755,6 @@
 "community.button_title" = "Community";
 "community.title" = "Community";
 "community.online_fmt" = "%d online";
-"community.tab.chat" = "Chat";
 "community.tab.forum" = "Forum";
 "forum.detail_title" = "Post";
 "forum.empty" = "No posts yet. Be the first to post!";
@@ -818,7 +781,6 @@
 "community.leaderboard.my_rank_fmt" = "Rank #%lld · Total %@";
 "community.leaderboard.unranked_fmt" = "Unranked · Total %@";
 "community.leaderboard.hide_name_title" = "Hide my name on leaderboard";
-"community.leaderboard.hide_name_preview" = "Displayed when hidden: %@";
 "community.leaderboard.empty" = "No top-up leaderboard data yet.";
 "community.leaderboard.you_tag" = "You";
 "community.frames.your_progress" = "Your Unlock Progress";
@@ -926,7 +888,6 @@
 "modstore.cart.section_custom" = "Custom Skins";
 "modstore.purchased_badge" = "Owned";
 "modstore.tier.basic" = "Basic";
-"modstore.tier.price_fmt" = "Tier price: %@/skin";
 "modstore.tier.3s_unlocked" = "3S Skins: Unlocked";
 "modstore.tier.3s_locked" = "3S Skins: Locked";
 "modstore.tier.next_hint_fmt" = "Top up %@ more to reach %@";
@@ -983,7 +944,6 @@
 
 /* --- On-Demand Custom Skin Override & EVO Frame --- */
 "modstore.tier.evo_badge" = "3S / EVO Tier";
-"modstore.custom.badge" = "Custom";
 "modstore.custom.mode_all" = "Override All";
 "modstore.custom.mode_pick" = "Custom Pick";
 "modstore.custom.sheet_title" = "Skin Override Options";
@@ -996,27 +956,22 @@
 "modstore.custom.total_label" = "Total Price";
 "modstore.custom.already_owned_note" = "This exact setup is active in your 3-day History — open at 0đ.";
 "modstore.custom.open_from_history" = "Open in History (0đ)";
-"modstore.custom.confirm_build_fmt" = "Build Mod (%@)";
-"modstore.custom.confirm_build_free" = "Build Mod (Free)";
 "modstore.custom.build_now_fmt" = "Create & Get (%@)";
 "modstore.custom.build_now_free" = "Create & Get (Free)";
 "modstore.custom.add_to_cart" = "Add to Cart";
 "modstore.custom.in_cart_badge" = "In Cart";
 "modstore.custom.all_targets_short" = "All skins";
 "modstore.custom.building_cart_item_fmt" = "Building %lld/%lld: %@...";
-"modstore.custom.pick_hint_short" = "Custom Pick";
 "modstore.custom.building_status" = "Creating mod package...";
 "modstore.custom.no_charge_note" = "You are only charged when the mod package is created successfully.";
 "modstore.custom.pick_empty_error" = "Please select at least 1 destination skin.";
 "modstore.custom.section_kho" = "Precision Admin Skins";
 "modstore.custom.section_auto" = "Custom Skins";
-"modstore.custom.from_fmt" = "From: %@";
 "modstore.custom.timeout_error" = "Server build timed out. If it finished, please check your History tab.";
 "modstore.custom.free_price" = "Free";
 
 /* --- Anti-Leak Protection, Mod Detail & Preview Video --- */
 "modstore.badge.protected" = "Protected";
-"modstore.badge.video" = "Video";
 "modstore.purchased.permanent" = "Saved to account (no expiry)";
 "modstore.detail.title" = "Mod Details";
 "modstore.detail.watch_video" = "Watch Preview Video";
@@ -1030,8 +985,6 @@
 "modstore.detail.overwrite_now" = "Overwrite into Game";
 "modstore.detail.send_merge" = "Send to Merge";
 "modstore.detail.save_share" = "Save / Share File";
-"modstore.detail.no_video_hint" = "Tap to view details";
-"modstore.detail.has_video_hint" = "Preview video available • Tap for details";
 "modstore.action.detail_short" = "Details";
 "modstore.action.quick_select_short" = "Select";
 "modstore.action.selected_short" = "Selected";
@@ -1052,8 +1005,6 @@
 "folders.paste_policy.smart_sync" = "Smart Sync (Skip identical files)";
 "folders.paste_policy.skip_existing" = "Add New Only (Keep existing)";
 "folders.paste_policy.clean_replace" = "Clean Replace Folder";
-"overwrite.options.smart_diff" = "Skip identical files (Smart Diff)";
-"overwrite.options.smart_diff_hint" = "Compare file contents before writing — speeds up re-applying skins and saves backup storage.";
 "overwrite.backup.restore_all_stock" = "Restore %lld Retained Sessions";
 "overwrite.backup.restore_all_confirm_title" = "Restore Retained Sessions?";
 "overwrite.backup.restore_all_confirm_message" = "This will restore %lld retained mod session(s) for %@ from newest to oldest (covering only sessions still in backup history).";

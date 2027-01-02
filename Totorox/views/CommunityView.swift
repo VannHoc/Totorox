@@ -118,37 +118,12 @@ private final class CommunityViewModel: ObservableObject {
 }
 
 private enum CommunityFormatters {
-    static let chatTime: DateFormatter = {
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "hh:mm a"
-        return fmt
-    }()
-
     static let vndNumber: NumberFormatter = {
         let fmt = NumberFormatter()
         fmt.numberStyle = .decimal
         fmt.groupingSeparator = "."
         return fmt
     }()
-
-    private static let dayFormatters: [AppLanguage: DateFormatter] = {
-        var map: [AppLanguage: DateFormatter] = [:]
-        for lang in AppLanguage.allCases {
-            let fmt = DateFormatter()
-            fmt.locale = lang.locale
-            fmt.dateStyle = .medium
-            fmt.timeStyle = .none
-            fmt.doesRelativeDateFormatting = true
-            map[lang] = fmt
-        }
-        return map
-    }()
-
-    static func chatDay(from timestamp: Int, language: AppLanguage) -> String {
-        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
-        return (dayFormatters[language] ?? dayFormatters[.english]!).string(from: date)
-    }
 }
 
 private struct LeaderboardMedalBadge: View {
@@ -1852,12 +1827,6 @@ struct CommunityView: View {
     }
 
     // MARK: - Formatters
-
-    private func formatChatTime(_ ts: Int, fallback: String) -> String {
-        guard ts > 0 else { return fallback }
-        let date = Date(timeIntervalSince1970: TimeInterval(ts))
-        return CommunityFormatters.chatTime.string(from: date)
-    }
 
     private func formatVND(_ amount: Int) -> String {
         let num = CommunityFormatters.vndNumber.string(from: NSNumber(value: amount)) ?? "\(amount)"

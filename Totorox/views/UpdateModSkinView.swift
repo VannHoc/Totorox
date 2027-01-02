@@ -282,7 +282,7 @@ struct UpdateModSkinView: View {
         }
     }
 
-    // MARK: - Step 2: File Mod Cũ (.zip / .3105)
+    // MARK: - Step 2: File Mod Cũ (.zip / .toto)
 
     private var step2OldModCard: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -836,7 +836,7 @@ struct UpdateModSkinView: View {
                 if is3105 {
                     try? FileManager.default.removeItem(at: stagedURL)
                     throw AovModUpdaterError.invalidOldModArchive(
-                        "Định dạng .3105 không còn được hỗ trợ trong Cập Nhật Mod. Hãy chuyển sang .toto hoặc .zip trước."
+                        activeLanguage.text("error.unsupported_3105")
                     )
                 }
 

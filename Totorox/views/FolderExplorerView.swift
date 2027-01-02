@@ -1092,7 +1092,7 @@ struct FolderExplorerView: View {
         selectedPaths.contains(ContainerMetadataCache.canonicalPath(entry.path))
     }
 
-    // MARK: - File & Folder Card View (Zero Main Thread I/O, Clean 3105 Layout, No UDID)
+    // MARK: - File & Folder Card View (Zero Main Thread I/O, Clean Layout, No UDID)
     private func fileEntryCard(_ entry: FileEntry) -> some View {
         let selected = isSelectionMode && canMultiSelectHere && isEntrySelected(entry)
         return Button {
@@ -2253,7 +2253,7 @@ struct FolderExplorerView: View {
         if entry.isDirectory { return "folder.fill" }
         let ext = entry.name.split(separator: ".").last?.lowercased() ?? ""
         switch ext {
-        case "zip", "3105": return "archivebox.fill"
+        case "zip": return "archivebox.fill"
         case "json", "plist", "xml": return "doc.text.fill"
         case "png", "jpg", "jpeg": return "photo.fill"
         case "mp3", "wav", "m4a": return "music.note"
@@ -2266,7 +2266,7 @@ struct FolderExplorerView: View {
         if entry.isDirectory { return TotoroxTheme.mintAccent.opacity(0.12) }
         let ext = entry.name.split(separator: ".").last?.lowercased() ?? ""
         switch ext {
-        case "zip", "3105": return Color.purple.opacity(0.12)
+        case "zip": return Color.purple.opacity(0.12)
         case "json", "plist": return Color.blue.opacity(0.12)
         case "png", "jpg": return Color.pink.opacity(0.12)
         default: return TotoroxTheme.searchBackground
@@ -2277,7 +2277,7 @@ struct FolderExplorerView: View {
         if entry.isDirectory { return TotoroxTheme.mintAccent }
         let ext = entry.name.split(separator: ".").last?.lowercased() ?? ""
         switch ext {
-        case "zip", "3105": return Color.purple
+        case "zip": return Color.purple
         case "json", "plist": return Color.blue
         case "png", "jpg": return Color.pink
         default: return TotoroxTheme.textSecondary

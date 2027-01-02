@@ -41,20 +41,6 @@ enum ContainerDiscoveryMerger {
     }
 }
 
-enum ContainerAccessPolicy {
-    static func shouldRequestGrant(isRoot: Bool) -> Bool {
-        isRoot
-    }
-
-    static func shouldAttemptMCM(bundleID: String?) -> Bool {
-        guard let bundleID = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !bundleID.isEmpty else {
-            return false
-        }
-        return UUID(uuidString: bundleID) == nil
-    }
-}
-
 enum ContainerBundleCandidateResolver {
     static func candidates(
         savedStateNames: [String],
@@ -208,50 +194,6 @@ enum MHAIdentifierCatalog {
             if result.count == limit { break }
         }
         return result
-    }
-}
-
-enum AppDataCatalogMerger {
-    static func merge<Element>(
-        identified: [Element],
-        fallback: [Element],
-        identifier: (Element) -> String,
-        path: (Element) -> String
-    ) -> [Element] {
-        var result: [Element] = []
-        var seenIdentifiers = Set<String>()
-        var identifiedPaths = Set<String>()
-
-        for element in identified {
-            let bundleID = identifier(element)
-            let canonicalPath = ContainerDiscoveryMerger.canonicalPath(path(element))
-            guard !bundleID.isEmpty,
-                  !canonicalPath.isEmpty,
-                  seenIdentifiers.insert(bundleID).inserted else {
-                continue
-            }
-            identifiedPaths.insert(canonicalPath)
-            result.append(element)
-        }
-
-        for element in fallback {
-            let bundleID = identifier(element)
-            let canonicalPath = ContainerDiscoveryMerger.canonicalPath(path(element))
-            guard !bundleID.isEmpty,
-                  !canonicalPath.isEmpty,
-                  !identifiedPaths.contains(canonicalPath),
-                  seenIdentifiers.insert(bundleID).inserted else {
-                continue
-            }
-            result.append(element)
-        }
-        return result
-    }
-}
-
-enum ContainerPresentationPolicy {
-    static func shouldShow(bundleID: String) -> Bool {
-        UUID(uuidString: bundleID) == nil
     }
 }
 

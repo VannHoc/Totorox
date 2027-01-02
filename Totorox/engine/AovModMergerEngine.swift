@@ -147,12 +147,6 @@ public final class AovModMergerEngine: @unchecked Sendable {
 
     /// Đọc và xác thực chặt chẽ gói mod (`.zip` hoặc `.toto`) trước khi cho phép thêm vào danh sách gộp.
     private static func validatedHeadersAndSummary(at url: URL) throws -> (summary: AovModSummary, headers: [String: PatchZipConverter.ZipArchiveEntryHeader]) {
-        guard url.pathExtension.lowercased() != "3105" else {
-            throw AovModMergerError.invalidArchive(
-                AppLanguage.current.text("merge.error.only_zip_entry", url.lastPathComponent)
-            )
-        }
-
         let hasSecurity = url.startAccessingSecurityScopedResource()
         defer {
             if hasSecurity { url.stopAccessingSecurityScopedResource() }
@@ -167,10 +161,16 @@ public final class AovModMergerEngine: @unchecked Sendable {
                 AppLanguage.current.text("merge.error.open_source_mod", url.lastPathComponent)
             )
         }
-        let magic = (try? handle.read(upToCount: 8)) ?? Data()
+        let magic = (try? handle.read(upToCount: 10)) ?? Data()
         try? handle.close()
 
-        if magic == TotoConstants.magic || url.pathExtension.lowercased() == "toto" {
+        if url.pathExtension.lowercased() == "3105" || magic.starts(with: Data("3105PATCH\0".utf8)) {
+            throw AovModMergerError.invalidArchive(
+                AppLanguage.current.text("error.unsupported_3105")
+            )
+        }
+
+        if magic.prefix(TotoConstants.magic.count) == TotoConstants.magic || url.pathExtension.lowercased() == "toto" {
             let reader: TotoReader
             do {
                 reader = try TotoReader.open(url: url)
@@ -1312,7 +1312,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
 
     /// Chuẩn hóa đường dẫn entry trong gói mod AOV về dạng `Resources/<version>/...`.
     /// Trả về `nil` nếu đây là tệp rác hệ thống (`__MACOSX`, `.DS_Store`, `._*`),
-    /// metadata wrapper (`patch.json`, `config.json`, `merge_plan.json`, `result.zip`, `*.3105`)
+    /// metadata wrapper (`patch.json`, `config.json`, `merge_plan.json`, `result.zip`)
     /// hoặc tệp ngoài cây tài nguyên AOV.
     public static func normalizeAovPath(_ rawPath: String, fallbackVersion: String? = nil) -> String? {
         var cleaned = rawPath.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1336,9 +1336,9 @@ public final class AovModMergerEngine: @unchecked Sendable {
             return nil
         }
         let metadataFiles: Set<String> = [
-            "patch.json", "manifest.json", "config.json", "merge_plan.json", "result.zip", "payload.3105"
+            "patch.json", "manifest.json", "config.json", "merge_plan.json", "result.zip"
         ]
-        if metadataFiles.contains(fileNameLower) || fileNameLower.hasSuffix(".3105") {
+        if metadataFiles.contains(fileNameLower) {
             return nil
         }
 
@@ -1946,29 +1946,6 @@ public final class AovModMergerEngine: @unchecked Sendable {
         return "Resources/\(targetVersion)/" + path.dropFirst(sourcePrefix.count)
     }
 
-    /// Đọc lại entry của một gói mod. Chỉ dùng ở lượt ghép để RAM đỉnh ~1 gói.
-    private static func readZipEntries(at url: URL) throws -> [String: Data] {
-        let hasSecurity = url.startAccessingSecurityScopedResource()
-        defer {
-            if hasSecurity { url.stopAccessingSecurityScopedResource() }
-        }
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch {
-            throw AovModMergerError.invalidArchive(
-                "\(url.lastPathComponent): \(error.localizedDescription)"
-            )
-        }
-        do {
-            return try PatchZipConverter.shared.parseZipArchive(data)
-        } catch {
-            throw AovModMergerError.invalidArchive(
-                "\(url.lastPathComponent): \(error.localizedDescription)"
-            )
-        }
-    }
-
     static func primaryHeroIDs(inPath path: String) -> [Int] {
         let unified = path.replacingOccurrences(of: "\\", with: "/")
         let fileName = (unified as NSString).lastPathComponent
@@ -2022,7 +1999,7 @@ public final class AovModMergerEngine: @unchecked Sendable {
     // MARK: - Output Filename Helper (Short Hash, Max Length Protected)
 
     /// Tạo tên file ngắn gọn dùng Short Hash (4-6 ký tự) để chống tràn giới hạn 255 ký tự trên APFS:
-    /// Format: `AOV_Mod_[Count]Heroes_[ShortHash].zip` (hoặc .3105 tùy loại file)
+    /// Format: `AOV_Mod_[Count]Heroes_[ShortHash].zip` (hoặc `.toto` tùy loại file)
     /// Ví dụ: `AOV_Mod_6Heroes_a8f2.zip`
     public static func makeMergedOutputFilename(
         loadedMods: [(heroID: Int?, fileName: String)],

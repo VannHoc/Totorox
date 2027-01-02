@@ -19,11 +19,6 @@ final class AppNavigationCoordinator: ObservableObject {
 
     init() {}
 
-    func navigateToFolder(url: URL) {
-        self.folderExplorerTargetURL = url
-        self.selectedTab = .folders
-    }
-
     func navigateToOverwrite(
         patchURL: URL,
         bundleID: String = "com.garena.game.kgvn",
@@ -40,11 +35,6 @@ final class AppNavigationCoordinator: ObservableObject {
     func navigateToGameOverwrite(bundleCandidates: [String]) {
         self.pendingOverwriteBundleCandidates = bundleCandidates
         self.selectedTab = .overwrite
-    }
-
-    func navigateToCatalog(route: CatalogRoute = .root) {
-        self.catalogRoute = route
-        self.selectedTab = .catalog
     }
 
     func navigateToMerge(

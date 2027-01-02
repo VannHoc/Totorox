@@ -178,9 +178,6 @@ final class MergeWorkspaceStore: ObservableObject {
     }
 
     nonisolated static func detectArchiveFormat(at url: URL) -> AovMergeOutputFormat? {
-        if url.pathExtension.lowercased() == "3105" {
-            return nil
-        }
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         guard let magic = try? handle.read(upToCount: 8), magic.count >= 4 else { return nil }
@@ -353,7 +350,18 @@ final class MergeWorkspaceStore: ObservableObject {
                     self.importProgressText = "\(entryIndex + 1)/\(totalPicked) · \(url.lastPathComponent)"
                 }
 
-                if url.pathExtension.lowercased() == "3105" {
+                let pickedExt = url.pathExtension.lowercased()
+                let is3105Magic: Bool = {
+                    guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+                    defer { try? h.close() }
+                    let head = (try? h.read(upToCount: 10)) ?? Data()
+                    return head.starts(with: Data("3105PATCH\0".utf8))
+                }()
+                if pickedExt == "3105" || is3105Magic {
+                    rejectedDetails.append("• \(activeLanguage.text("error.unsupported_3105"))")
+                    continue
+                }
+                if pickedExt != "zip" && pickedExt != "toto" {
                     rejectedDetails.append("• \(activeLanguage.text("merge.error.only_zip_entry", url.lastPathComponent))")
                     continue
                 }

@@ -301,38 +301,6 @@ private final class FileIOResultAccumulator: @unchecked Sendable {
         self.result = initial
     }
 
-    @discardableResult
-    func appendSucceeded(_ url: URL) -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        result.succeeded.append(url)
-        return totalDoneUnlocked
-    }
-
-    @discardableResult
-    func appendFailed(_ record: FileIOFailureRecord) -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        result.failed.append(record)
-        return totalDoneUnlocked
-    }
-
-    @discardableResult
-    func appendSkipped(_ url: URL) -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        result.skipped.append(url)
-        return totalDoneUnlocked
-    }
-
-    @discardableResult
-    func appendSkippedUnchanged(_ url: URL) -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        result.skippedUnchanged.append(url)
-        return totalDoneUnlocked
-    }
-
     func markCancelled() {
         lock.lock()
         result.isCancelled = true
@@ -1473,7 +1441,7 @@ public final class FileIOEngine: @unchecked Sendable {
         }
     }
 
-    /// Copies a single file using the 3105 & FilzaSlop POSIX atomic replacement pipeline:
+    /// Copies a single file using the POSIX atomic replacement pipeline:
     /// 1. Activates container sandbox lease (`ContainerStore.ensureContainerAccess`).
     /// 2. Preserves existing POSIX file permissions and protection attributes when overwriting.
     /// 3. Streams via low-level POSIX `open`/`read`/`write`/`fsync` into an atomic staging file and commits with `rename`,
@@ -1557,21 +1525,6 @@ public final class FileIOEngine: @unchecked Sendable {
             if readA == 0 { return true }
             if memcmp(bufA, bufB, readA) != 0 { return false }
         }
-    }
-
-    /// Bản sao nhanh ưu tiên APFS Copy-on-Write (`clonefile`) rồi mới fallback sang `copySingleFile`.
-    public static func fastCloneOrCopyFile(
-        from source: URL,
-        to destination: URL,
-        syncAfterWrite: Bool = false
-    ) throws {
-        try FileIOEngine.shared.copySingleFile(
-            from: source,
-            to: destination,
-            syncAfterWrite: syncAfterWrite,
-            preferMoveSource: false,
-            preferAPFSClone: true
-        )
     }
 
     private func copySingleFile(
@@ -1713,7 +1666,7 @@ public final class FileIOEngine: @unchecked Sendable {
             }
         }
 
-        // 3. Original 3105 FileReplacementService engine
+        // 3. FileReplacementService fallback engine
         if (try? FileReplacementService.replace(target: destination, with: source)) != nil {
             return
         }

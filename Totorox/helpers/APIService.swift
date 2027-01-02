@@ -204,27 +204,6 @@ final class APIService {
         self.session = session
     }
 
-    /// Chuẩn hoá chuỗi URL: bỏ khoảng trắng, thêm `https://` nếu thiếu scheme
-    /// và tự động cắt bỏ mọi dấu `/` thừa ở cuối.
-    static func normalizedBaseURL(from raw: String) -> URL? {
-        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if !trimmed.contains("://") {
-            trimmed = "https://" + trimmed
-        }
-        while trimmed.hasSuffix("/") {
-            trimmed.removeLast()
-        }
-        guard let url = URL(string: trimmed),
-              let host = url.host,
-              !host.isEmpty,
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" else {
-            return nil
-        }
-        return url
-    }
-
     /// Endpoint cố định luôn dùng `defaultBaseURL` (`https://api.totorox.io.vn`).
     static var storedBaseURL: URL? {
         nil
@@ -291,12 +270,6 @@ final class APIService {
         } catch {
             return .failure(Self.failure(from: error))
         }
-    }
-
-    /// Giữ API tương thích nội bộ nhưng luôn cố định về `defaultBaseURL`.
-    func resetBaseURL() {
-        UserDefaults.standard.removeObject(forKey: APIService.baseURLDefaultsKey)
-        baseURL = APIService.defaultBaseURL
     }
 
     // MARK: - License

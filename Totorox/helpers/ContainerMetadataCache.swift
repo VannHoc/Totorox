@@ -125,12 +125,6 @@ final class ContainerMetadataCache: @unchecked Sendable {
         return appMetadataByBundleID[clean.lowercased()] ?? appMetadataByBundleID[clean]
     }
 
-    func allApps() -> [AppContainerMetadata] {
-        lock.lock()
-        defer { lock.unlock() }
-        return Array(appMetadataByBundleID.values)
-    }
-
     func bundleID(forUUID uuid: String) -> String? {
         return cachedApp(forUUID: uuid)?.bundleID
     }
@@ -190,15 +184,6 @@ final class ContainerMetadataCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         unresolvedContainers[cleanUUID.uppercased()] = (uuid: cleanUUID, path: containerPath)
-    }
-
-    /// Drops the "could not read" skip marks so a forced refresh retries those
-    /// containers instead of skipping them for the rest of the session. The
-    /// entries stay listed meanwhile, so the browser never loses rows.
-    func retryUnresolvedContainers() {
-        lock.lock()
-        defer { lock.unlock() }
-        unresolvedUUIDs.removeAll()
     }
 
     func isBundleActivated(_ bundleID: String) -> Bool {
@@ -327,12 +312,6 @@ final class ContainerMetadataCache: @unchecked Sendable {
         return iconCache.object(forKey: bundleID as NSString)
     }
 
-    func storeIcon(_ icon: UIImage, for bundleID: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        iconCache.setObject(icon, forKey: bundleID as NSString)
-    }
-
     func cachedList(for path: String) -> [FileEntry]? {
         lock.lock()
         defer { lock.unlock() }
@@ -427,13 +406,6 @@ final class ContainerMetadataCache: @unchecked Sendable {
         defer { lock.unlock() }
         let canon = Self.canonicalPath(path)
         return directorySizes[canon]
-    }
-
-    func storeDirectorySize(_ size: DirectorySizeResult, for path: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        let canon = Self.canonicalPath(path)
-        directorySizes[canon] = size
     }
 
     func invalidate(path: String) {

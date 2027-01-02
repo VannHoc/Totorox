@@ -560,12 +560,6 @@ final class LicenseManager: ObservableObject {
         }
     }
 
-    func deactivate() {
-        Task {
-            await logout()
-        }
-    }
-
     func applyUserProfile(_ user: UserProfile) {
         guard !authToken.isEmpty else { return }
         // Không xóa deviceIdentifier khỏi Keychain khi user.isUdidVerified == false:

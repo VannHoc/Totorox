@@ -19,10 +19,6 @@ enum ExploitSupportPolicy {
         verifiedIOS27Builds.first { $0.build == build }?.beta
     }
 
-    static func iOS27PublicBetaNumber(for build: String) -> Int? {
-        verifiedIOS27Builds.first { $0.build == build }?.publicBeta
-    }
-
     /// Returns true for iOS versions that support the direct kernel path:
     /// iOS 17.0–17.7, 18.0–18.7.1, and 26.0–26.0.1 (`kexploit/offsets.m`
     /// only carries offsets up to 26.0.1; iOS 27 uses worse_query / hotd0g).

@@ -1266,47 +1266,7 @@ struct TotoroxPrimaryButton: View {
     }
 }
 
-// MARK: - Reusable Pill Selector
-
-struct TotoroxPillSelector<T: Hashable>: View {
-    let items: [T]
-    @Binding var selected: T
-    let titleProvider: (T) -> String
-    @Namespace private var pillNamespace
-
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(items, id: \.self) { item in
-                let isSelected = (item == selected)
-                Button(action: {
-                    TotoroxHaptics.lightTap()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
-                        selected = item
-                    }
-                }) {
-                    Text(titleProvider(item))
-                        .font(.system(size: 13, weight: isSelected ? .bold : .medium, design: .rounded))
-                        .foregroundColor(isSelected ? .white : TotoroxTheme.textSecondary)
-                        .padding(.horizontal, 15)
-                        .padding(.vertical, 8)
-                        .background {
-                            if isSelected {
-                                Capsule()
-                                    .fill(TotoroxTheme.mintAccent)
-                                    .matchedGeometryEffect(id: "totoroxPillHighlight", in: pillNamespace)
-                            } else {
-                                Capsule()
-                                    .fill(TotoroxTheme.searchBackground)
-                            }
-                        }
-                }
-                .buttonStyle(TotoroxPressScaleStyle(scale: 0.95))
-            }
-        }
-    }
-}
-
-// MARK: - Legacy Compatibility Shims (AppTheme, AppCardBorder, AppRowIcon, AppSearchField, AppLogo)
+// MARK: - Legacy Compatibility Shims (AppTheme, AppRowIcon, AppLogo)
 
 enum AppTheme {
     static var accent: Color { TotoroxTheme.mintAccent }
@@ -1326,14 +1286,6 @@ enum AppTheme {
     static let contentCardPadding: CGFloat = 16
 }
 
-struct AppCardBorder: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: AppTheme.contentCardCornerRadius, style: .continuous)
-            .strokeBorder(Color(uiColor: .separator).opacity(0.22), lineWidth: 0.5)
-            .accessibilityHidden(true)
-    }
-}
-
 struct AppRowIcon: View {
     let systemName: String
     var tint: Color = AppTheme.accent
@@ -1350,28 +1302,6 @@ struct AppRowIcon: View {
         }
         .frame(width: frameSize, height: frameSize)
         .accessibilityHidden(true)
-    }
-}
-
-struct AppSearchField: View {
-    @Binding var text: String
-    var placeholder: String = "Search"
-    var clearLabel: String = "Clear search"
-
-    init(text: Binding<String>, placeholder: String = "Search", clearLabel: String = "Clear search") {
-        self._text = text
-        self.placeholder = placeholder
-        self.clearLabel = clearLabel
-    }
-
-    init(text: Binding<String>, prompt: String, clearLabel: String = "Clear search") {
-        self._text = text
-        self.placeholder = prompt
-        self.clearLabel = clearLabel
-    }
-
-    var body: some View {
-        TotoroxSearchBar(text: $text, placeholder: placeholder)
     }
 }
 
@@ -3995,7 +3925,7 @@ private struct AccountAlertPopupCard: View {
             text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
         }
         // Strip parenthesized archive filenames like "(Tulen_Satoru_Gojo_Pick1_1.64.1.toto)"
-        if let regex = try? NSRegularExpression(pattern: #"\s*\([^)]*\.(?:toto|zip|3105)\)"#, options: [.caseInsensitive]) {
+        if let regex = try? NSRegularExpression(pattern: #"\s*\([^)]*\.(?:toto|zip)\)"#, options: [.caseInsensitive]) {
             text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
         }
         // Strip trailing "(+N mục khác)" if glued on

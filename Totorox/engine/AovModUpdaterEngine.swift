@@ -842,16 +842,24 @@ public final class AovModUpdaterEngine: @unchecked Sendable {
         let magic = (try? handle.read(upToCount: 10)) ?? Data()
         try? handle.close()
 
-        // Định dạng `.3105` đã bị bỏ khỏi Cập Nhật Mod (chỉ giữ ở Đè file & Chuyển đổi định dạng)
         if magic.starts(with: Data("3105PATCH\0".utf8)) || oldModURL.pathExtension.lowercased() == "3105" {
             throw AovModUpdaterError.invalidOldModArchive(
-                "Định dạng .3105 không còn được hỗ trợ trong Cập Nhật Mod. Hãy chuyển sang .toto hoặc .zip trước."
+                AppLanguage.current.text("error.unsupported_3105")
             )
         }
 
         // Bóc tự động nếu là `.toto` hoặc `.zip` bọc ngoài (chứa `Resources.zip` bên trong)
         let isTotoMagic = magic.count >= TotoConstants.magic.count && magic.prefix(TotoConstants.magic.count) == TotoConstants.magic
         let isTotoSrc = isTotoMagic || oldModURL.pathExtension.lowercased() == "toto"
+        let isZipMagic = magic.count >= 4 && (
+            magic.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04]) ||
+            magic.prefix(4) == Data([0x50, 0x4B, 0x05, 0x06])
+        )
+        guard isTotoSrc || isZipMagic else {
+            throw AovModUpdaterError.invalidOldModArchive(
+                AppLanguage.current.text("overwrite.error_invalid_archive")
+            )
+        }
         let effectiveZipURL: URL
         if isTotoSrc {
             effectiveZipURL = try AovModMergerEngine.materializeTotoAsStoredZip(

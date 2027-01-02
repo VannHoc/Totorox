@@ -316,15 +316,3 @@ enum ExploitStatus: Equatable {
         }
     }
 }
-
-enum AppPaths {
-    static var backups: String {
-        let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        let b = u.appendingPathComponent("backups", isDirectory: true)
-        try? FileManager.default.createDirectory(at: b, withIntermediateDirectories: true)
-        return b.path
-    }
-
-    static var backupsURL: URL { URL(fileURLWithPath: backups, isDirectory: true) }
-}

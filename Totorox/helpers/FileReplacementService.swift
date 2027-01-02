@@ -1,45 +1,5 @@
 import Foundation
 import Darwin
-import UniformTypeIdentifiers
-
-enum ReplacementPickerPolicy {
-    static let allowedContentTypes: [UTType] = [.data]
-    static let copiesSelectedDocument = true
-    static let presentationDelay: TimeInterval = 0.35
-
-    static func accepts(_ type: UTType) -> Bool {
-        type.conforms(to: .data) && !type.conforms(to: .folder)
-    }
-}
-
-struct FileReplacementSelection: Equatable {
-    let targetURL: URL
-    let targetName: String
-    let sourceURL: URL
-}
-
-struct FileReplacementRequest: Identifiable, Equatable {
-    let id: UUID
-    let targetURL: URL
-    let targetName: String
-
-    init(id: UUID = UUID(), targetURL: URL, targetName: String) {
-        self.id = id
-        self.targetURL = targetURL
-        self.targetName = targetName
-    }
-
-    func selection(from urls: [URL]) throws -> FileReplacementSelection {
-        guard let sourceURL = urls.first else {
-            throw FileReplacementError.sourceMissing
-        }
-        return FileReplacementSelection(
-            targetURL: targetURL,
-            targetName: targetName,
-            sourceURL: sourceURL
-        )
-    }
-}
 
 enum FileReplacementError: Error, Equatable, LocalizedError {
     case targetMissing
@@ -104,7 +64,7 @@ enum FileReplacementService {
         }
         let targetAttributes = try fileManager.attributesOfItem(atPath: targetURL.path)
         let stagingURL = targetURL.deletingLastPathComponent()
-            .appendingPathComponent(".3105-replacement-\(UUID().uuidString)")
+            .appendingPathComponent(".totorox-replacement-\(UUID().uuidString)")
         let stagingAttributes = retainedAttributes(from: targetAttributes)
         guard fileManager.createFile(
             atPath: stagingURL.path,

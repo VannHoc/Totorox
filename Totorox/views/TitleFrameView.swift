@@ -12141,55 +12141,6 @@ struct TitleEffectCardBackdrop: View {
     }
 }
 
-/// Cụm Avatar + Khung + Danh hiệu đứng căn giữa ngay dưới khung (gọn sát khung avatar, không phình thừa).
-struct AvatarWithTitleClusterView: View {
-    let username: String
-    let frame: TitleFrameInfo?
-    var avatarSize: CGFloat = 44
-    var showAuraHalo: Bool = true
-    var customImage: UIImage? = nil
-    var avatarUrl: String? = nil
-    var isAnonymous: Bool = false
-    var animate: Bool = true
-    var badgeMaxWidth: CGFloat? = nil
-
-    private var badgeSizeScale: CGFloat {
-        // Căn tỉ lệ danh hiệu vừa khít bề ngang khung avatar phía trên (giống mẫu chuẩn, đủ nét để đọc rõ)
-        min(0.86, max(0.74, avatarSize / 50.0))
-    }
-
-    private var resolvedMaxWidth: CGFloat {
-        // Chỉ giới hạn trần cho danh hiệu quá dài; danh hiệu ngắn tự ôm đúng kích thước thật (không phình to).
-        badgeMaxWidth ?? max(96, avatarSize * 2.75)
-    }
-
-    var body: some View {
-        VStack(spacing: frame != nil ? -3 : 0) {
-            TitleAvatarFrameView(
-                username: username,
-                frame: frame,
-                size: avatarSize,
-                showAuraHalo: showAuraHalo,
-                customImage: customImage,
-                avatarUrl: avatarUrl,
-                isAnonymous: isAnonymous,
-                animate: animate
-            )
-
-            if let frame {
-                TitleBadgePillView(
-                    frame: frame,
-                    compact: true,
-                    animate: animate,
-                    sizeScale: badgeSizeScale,
-                    maxWidth: resolvedMaxWidth
-                )
-            }
-        }
-        .fixedSize(horizontal: true, vertical: true)
-    }
-}
-
 // Keep natural dimensions when the title fits cleanly ("cái nào vừa rồi thì không cần tự chỉnh");
 // automatically shrink width+height proportionally ONLY when the text/frame exceeds the available limit.
 private struct OrnamentTitleLayout: Layout {

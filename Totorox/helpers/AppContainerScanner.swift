@@ -512,12 +512,6 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
         return cacheByBundleID[clean] ?? cacheByBundleID[clean.lowercased()]
     }
 
-    func allCachedApps() -> [AppContainerInfo] {
-        cacheLock.lock()
-        defer { cacheLock.unlock() }
-        return _cachedAppsSnapshot
-    }
-
     @discardableResult
     private func registerResolvedApp(
         bundleID: String,
@@ -1389,49 +1383,5 @@ final class AppContainerScanner: ObservableObject, @unchecked Sendable {
 
         let list = await scanAllContainers(forceRefresh: false)
         return list.first { $0.bundleID.caseInsensitiveCompare(clean) == .orderedSame }
-    }
-
-    /// Scans available subdirectories inside a container on a background thread for destination selection.
-    func scanContainerSubdirectories(for app: AppContainerInfo) async -> [String] {
-        await Task.detached(priority: .userInitiated) {
-            let root = ContainerStore.ensureContainerAccess(for: app.dataPath)
-            let defaults = ["Documents", "Library", "Library/Caches", "Library/Preferences", "tmp"]
-            var discovered = OrderedSubdirectorySet(defaults)
-
-            let topEntries = ContainerStore.enumerateDirectoryNames(path: root)
-            for entry in topEntries {
-                let full = (root as NSString).appendingPathComponent(entry)
-                var st = stat()
-                if lstat(full, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR {
-                    discovered.append(entry)
-                    let subEntries = ContainerStore.enumerateDirectoryNames(path: full)
-                    for sub in subEntries.prefix(24) {
-                        let subFull = (full as NSString).appendingPathComponent(sub)
-                        var subSt = stat()
-                        if lstat(subFull, &subSt) == 0, (subSt.st_mode & S_IFMT) == S_IFDIR {
-                            discovered.append("\(entry)/\(sub)")
-                        }
-                    }
-                }
-            }
-            return discovered.values
-        }.value
-    }
-}
-
-private struct OrderedSubdirectorySet {
-    private var set = Set<String>()
-    private(set) var values: [String] = []
-
-    init(_ initial: [String]) {
-        for item in initial {
-            append(item)
-        }
-    }
-
-    mutating func append(_ item: String) {
-        let clean = item.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        guard !clean.isEmpty, set.insert(clean).inserted else { return }
-        values.append(clean)
     }
 }

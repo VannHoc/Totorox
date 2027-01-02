@@ -124,7 +124,7 @@
 "onboarding.feature_merge_title" = "Hợp Nhất Thần Thông";
 "onboarding.feature_merge_desc" = "Gộp vạn linh bảo, trường tồn qua mọi phiên bản.";
 "onboarding.feature_files_title" = "Ngự Pháp Định Càn Khôn";
-"onboarding.feature_files_desc" = "Chấp chưởng .toto, .3105, .zip trong chớp mắt.";
+"onboarding.feature_files_desc" = "Chấp chưởng .toto và .zip trong chớp mắt.";
 "onboarding.versions_title" = "Hỗ trợ iOS";
 "onboarding.versions_subtitle" = "Các phiên bản đã kiểm chứng tương thích.";
 "onboarding.full" = "Full";
@@ -245,11 +245,8 @@
 "auth.title_register" = "Tạo tài khoản mới";
 "auth.subtitle_login" = "Mỗi tài khoản chỉ dùng trên 1 thiết bị";
 "auth.subtitle_register" = "Đăng ký miễn phí, nạp mã trong Cài đặt";
-"auth.username_label" = "Tên đăng nhập";
 "auth.username_placeholder" = "Nhập tên đăng nhập";
-"auth.password_label" = "Mật khẩu";
 "auth.password_placeholder" = "Nhập mật khẩu";
-"auth.confirm_password_label" = "Xác nhận mật khẩu";
 "auth.confirm_password_placeholder" = "Nhập lại mật khẩu";
 "auth.login_button" = "Đăng nhập";
 "auth.register_button" = "Tạo tài khoản";
@@ -288,8 +285,6 @@
 "converter.header.title" = "Chuyển đổi định dạng";
 "converter.label.source_format" = "Tệp nguồn";
 "converter.label.target_format" = "Xuất ra";
-"converter.dir.zip_to_patch" = ".zip ➔ .3105";
-"converter.dir.patch_to_zip" = ".3105 ➔ .zip";
 "converter.badge.zip_source" = "Tệp nguồn .zip";
 "converter.badge.3105_source" = "Tệp nguồn .3105";
 "converter.badge.toto_source" = "Tệp nguồn .toto";
@@ -298,7 +293,6 @@
 "converter.dropzone.pick_3105" = "Chọn tệp .3105";
 "converter.dropzone.pick_toto" = "Chọn tệp .toto";
 "converter.label.toto_author" = "Tên tác giả (.toto)";
-"converter.placeholder.toto_author" = "Ví dụ: Totorox";
 "converter.summary.toto_valid" = "Gói .toto: %@\nTác giả: %@ • %lld tệp • %@\nĐích: %@";
 "converter.summary.toto_signed" = "Đã ký xác thực";
 "converter.summary.toto_unsigned" = "Gói cục bộ";
@@ -419,7 +413,6 @@
 "merge.result.share_output" = "Lưu / Chia sẻ tệp .zip";
 "merge.history.title" = "Lịch sử gộp file mod";
 "merge.history.clear" = "Xóa lịch sử";
-"merge.history.meta" = "%@ • %lld tệp • %lld xung đột";
 "merge.history.send_action" = "Đè file";
 "merge.sterilize.title" = "Khử khuẩn";
 "merge.sterilize.badge_on" = "Đang bật";
@@ -511,15 +504,11 @@
 "overwrite.error.decrypt_failed" = "Giải mã gói .3105 thất bại: %@";
 "overwrite.error.size_limit" = "Gói bản vá vượt quá giới hạn giải nén 3.6 GB.";
 "overwrite.error.unzip_failed" = "Giải nén gói tệp thất bại: %@";
-"overwrite.outcome.nav_title" = "Kết quả xử lý";
 "overwrite.outcome.done" = "Hoàn tất";
 "overwrite.outcome.cancelled" = "Thao tác đã bị hủy";
 "overwrite.outcome.success" = "Xử lý hoàn tất!";
 "overwrite.outcome.partial" = "Hoàn tất kèm một số lỗi";
 "overwrite.outcome.summary" = "Thành công: %lld • Lỗi: %lld • Đã bỏ qua: %lld";
-"overwrite.outcome.succeeded_section" = "Đã hoàn thành (%lld)";
-"overwrite.outcome.failed_section" = "Gặp lỗi (%lld)";
-"overwrite.outcome.skipped_section" = "Đã bỏ qua (%lld)";
 
 /* --- Tab 2: Folder Explorer --- */
 "folders.quick.documents" = "Thư mục Documents";
@@ -601,28 +590,9 @@
 "error.replace.symlink_unsupported" = "Không hỗ trợ thay thế liên kết biểu tượng (symlink).";
 "error.replace.source_too_large" = "Tệp nguồn vượt quá giới hạn dung lượng cho phép.";
 "error.replace.failed" = "Không thể thay thế tệp đích.";
-"error.filemanager.source_missing" = "Không tìm thấy tệp hoặc thư mục nguồn.";
-"error.filemanager.destination_missing" = "Thư mục đích không tồn tại.";
-"error.filemanager.item_exists" = "Đã tồn tại một mục có cùng tên ở thư mục đích.";
 "error.filemanager.invalid_name" = "Tên tệp hoặc thư mục chứa ký tự không hợp lệ.";
 "error.filemanager.name_too_long" = "Tên tệp hoặc đường dẫn vượt quá độ dài tối đa.";
-"error.filemanager.recursive_dest" = "Không thể sao chép hoặc di chuyển thư mục vào chính thư mục con của nó.";
-"error.filemanager.dest_not_dir" = "Đường dẫn đích phải là thư mục.";
-"error.filemanager.source_is_dir" = "Thao tác này không hỗ trợ thư mục.";
-"error.filemanager.dest_is_dir" = "Không thể ghi đè thư mục bằng tệp tin.";
 "error.filemanager.symlink_unsupported" = "Không hỗ trợ liên kết biểu tượng (symlink).";
-"error.filemanager.insufficient_space" = "Dung lượng lưu trữ khả dụng không đủ.";
-"error.filemanager.source_too_large" = "Tệp nguồn vượt quá giới hạn kích thước hỗ trợ.";
-"error.filemanager.unsafe_archive" = "Gói nén chứa đường dẫn không an toàn hoặc sai cấu trúc.";
-"error.filemanager.expansion_too_large" = "Nội dung giải nén vượt quá giới hạn 3.6 GB.";
-"error.filemanager.cannot_create" = "Không thể tạo thư mục.";
-"error.filemanager.cannot_rename" = "Không thể đổi tên mục đã chọn.";
-"error.filemanager.cannot_delete" = "Không thể xóa mục đã chọn.";
-"error.filemanager.cannot_copy" = "Không thể sao chép mục đã chọn.";
-"error.filemanager.cannot_move" = "Không thể di chuyển mục đã chọn.";
-"error.filemanager.cannot_import" = "Không thể nhập tệp đã chọn.";
-"error.filemanager.cannot_archive" = "Không thể tạo tệp nén ZIP.";
-"error.filemanager.cannot_extract" = "Không thể giải nén tệp ZIP.";
 "error.fileio.invalid_destination" = "Đường dẫn đích không hợp lệ hoặc vượt ra ngoài thư mục mục tiêu.";
 
 /* --- Giao diện Sáng / Tối & Kho Mod Trực Tuyến --- */
@@ -663,19 +633,15 @@
 "modstore.action.download_save" = "Tải & Lưu / Chia sẻ";
 "modstore.action.cached_save" = "Lưu / Chia sẻ (Đã lưu)";
 "modstore.action.download_n_files" = "Tải %lld gói Mod";
-"modstore.action.merge_and_download" = "Gộp & Tải %lld gói Mod";
 "modstore.action.download_short" = "Tải file";
 "modstore.download_complete" = "Tải thành công";
 "modstore.download_failed" = "Tải không thành công";
 "modstore.action.save_share" = "Lưu / Chia sẻ";
 "modstore.action.overwrite_short" = "Đè file";
-"modstore.action.send_to_merge_one" = "Tải & Đưa sang Gộp file";
 "modstore.action.send_to_merge_short" = "Đưa sang Gộp file";
-"modstore.action.share_zip" = "Lưu / Chia sẻ tệp .zip";
 "modstore.action.share_zip_short" = "Lưu / Chia sẻ .zip";
 "modstore.action.delete_cached" = "Xóa bản lưu trên máy";
 "modstore.action.download_merge" = "Tải & Gộp %lld gói Mod";
-"modstore.action.cached_merge" = "Gửi %lld gói đã lưu sang Gộp file";
 "modstore.error.invalid_zip" = "Tệp tải về không phải gói nén .zip hợp lệ.";
 "modstore.error.invalid_toto" = "Tệp tải về không phải gói .toto hợp lệ.";
 "modstore.error.toto_merge_unsupported" = "Không thể gộp lẫn lộn file .toto và .zip cùng lúc. Vui lòng chọn các file cùng định dạng (.toto với .toto hoặc .zip với .zip).";
@@ -695,7 +661,6 @@
 "overwrite.backup.clear_all_message" = "Các bản sao lưu dữ liệu gốc trước khi đè sẽ bị xóa khỏi bộ nhớ máy để giải phóng dung lượng.";
 "overwrite.backup.badge_ready" = "Có thể khôi phục";
 "overwrite.backup.badge_restored" = "Đã khôi phục";
-"overwrite.backup.session_meta" = "%lld tệp (%lld đè gốc • %lld thêm mới) • %@";
 "overwrite.backup.detail_title" = "Chi tiết tệp đã ghi đè";
 "overwrite.backup.filter_overwritten" = "Đè gốc (%lld)";
 "overwrite.backup.filter_added" = "Thêm mới (%lld)";
@@ -709,7 +674,6 @@
 "overwrite.backup.delete_confirm_message" = "Bản sao lưu của phiên này sẽ bị xóa khỏi máy và không thể hoàn tác. Dữ liệu hiện tại trong game vẫn giữ nguyên.";
 "overwrite.backup.restore_success" = "Khôi phục thành công! Đã trả lại %lld tệp gốc và xóa %lld tệp mới thêm vào.";
 "overwrite.backup.restore_partial" = "Đã khôi phục %lld tệp gốc, xóa %lld tệp mới thêm, nhưng có %lld tệp gặp lỗi khi ghi.";
-"overwrite.backup.missing_snapshot" = "Không tìm thấy bản sao lưu gốc của tệp này.";
 "overwrite.backup.container_activation_failed" = "Không kích hoạt được container của ứng dụng đích; đã hủy khôi phục để tránh ghi vào đường dẫn cũ.";
 "overwrite.backup.already_restored" = "Phiên sao lưu này đã được khôi phục trước đó.";
 
@@ -731,7 +695,6 @@
 "catalog.sub.cam_xa" = "Cam xa";
 "catalog.sub.mod_map" = "Mod map";
 "catalog.sub.fix_lag" = "Fix lag";
-"catalog.sub.menu_cheat" = "Menu cheat";
 "catalog.sub.br_mod_skin" = "Mod Skin";
 "catalog.status.free" = "Miễn phí";
 "catalog.status.purchased" = "Đã mua";
@@ -750,9 +713,9 @@
 "modupdater.step1.scan_game" = "Quét trên máy";
 "modupdater.step1.pick_zip" = "Chọn ZIP";
 "modupdater.step2.title" = "File Mod Cũ Cần Update";
-"modupdater.step2.pick_button" = "Chọn tệp Mod cũ (.zip, .3105 hoặc .toto)";
+"modupdater.step2.pick_button" = "Chọn tệp Mod cũ (.zip hoặc .toto)";
 "modupdater.step2.change" = "Đổi tệp";
-"modupdater.step2.password_placeholder" = "Mật khẩu giải mã (nếu tệp .3105 có khóa)";
+"modupdater.step2.password_placeholder" = "Mật khẩu giải mã (nếu tệp .toto có khóa)";
 "modupdater.step2.upgrade_features" = "Bổ sung đủ Âm thanh, Biến về & Nút bấm";
 "modupdater.step2.inspect_btn" = "Nhận diện Tướng & Skin trong Mod cũ";
 "modupdater.inspect.bundles" = "Giữ %lld bundle 3D/Sound";
@@ -775,6 +738,7 @@
 "modupdater.error.game_not_found" = "Không tìm thấy dữ liệu Resources trong ứng dụng Liên Quân Mobile trên máy. Hãy vào game tải gói tài nguyên trước hoặc chọn tệp Resources.zip từ Tệp.";
 "modupdater.error.invalid_resources" = "Tệp hoặc thư mục đã chọn không phải nguồn Resources hợp lệ của Liên Quân Mobile.";
 "modupdater.error.missing_heroskin_table" = "Nguồn Resources thiếu bảng dữ liệu bắt buộc (Databin/Client/Actor/heroSkin.bytes).";
+"error.unsupported_3105" = "Định dạng .3105 không được hỗ trợ.";
 
 /* --- Cổng vượt Link4m bảo mật (Anti-Leak) --- */
 "gate.sheet.title" = "Xác minh vượt Link để tiếp tục";
@@ -791,7 +755,6 @@
 "community.button_title" = "Cộng đồng";
 "community.title" = "Cộng đồng";
 "community.online_fmt" = "%d đang online";
-"community.tab.chat" = "Phòng Chat";
 "community.tab.forum" = "Diễn đàn";
 "forum.detail_title" = "Bài viết";
 "forum.empty" = "Diễn đàn chưa có bài nào. Hãy đăng bài đầu tiên!";
@@ -818,7 +781,6 @@
 "community.leaderboard.my_rank_fmt" = "Hạng #%lld · Tổng nạp %@";
 "community.leaderboard.unranked_fmt" = "Chưa lên hạng · Tổng nạp %@";
 "community.leaderboard.hide_name_title" = "Ẩn tên trên Bảng xếp hạng";
-"community.leaderboard.hide_name_preview" = "Hiển thị khi ẩn: %@";
 "community.leaderboard.empty" = "Chưa có dữ liệu bảng xếp hạng nạp.";
 "community.leaderboard.you_tag" = "Bạn";
 "community.frames.your_progress" = "Tiến độ mở khóa của bạn";
@@ -926,7 +888,6 @@
 "modstore.cart.section_custom" = "Skin Tự tạo";
 "modstore.purchased_badge" = "Đã mua";
 "modstore.tier.basic" = "Cơ bản";
-"modstore.tier.price_fmt" = "Giá cấp: %@/skin";
 "modstore.tier.3s_unlocked" = "Skin 3S: Đã mở";
 "modstore.tier.3s_locked" = "Skin 3S: Chưa mở";
 "modstore.tier.next_hint_fmt" = "Nạp thêm %@ để đạt cấp %@";
@@ -983,7 +944,6 @@
 
 /* --- Tự tạo Mod Skin theo yêu cầu & Khung EVO --- */
 "modstore.tier.evo_badge" = "Cần cấp 3S / EVO";
-"modstore.custom.badge" = "Tự tạo";
 "modstore.custom.mode_all" = "Mod tất cả";
 "modstore.custom.mode_pick" = "Mod tự chọn";
 "modstore.custom.sheet_title" = "Tùy chọn đè Skin";
@@ -996,27 +956,22 @@
 "modstore.custom.total_label" = "Tổng thanh toán";
 "modstore.custom.already_owned_note" = "Cấu hình này đang còn hạn lưu 3 ngày trong Lịch sử — mở lại 0đ.";
 "modstore.custom.open_from_history" = "Mở trong Lịch sử (0đ)";
-"modstore.custom.confirm_build_fmt" = "Tạo gói Mod (%@)";
-"modstore.custom.confirm_build_free" = "Tạo gói Mod (0đ)";
 "modstore.custom.build_now_fmt" = "Tạo & Tải (%@)";
 "modstore.custom.build_now_free" = "Tạo & Tải (0đ)";
 "modstore.custom.add_to_cart" = "Thêm vào giỏ";
 "modstore.custom.in_cart_badge" = "Trong giỏ";
 "modstore.custom.all_targets_short" = "Tất cả trang phục";
 "modstore.custom.building_cart_item_fmt" = "Đang tạo %lld/%lld: %@...";
-"modstore.custom.pick_hint_short" = "Có Tự chọn";
 "modstore.custom.building_status" = "Đang tạo gói mod";
 "modstore.custom.no_charge_note" = "Chỉ trừ tiền khi tạo gói mod thành công.";
 "modstore.custom.pick_empty_error" = "Vui lòng chọn ít nhất 1 trang phục đích.";
 "modstore.custom.section_kho" = "Skin Admin mod cực kỹ";
 "modstore.custom.section_auto" = "Skin tuỳ chọn";
-"modstore.custom.from_fmt" = "Từ: %@";
 "modstore.custom.timeout_error" = "Máy chủ xử lý quá lâu. Nếu gói đã xong, vui lòng kiểm tra lại trong Lịch sử.";
 "modstore.custom.free_price" = "Miễn phí";
 
 /* --- Chống Leak, Chi tiết Mod & Xem Video Review --- */
 "modstore.badge.protected" = "Chống leak";
-"modstore.badge.video" = "Video";
 "modstore.purchased.permanent" = "Lưu theo tài khoản (không giới hạn)";
 "modstore.detail.title" = "Chi tiết gói Mod";
 "modstore.detail.watch_video" = "Xem video review chất lượng";
@@ -1030,8 +985,6 @@
 "modstore.detail.overwrite_now" = "Đè file vào game ngay";
 "modstore.detail.send_merge" = "Đưa sang Gộp file";
 "modstore.detail.save_share" = "Lưu / Chia sẻ tệp";
-"modstore.detail.no_video_hint" = "Bấm để xem thông tin chi tiết";
-"modstore.detail.has_video_hint" = "Có video xem trước • Bấm để xem chi tiết";
 "modstore.action.detail_short" = "Chi tiết";
 "modstore.action.quick_select_short" = "Chọn";
 "modstore.action.selected_short" = "Đã chọn";
@@ -1052,8 +1005,6 @@
 "folders.paste_policy.smart_sync" = "Đồng bộ nhanh (Bỏ qua tệp giống hệt)";
 "folders.paste_policy.skip_existing" = "Chỉ thêm tệp mới (Giữ tệp cũ)";
 "folders.paste_policy.clean_replace" = "Thay thế sạch thư mục";
-"overwrite.options.smart_diff" = "Bỏ qua tệp giống hệt (Smart Diff)";
-"overwrite.options.smart_diff_hint" = "So sánh nội dung trước khi ghi — tăng tốc đè lại skin và tiết kiệm dung lượng sao lưu.";
 "overwrite.backup.restore_all_stock" = "Khôi phục %lld phiên đã lưu";
 "overwrite.backup.restore_all_confirm_title" = "Khôi phục toàn bộ phiên đã lưu?";
 "overwrite.backup.restore_all_confirm_message" = "Hệ thống sẽ khôi phục lần lượt %lld phiên mod đang lưu của %@ từ mới nhất về cũ nhất (chỉ bao gồm các phiên còn trong lịch sử sao lưu).";
