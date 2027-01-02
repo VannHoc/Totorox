@@ -118,6 +118,13 @@ private final class CommunityViewModel: ObservableObject {
 }
 
 private enum CommunityFormatters {
+    static let chatTime: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "hh:mm a"
+        return fmt
+    }()
+
     static let vndNumber: NumberFormatter = {
         let fmt = NumberFormatter()
         fmt.numberStyle = .decimal
